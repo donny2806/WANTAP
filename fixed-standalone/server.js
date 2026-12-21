@@ -203,19 +203,64 @@ async function initializeWhatsAppClient({ forceRestart = false } = {}) {
     await safeDestroyClient();
   }
 
+  function findLocalBrowserExecutable() {
+    const envPath = process.env.PUPPETEER_EXECUTABLE_PATH || process.env.CHROME_PATH;
+    if (envPath && fs.existsSync(envPath)) return envPath;
+
+    const localAppData = process.env.LOCALAPPDATA || '';
+    const programFiles = process.env.PROGRAMFILES || 'C:\\Program Files';
+    const programFilesX86 = process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)';
+
+    const candidates =
+      process.platform === 'win32'
+        ? [
+            path.join(programFiles, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+            path.join(programFilesX86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+            localAppData
+              ? path.join(localAppData, 'Google', 'Chrome', 'Application', 'chrome.exe')
+              : '',
+            path.join(programFiles, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+            path.join(programFilesX86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+            path.join(programFiles, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+          ]
+        : process.platform === 'darwin'
+          ? [
+              '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+              '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+              '/Applications/Chromium.app/Contents/MacOS/Chromium',
+            ]
+          : [
+              '/usr/bin/google-chrome',
+              '/usr/bin/chromium',
+              '/usr/bin/chromium-browser',
+              '/usr/bin/microsoft-edge',
+            ];
+
+    return candidates.find((p) => Boolean(p) && fs.existsSync(p));
+  }
+
+  const executablePath = findLocalBrowserExecutable();
+  const puppeteerOptions = {
+    headless: true,
+    args: [
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
+      '--disable-dev-shm-usage',
+    ],
+  };
+  if (executablePath) {
+    puppeteerOptions.executablePath = executablePath;
+    console.log(`[OK] Menggunakan browser lokal: ${executablePath}`);
+  } else {
+    console.log('[INFO] Chrome/Edge sistem tidak ditemukan di lokasi standar. Menggunakan browser bawaan Puppeteer...');
+  }
+
   const instance = new Client({
     authStrategy: new LocalAuth({
       clientId: 'whatsapp-checker',
       dataPath: SESSION_DIR,
     }),
-    puppeteer: {
-      headless: true,
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-      ],
-    },
+    puppeteer: puppeteerOptions,
   });
 
   client = instance;
