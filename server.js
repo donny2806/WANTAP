@@ -3,7 +3,9 @@ import express from "express";
 import http from "http";
 import cors from "cors";
 import fs from "fs";
+import os from "os";
 import path from "path";
+import { execFileSync } from "child_process";
 import { createRequire } from "module";
 import { fileURLToPath } from "url";
 import { Server } from "socket.io";
@@ -43,7 +45,7 @@ var ALLOWED_FILES = {
   "index.html": { filename: "index.html", contentType: "text/html; charset=utf-8" },
   "package.json": { filename: "package.json", contentType: "application/json; charset=utf-8" }
 };
-var ENGINE_UNAVAILABLE_MSG = "Paket whatsapp-web.js belum terpasang di server ini. Jalankan `npm install whatsapp-web.js qrcode-terminal` di folder utama lalu `npm start`, ATAU jalankan `cd fixed-standalone && npm install && npm start` lalu buka http://localhost:3000.";
+var ENGINE_UNAVAILABLE_MSG = "Paket whatsapp-web.js belum terpasang di server ini. Jalankan `npm run setup && npm start` di komputer Anda (Windows / Linux / macOS) untuk pemasangan & deteksi browser otomatis, ATAU jalankan `cd fixed-standalone && npm install && npm start` lalu buka http://localhost:3000.";
 function tryLoadWhatsAppEngine() {
   const candidateRequireRoots = Array.from(
     /* @__PURE__ */ new Set([
@@ -239,8 +241,15 @@ async function startServer() {
       await safeDestroyClient();
     }
     const findLocalBrowserExecutable = () => {
-      const envPath = process.env.PUPPETEER_EXECUTABLE_PATH || process.env.CHROME_PATH;
-      if (envPath && fs.existsSync(envPath)) return envPath;
+      const envCandidates = [
+        process.env.PUPPETEER_EXECUTABLE_PATH,
+        process.env.CHROME_PATH,
+        process.env.BROWSER_PATH
+      ];
+      for (const candidate of envCandidates) {
+        if (candidate && fs.existsSync(candidate)) return candidate;
+      }
+      const home = os.homedir();
       const localAppData = process.env.LOCALAPPDATA || "";
       const programFiles = process.env.PROGRAMFILES || "C:\\Program Files";
       const programFilesX86 = process.env["PROGRAMFILES(X86)"] || "C:\\Program Files (x86)";
@@ -250,30 +259,81 @@ async function startServer() {
         localAppData ? path.join(localAppData, "Google", "Chrome", "Application", "chrome.exe") : "",
         path.join(programFiles, "Microsoft", "Edge", "Application", "msedge.exe"),
         path.join(programFilesX86, "Microsoft", "Edge", "Application", "msedge.exe"),
-        path.join(programFiles, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
+        localAppData ? path.join(localAppData, "Microsoft", "Edge", "Application", "msedge.exe") : "",
+        path.join(programFiles, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+        path.join(programFilesX86, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+        localAppData ? path.join(localAppData, "BraveSoftware", "Brave-Browser", "Application", "brave.exe") : "",
+        localAppData ? path.join(localAppData, "Chromium", "Application", "chrome.exe") : ""
       ] : process.platform === "darwin" ? [
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        path.join(home, "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
         "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-        "/Applications/Chromium.app/Contents/MacOS/Chromium"
+        path.join(home, "Applications", "Microsoft Edge.app", "Contents", "MacOS", "Microsoft Edge"),
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+        path.join(home, "Applications", "Brave Browser.app", "Contents", "MacOS", "Brave Browser"),
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        path.join(home, "Applications", "Chromium.app", "Contents", "MacOS", "Chromium"),
+        "/Applications/Arc.app/Contents/MacOS/Arc",
+        "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi"
       ] : [
         "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
         "/usr/bin/chromium",
         "/usr/bin/chromium-browser",
-        "/usr/bin/microsoft-edge"
+        "/usr/lib/chromium/chromium",
+        "/usr/lib/chromium-browser/chromium-browser",
+        "/snap/bin/chromium",
+        "/usr/bin/microsoft-edge",
+        "/usr/bin/microsoft-edge-stable",
+        "/usr/bin/brave-browser",
+        "/usr/bin/brave-browser-stable",
+        "/var/lib/flatpak/exports/bin/com.google.Chrome",
+        "/var/lib/flatpak/exports/bin/org.chromium.Chromium",
+        path.join(home, ".local/share/flatpak/exports/bin/com.google.Chrome"),
+        path.join(home, ".local/share/flatpak/exports/bin/org.chromium.Chromium")
       ];
-      return candidates.find((p) => Boolean(p) && fs.existsSync(p));
+      const foundPath = candidates.find((p) => Boolean(p) && fs.existsSync(p));
+      if (foundPath) return foundPath;
+      const lookupCmd = process.platform === "win32" ? "where" : "which";
+      const binaries = process.platform === "win32" ? ["chrome.exe", "msedge.exe", "brave.exe"] : [
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser",
+        "microsoft-edge",
+        "brave-browser"
+      ];
+      for (const bin of binaries) {
+        try {
+          const out = execFileSync(lookupCmd, [bin], {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+            timeout: 3e3
+          }).trim();
+          const firstLine = out.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+          if (firstLine && fs.existsSync(firstLine)) {
+            return firstLine;
+          }
+        } catch {
+        }
+      }
+      return void 0;
     };
+    const launchArgs = ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"];
+    if (process.platform === "linux") {
+      launchArgs.push("--disable-gpu");
+    }
     const executablePath = findLocalBrowserExecutable();
     const puppeteerOptions = {
       headless: true,
-      args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
+      args: launchArgs
     };
     if (executablePath) {
       puppeteerOptions.executablePath = executablePath;
-      console.log(`[OK] Menggunakan browser lokal: ${executablePath}`);
+      console.log(`[OK] Sistem: ${process.platform}/${process.arch} | Browser lokal: ${executablePath}`);
     } else {
       console.log(
-        "[INFO] Chrome/Edge sistem tidak ditemukan di lokasi standar. Menggunakan browser bawaan Puppeteer..."
+        `[INFO] Sistem: ${process.platform}/${process.arch} | Browser sistem tidak ditemukan, menggunakan browser bawaan Puppeteer...`
       );
     }
     const instance = new waEngine.Client({

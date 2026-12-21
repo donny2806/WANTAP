@@ -220,9 +220,27 @@ export default function App() {
     onConfirm: () => {},
   });
 
+  // Floating photo preview modal
+  const [previewPhoto, setPreviewPhoto] = useState<{
+    url: string;
+    label: string;
+    waLinkDigits?: string;
+  } | null>(null);
+
   useEffect(() => {
     activeScanTypeRef.current = activeScanType;
   }, [activeScanType]);
+
+  useEffect(() => {
+    if (!previewPhoto) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPreviewPhoto(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [previewPhoto]);
 
   // Listen for PWA desktop install events and network status
   useEffect(() => {
@@ -968,13 +986,27 @@ export default function App() {
                 {showDetail && <td className="px-3 py-2 text-[#a7f3d0]/80">{row.detail}</td>}
                 <td className="px-3 py-2">
                   {row.profilePicUrl && !brokenPics[picKey] ? (
-                    <img
-                      src={row.profilePicUrl}
-                      alt="Profil WhatsApp"
-                      referrerPolicy="no-referrer"
-                      onError={() => setBrokenPics((prev) => ({ ...prev, [picKey]: true }))}
-                      className="h-7 w-7 rounded-full border border-[#1d5b30] object-cover"
-                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewPhoto({
+                          url: row.profilePicUrl as string,
+                          label: row.originalNumber,
+                          waLinkDigits: row.waLinkDigits || undefined,
+                        })
+                      }
+                      title="Lihat foto"
+                      aria-label={`Lihat foto profil ${row.originalNumber}`}
+                      className="group relative inline-flex cursor-zoom-in rounded-full focus:outline-none focus:ring-2 focus:ring-[#00ff66]"
+                    >
+                      <img
+                        src={row.profilePicUrl}
+                        alt={`Profil WhatsApp ${row.originalNumber}`}
+                        referrerPolicy="no-referrer"
+                        onError={() => setBrokenPics((prev) => ({ ...prev, [picKey]: true }))}
+                        className="h-7 w-7 rounded-full border border-[#1d5b30] object-cover transition group-hover:scale-110 group-hover:border-[#00ff66]"
+                      />
+                    </button>
                   ) : (
                     <span className="text-[#4f7f5f]">-</span>
                   )}
@@ -1265,13 +1297,27 @@ export default function App() {
                     {profileResult && (
                       <div className="flex items-center gap-4 rounded-lg border border-[#1a522b] bg-[#040c06] p-4">
                         {profileResult.profilePicUrl && !profilePicBroken ? (
-                          <img
-                            src={profileResult.profilePicUrl}
-                            alt="Foto Profil WhatsApp"
-                            referrerPolicy="no-referrer"
-                            onError={() => setProfilePicBroken(true)}
-                            className="h-14 w-14 shrink-0 rounded-full border border-[#00ff66]/40 object-cover"
-                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewPhoto({
+                                url: profileResult.profilePicUrl as string,
+                                label: `+${profileResult.formattedNumber}`,
+                                waLinkDigits: profileResult.formattedNumber || undefined,
+                              })
+                            }
+                            title="Lihat foto"
+                            aria-label={`Lihat foto profil +${profileResult.formattedNumber}`}
+                            className="group shrink-0 cursor-zoom-in rounded-full focus:outline-none focus:ring-2 focus:ring-[#00ff66]"
+                          >
+                            <img
+                              src={profileResult.profilePicUrl}
+                              alt="Foto Profil WhatsApp"
+                              referrerPolicy="no-referrer"
+                              onError={() => setProfilePicBroken(true)}
+                              className="h-14 w-14 rounded-full border border-[#00ff66]/40 object-cover transition group-hover:scale-105 group-hover:border-[#00ff66]"
+                            />
+                          </button>
                         ) : (
                           <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-[#1d5b30] bg-[#0a1d0e] text-[10px] text-[#6ee7a0]">
                             NO FOTO
@@ -2217,16 +2263,16 @@ export default function App() {
             /* Halaman Terpisah: Kode Perbaikan */
             <div className="space-y-6">
               <section className="matrix-panel rounded-xl p-6">
-                <h2 className="text-lg font-bold text-[#00ff66]">Cara Menjalankan File Perbaikan Secara Lokal</h2>
+                <h2 className="text-lg font-bold text-[#00ff66]">Cara Menjalankan Otomatis (Windows / Linux / macOS)</h2>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#a7f3d0]/85">
-                  Unduh ketiga file di bawah ke satu folder baru di komputer Anda (yang mendukung Chromium/Puppeteer), lalu jalankan di folder tersebut:
+                  Di proyek utama, cukup jalankan perintah berikut. Skrip otomatis mendeteksi OS dan browser bawaan (Chrome, Edge, Brave, atau Chromium), memasang modul WhatsApp jika belum ada, dan mengompilasi ulang seluruh kode:
                 </p>
                 <div className="mt-4 rounded-lg border border-[#1a522b] bg-[#040c06] p-4 text-xs leading-relaxed text-[#00ff66]">
-                  <div>$ npm install</div>
+                  <div>$ npm run setup</div>
                   <div>$ npm start</div>
                 </div>
                 <p className="mt-3 text-xs leading-relaxed text-[#6ee7a0]/85">
-                  Jika Anda mengunduh proyek lengkap ini, masuk dulu ke folder <code className="text-[#00ff66]">fixed-standalone</code> (<code className="text-[#00ff66]">cd fixed-standalone</code>) sebelum menjalankan <code className="text-[#00ff66]">npm install &amp;&amp; npm start</code>. Setelah berjalan, buka <strong>http://localhost:3000</strong> langsung di browser PC Anda (jangan tetap memakai URL pratinjau cloud ini), atau klik <strong>URL Server</strong> lalu pilih <strong>Pakai localhost:3000</strong>.
+                  Jika Anda memakai 3 file terpisah di bawah ini (folder <code className="text-[#00ff66]">fixed-standalone</code>), masuk dulu ke folder tersebut lalu jalankan <code className="text-[#00ff66]">npm install &amp;&amp; npm start</code>. Setelah berjalan, buka <strong>http://localhost:3000</strong> langsung di browser komputer Anda, atau klik <strong>URL Server</strong> lalu pilih <strong>Pakai localhost:3000</strong>.
                 </p>
               </section>
 
@@ -2534,6 +2580,79 @@ export default function App() {
                 className="ml-auto whitespace-nowrap rounded-lg bg-[#00ff66] px-4 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85]"
               >
                 Mengerti
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Pratinjau Foto Mengambang */}
+      {previewPhoto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="photo-modal-title"
+          onClick={() => setPreviewPhoto(null)}
+        >
+          <div
+            className="matrix-panel relative flex w-full max-w-lg flex-col overflow-hidden rounded-xl shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-[#184a27] bg-[#061409] px-4 py-3">
+              <div className="min-w-0">
+                <h3 id="photo-modal-title" className="truncate text-sm font-bold text-[#00ff66] tabular-nums">
+                  {previewPhoto.label}
+                </h3>
+                <p className="text-[11px] text-[#6ee7a0]/75">Pratinjau Foto Profil WhatsApp</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewPhoto(null)}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#1e5c31] bg-[#0a1d0e] text-[#86efac] transition hover:border-[#00ff66] hover:bg-[#0d2814] hover:text-[#ecfdf5]"
+                aria-label="Tutup pratinjau foto"
+                title="Tutup (Esc)"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex min-h-[220px] items-center justify-center bg-[#040c06] p-4">
+              <img
+                src={previewPhoto.url}
+                alt={`Foto profil ${previewPhoto.label}`}
+                referrerPolicy="no-referrer"
+                className="max-h-[70vh] max-w-full rounded-lg border border-[#184a27] object-contain"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#184a27] bg-[#061409] px-4 py-3">
+              <div className="flex flex-wrap items-center gap-3">
+                {previewPhoto.waLinkDigits && /^[0-9]+$/.test(previewPhoto.waLinkDigits) && (
+                  <a
+                    href={`https://wa.me/${previewPhoto.waLinkDigits}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#00ff66] hover:underline"
+                  >
+                    Buka wa.me
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+                <a
+                  href={previewPhoto.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs text-[#6ee7a0] hover:text-[#00ff66] hover:underline"
+                >
+                  Buka Gambar Asli
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewPhoto(null)}
+                className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-1.5 text-xs font-semibold text-[#86efac] hover:border-[#00ff66] hover:text-[#ecfdf5]"
+              >
+                Tutup
               </button>
             </div>
           </div>

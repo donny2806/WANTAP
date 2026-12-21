@@ -128,8 +128,8 @@
             <p id="searchError" class="text-xs text-red-400 hidden"></p>
             <div id="searchMessageBox" class="hidden p-3 rounded-lg text-xs"></div>
             <div id="searchResultsDisplay" class="hidden p-4 rounded-lg border border-[#1a522b] bg-[#040c06] flex items-center gap-4">
-              <img id="searchProfilePic" alt="Foto Profil" referrerpolicy="no-referrer"
-                class="hidden w-14 h-14 rounded-full object-cover border border-[#00ff66]/40 shrink-0" />
+              <img id="searchProfilePic" alt="Foto Profil" referrerpolicy="no-referrer" title="Lihat foto"
+                class="hidden w-14 h-14 rounded-full object-cover border border-[#00ff66]/40 shrink-0 cursor-zoom-in transition hover:scale-105 hover:border-[#00ff66]" />
               <div id="searchProfileFallback"
                 class="w-14 h-14 rounded-full bg-[#0a1d0e] border border-[#1d5b30] text-[#6ee7a0] flex items-center justify-center text-[10px] shrink-0">
                 NO FOTO
@@ -422,6 +422,38 @@
       <div class="flex justify-end gap-2">
         <button id="confirmCancelBtn" type="button" class="px-4 py-2 text-xs text-[#86efac] bg-[#081a0c] border border-[#1e5c31] rounded-lg">Batal</button>
         <button id="confirmOkBtn" type="button" class="px-4 py-2 text-xs font-bold text-white bg-red-600 rounded-lg hover:bg-red-500">Lanjutkan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dialog Pratinjau Foto Mengambang -->
+  <div id="photoModal" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="photoModalTitle">
+    <div id="photoModalCard" class="matrix-panel rounded-xl max-w-lg w-full overflow-hidden flex flex-col shadow-2xl">
+      <div class="flex items-center justify-between gap-4 border-b border-[#184a27] bg-[#061409] px-4 py-3">
+        <div class="min-w-0">
+          <h3 id="photoModalTitle" class="text-sm font-bold text-[#00ff66] truncate tabular-nums">Foto Profil</h3>
+          <p class="text-[11px] text-[#6ee7a0]/75">Pratinjau Foto Profil WhatsApp</p>
+        </div>
+        <button id="photoModalCloseBtn" type="button" aria-label="Tutup pratinjau foto" title="Tutup (Esc)"
+          class="w-8 h-8 shrink-0 flex items-center justify-center rounded-lg border border-[#1e5c31] bg-[#0a1d0e] text-[#86efac] hover:border-[#00ff66] hover:bg-[#0d2814] hover:text-[#ecfdf5] text-sm font-bold">
+          ✕
+        </button>
+      </div>
+      <div class="flex items-center justify-center bg-[#040c06] p-4 min-h-[220px]">
+        <img id="photoModalImg" alt="Foto Profil WhatsApp" referrerpolicy="no-referrer"
+          class="max-h-[70vh] max-w-full rounded-lg border border-[#184a27] object-contain" />
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[#184a27] bg-[#061409] px-4 py-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <a id="photoModalWaLink" href="#" target="_blank" rel="noopener noreferrer"
+            class="hidden text-xs font-semibold text-[#00ff66] hover:underline">Buka wa.me ↗</a>
+          <a id="photoModalOpenLink" href="#" target="_blank" rel="noopener noreferrer"
+            class="text-xs text-[#6ee7a0] hover:text-[#00ff66] hover:underline">Buka Gambar Asli ↗</a>
+        </div>
+        <button id="photoModalFooterCloseBtn" type="button"
+          class="px-4 py-1.5 text-xs font-semibold text-[#86efac] bg-[#081a0c] border border-[#1e5c31] rounded-lg hover:border-[#00ff66] hover:text-[#ecfdf5]">
+          Tutup
+        </button>
       </div>
     </div>
   </div>
@@ -732,13 +764,20 @@
       tdPic.className = 'py-2 px-3';
       const safePic = safeUrl(profilePicUrl, false);
       if (safePic) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.title = 'Lihat foto';
+        btn.setAttribute('aria-label', `Lihat foto profil ${originalNumber}`);
+        btn.className = 'inline-flex rounded-full cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-[#00ff66]';
         const img = document.createElement('img');
         img.src = safePic;
         img.alt = 'Foto profil';
         img.referrerPolicy = 'no-referrer';
-        img.className = 'w-7 h-7 rounded-full object-cover border border-[#1d5b30]';
-        img.onerror = () => img.replaceWith(document.createTextNode('-'));
-        tdPic.appendChild(img);
+        img.className = 'w-7 h-7 rounded-full object-cover border border-[#1d5b30] transition hover:scale-110 hover:border-[#00ff66]';
+        img.onerror = () => btn.replaceWith(document.createTextNode('-'));
+        btn.addEventListener('click', () => openPhotoModal(safePic, originalNumber, waLinkDigits));
+        btn.appendChild(img);
+        tdPic.appendChild(btn);
       } else {
         tdPic.className += ' text-xs text-[#4f7f5f]';
         tdPic.textContent = '-';
@@ -1030,6 +1069,8 @@
       const safePic = safeUrl(data.profilePicUrl, false);
       if (data.isRegistered && safePic) {
         picEl.src = safePic;
+        picEl.dataset.label = byId('searchPhoneNumber').value.trim() || 'Profil WhatsApp';
+        picEl.dataset.digits = String(data.formattedNumber || '').replace(/[^0-9]/g, '');
         picEl.classList.remove('hidden');
         fallback.classList.add('hidden');
         picEl.onerror = () => { picEl.classList.add('hidden'); fallback.classList.remove('hidden'); };
@@ -1186,6 +1227,43 @@
       bulkSendTotal = 0; bulkSendDone = 0;
       setBoxMessage(byId('bulkSendMessageBox'), '', 'info');
       updateBulkSendUiState();
+    });
+
+    function openPhotoModal(url, label, waLinkDigits) {
+      const safePic = safeUrl(url, false);
+      if (!safePic) return;
+      byId('photoModalTitle').textContent = label || 'Foto Profil';
+      byId('photoModalImg').src = safePic;
+      byId('photoModalOpenLink').href = safePic;
+      const waLink = byId('photoModalWaLink');
+      const cleanDigits = String(waLinkDigits || '').replace(/[^0-9]/g, '');
+      if (cleanDigits) {
+        waLink.href = `https://wa.me/${cleanDigits}`;
+        waLink.classList.remove('hidden');
+      } else {
+        waLink.classList.add('hidden');
+      }
+      byId('photoModal').classList.remove('hidden');
+    }
+    function closePhotoModal() {
+      byId('photoModal').classList.add('hidden');
+      byId('photoModalImg').removeAttribute('src');
+    }
+    byId('photoModalCloseBtn').addEventListener('click', closePhotoModal);
+    byId('photoModalFooterCloseBtn').addEventListener('click', closePhotoModal);
+    byId('photoModal').addEventListener('click', (e) => {
+      if (e.target === byId('photoModal')) closePhotoModal();
+    });
+    byId('searchProfilePic').addEventListener('click', () => {
+      const picEl = byId('searchProfilePic');
+      if (picEl.src && !picEl.classList.contains('hidden')) {
+        openPhotoModal(picEl.src, picEl.dataset.label || 'Foto Profil', picEl.dataset.digits || '');
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !byId('photoModal').classList.contains('hidden')) {
+        closePhotoModal();
+      }
     });
 
     renderProvinceBars();
