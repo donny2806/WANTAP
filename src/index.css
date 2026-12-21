@@ -1,0 +1,75 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "JetBrains Mono", "Plus Jakarta Sans", ui-monospace, SFMono-Regular, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-matrix-bg: #18181b;
+  --color-matrix-panel: #071209;
+  --color-matrix-surface: #0b1b0e;
+  --color-matrix-border: #174424;
+  --color-matrix-neon: #00ff66;
+  --color-matrix-emerald: #10b981;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    font-family: var(--font-mono);
+    background-color: #18181b;
+    color: #d1fae5;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Custom subtle green scrollbars */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #040c06;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #1a4d28;
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #22c55e;
+  }
+}
+
+.matrix-panel {
+  background-color: rgba(7, 18, 9, 0.9);
+  border: 1px solid #184a27;
+  box-shadow: 0 0 0 1px rgba(0, 255, 102, 0.04) inset;
+}
+
+.matrix-input {
+  background-color: #040b06;
+  border: 1px solid #1b522c;
+  color: #ecfdf5;
+}
+
+.matrix-input::placeholder {
+  color: #4f7f5f;
+}
+
+.matrix-input:focus {
+  outline: none;
+  border-color: #00ff66;
+  box-shadow: 0 0 0 2px rgba(0, 255, 102, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,2517 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { io, type Socket } from 'socket.io-client';
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  FileCode2,
+  LogOut,
+  MonitorDown,
+  Pause,
+  Play,
+  QrCode,
+  RefreshCw,
+  Search,
+  Send,
+  Server,
+  Square,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  BUG_FIXES,
+  COUNTRY_CODES,
+  HLR_PROVINCE_MAP,
+  PROVINCES,
+  cleanAndFormatNumber,
+  downloadTextFile,
+  generateNumberRange,
+  getSafeExternalUrl,
+  getSafeQrSrc,
+  sanitizePrefixInput,
+  type BugFixItem,
+} from './data/phoneData';
+
+type PageView = 'tools' | 'send' | 'fixes';
+type ScanType = 'mass' | 'instant' | null;
+type FileFilter = 'semua' | 'server.js' | 'index.html' | 'package.json';
+type StandaloneName = 'server.js' | 'index.html' | 'package.json';
+type SendStatus = 'pending' | 'sending' | 'sent' | 'failed';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+interface BulkSendRow {
+  index: number;
+  originalNumber: string;
+  formattedNumber: string;
+  status: SendStatus;
+  detail: string;
+}
+
+interface ScanRow {
+  index: number;
+  originalNumber: string;
+  waLinkDigits: string;
+  isRegistered: boolean;
+  detail: string;
+  profilePicUrl: string | null;
+}
+
+interface FormattedPreviewRow {
+  original: string;
+  formatted: string;
+  waLink: string | null;
+  valid: boolean;
+}
+
+interface FileMeta {
+  name: StandaloneName;
+  size: number;
+  available: boolean;
+}
+
+interface Notice {
+  type: 'info' | 'success' | 'error';
+  text: string;
+}
+
+function getInitialBackendUrl(): string {
+  if (typeof window !== 'undefined') {
+    const saved = window.localStorage.getItem('wa_tool_backend_url');
+    if (saved && /^https?:\/\//.test(saved)) {
+      return saved.replace(/\/+$/, '');
+    }
+    return window.location.origin;
+  }
+  return 'http://localhost:3000';
+}
+
+function noticeClasses(type: Notice['type']): string {
+  if (type === 'error') {
+    return 'border-red-500/50 bg-red-950/60 text-red-200';
+  }
+  if (type === 'success') {
+    return 'border-[#00ff66]/50 bg-[#052611]/80 text-[#86efac]';
+  }
+  return 'border-emerald-500/40 bg-[#061c0f]/80 text-emerald-200';
+}
+
+export default function App() {
+  const [activePage, setActivePage] = useState<PageView>('tools');
+  const [backendUrl, setBackendUrl] = useState<string>(getInitialBackendUrl);
+  const [serverDraft, setServerDraft] = useState<string>(getInitialBackendUrl);
+  const [serverModalOpen, setServerModalOpen] = useState(false);
+  const [serverError, setServerError] = useState('');
+
+  // Desktop PWA Install & Online state
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isAppInstalled, setIsAppInstalled] = useState(false);
+  const [isIOSDevice, setIsIOSDevice] = useState(false);
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+
+  // Socket & WhatsApp state
+  const socketRef = useRef<Socket | null>(null);
+  const activeScanTypeRef = useRef<ScanType>(null);
+  const [onlineCount, setOnlineCount] = useState(0);
+  const [isSocketConnected, setIsSocketConnected] = useState(false);
+  const [engineAvailable, setEngineAvailable] = useState<boolean | null>(null);
+  const [isWhatsAppReady, setIsWhatsAppReady] = useState(false);
+  const [connectionLabel, setConnectionLabel] = useState('Menghubungkan...');
+  const [connectionTone, setConnectionTone] = useState<'ready' | 'pending' | 'error'>('pending');
+  const [qrCodeUrl, setQrCodeUrl] = useState<string | null>(null);
+  const [qrBroken, setQrBroken] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('Menghubungkan ke server Socket.IO...');
+
+  // Global scan state
+  const [isScanActive, setIsScanActive] = useState(false);
+  const [isScanningPaused, setIsScanningPaused] = useState(false);
+  const [activeScanType, setActiveScanType] = useState<ScanType>(null);
+  const [generalNotice, setGeneralNotice] = useState<Notice | null>(null);
+
+  // Instant scan state
+  const [instantInput, setInstantInput] = useState('+6281234567890\n08765432100\n00628111222333');
+  const [instantFound, setInstantFound] = useState<string[]>([]);
+  const [instantNotFound, setInstantNotFound] = useState<string[]>([]);
+  const [instantRows, setInstantRows] = useState<ScanRow[]>([]);
+  const [instantNotice, setInstantNotice] = useState<Notice | null>(null);
+  const [formattedPreview, setFormattedPreview] = useState<FormattedPreviewRow[]>([]);
+  const [brokenPics, setBrokenPics] = useState<Record<string, boolean>>({});
+  const instantSectionRef = useRef<HTMLElement | null>(null);
+
+  // Mass scan state
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
+  const [scanPct, setScanPct] = useState(0);
+  const [scanProgressText, setScanProgressText] = useState('');
+  const [massFound, setMassFound] = useState<string[]>([]);
+  const [massNotFound, setMassNotFound] = useState<string[]>([]);
+  const [massRows, setMassRows] = useState<ScanRow[]>([]);
+
+  // Profile search state
+  const [searchPhone, setSearchPhone] = useState('');
+  const [searchError, setSearchError] = useState('');
+  const [searchNotice, setSearchNotice] = useState<Notice | null>(null);
+  const [profileResult, setProfileResult] = useState<{
+    isRegistered: boolean;
+    profilePicUrl: string | null;
+    formattedNumber: string;
+  } | null>(null);
+  const [profilePicBroken, setProfilePicBroken] = useState(false);
+
+  // Local generator state
+  const [localPrefix, setLocalPrefix] = useState('+6281');
+  const [hlrCode, setHlrCode] = useState('23');
+  const [localStart, setLocalStart] = useState('1000000');
+  const [localEnd, setLocalEnd] = useState('1000050');
+  const [provinceQuery, setProvinceQuery] = useState('');
+  const [localOutput, setLocalOutput] = useState('');
+  const [localCount, setLocalCount] = useState(0);
+  const [localNotice, setLocalNotice] = useState<Notice | null>(null);
+
+  // International generator state
+  const [countryCode, setCountryCode] = useState('62');
+  const [intStart, setIntStart] = useState('8120000000');
+  const [intEnd, setIntEnd] = useState('8120000050');
+  const [countryQuery, setCountryQuery] = useState('');
+  const [intOutput, setIntOutput] = useState('');
+  const [intCount, setIntCount] = useState(0);
+  const [intNotice, setIntNotice] = useState<Notice | null>(null);
+
+  // Bulk send state (max 10 numbers, sequential)
+  const [sendNumbersInput, setSendNumbersInput] = useState('');
+  const [sendMessageText, setSendMessageText] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const [sendRows, setSendRows] = useState<BulkSendRow[]>([]);
+  const [sendTotal, setSendTotal] = useState(0);
+  const [sendDoneCount, setSendDoneCount] = useState(0);
+  const [sendNotice, setSendNotice] = useState<Notice | null>(null);
+
+  // Fixes view state
+  const [fixFilter, setFixFilter] = useState<FileFilter>('semua');
+  const [fixedFiles, setFixedFiles] = useState<FileMeta[]>([]);
+  const [selectedFileCode, setSelectedFileCode] = useState<StandaloneName>('server.js');
+  const [codeContent, setCodeContent] = useState('');
+  const [loadingCode, setLoadingCode] = useState(false);
+
+  // Copy feedback
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Confirm modal
+  const [confirmState, setConfirmState] = useState<{
+    open: boolean;
+    title: string;
+    description: string;
+    confirmLabel: string;
+    destructive: boolean;
+    onConfirm: () => void;
+  }>({
+    open: false,
+    title: '',
+    description: '',
+    confirmLabel: 'Lanjutkan',
+    destructive: true,
+    onConfirm: () => {},
+  });
+
+  useEffect(() => {
+    activeScanTypeRef.current = activeScanType;
+  }, [activeScanType]);
+
+  // Listen for PWA desktop install events and network status
+  useEffect(() => {
+    const standalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    setIsAppInstalled(standalone);
+    setIsIOSDevice(/iphone|ipad|ipod/i.test(window.navigator.userAgent));
+
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const handleAppInstalled = () => {
+      setIsAppInstalled(true);
+      setDeferredInstallPrompt(null);
+      setInstallGuideOpen(false);
+    };
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  const handleInstallClick = async () => {
+    if (deferredInstallPrompt) {
+      await deferredInstallPrompt.prompt();
+      const { outcome } = await deferredInstallPrompt.userChoice;
+      if (outcome === 'accepted') {
+        setIsAppInstalled(true);
+        setDeferredInstallPrompt(null);
+      }
+      return;
+    }
+    setInstallGuideOpen(true);
+  };
+
+  // Connect Socket.IO
+  useEffect(() => {
+    setIsSocketConnected(false);
+    setIsWhatsAppReady(false);
+    setEngineAvailable(null);
+    setQrCodeUrl(null);
+    setQrBroken(false);
+    setConnectionLabel('Menghubungkan...');
+    setConnectionTone('pending');
+    setStatusMessage(`Menghubungkan ke ${backendUrl}...`);
+
+    const socket = io(backendUrl, {
+      reconnectionAttempts: 5,
+      timeout: 8000,
+    });
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
+      setIsSocketConnected(true);
+      setGeneralNotice(null);
+    });
+
+    socket.on('connect_error', () => {
+      setIsSocketConnected(false);
+      setIsWhatsAppReady(false);
+      setEngineAvailable(null);
+      setConnectionLabel('Gagal Terhubung');
+      setConnectionTone('error');
+      setStatusMessage(
+        `Tidak dapat terhubung ke server ${backendUrl}. Pastikan server Node.js berjalan dan URL sudah benar.`,
+      );
+    });
+
+    socket.on('disconnect', () => {
+      setIsSocketConnected(false);
+      setIsWhatsAppReady(false);
+      setIsScanActive(false);
+      setIsScanningPaused(false);
+      setActiveScanType(null);
+      setIsSending(false);
+      setConnectionLabel('Terputus');
+      setConnectionTone('error');
+      setStatusMessage('Koneksi Socket.IO terputus dari server.');
+    });
+
+    socket.on('client_count_update', (data: { count?: number }) => {
+      if (typeof data?.count === 'number') {
+        setOnlineCount(data.count);
+      }
+    });
+
+    socket.on(
+      'engine_status',
+      (data: { engineAvailable?: boolean; status?: string; message?: string }) => {
+        const available = data?.engineAvailable !== false;
+        setEngineAvailable(available);
+        setIsWhatsAppReady(false);
+        setQrCodeUrl(null);
+        setConnectionTone(available ? 'pending' : 'error');
+        setConnectionLabel(
+          available
+            ? data?.status === 'initializing'
+              ? 'Menyiapkan WhatsApp...'
+              : 'Menunggu Koneksi'
+            : 'Engine Lokal Diperlukan',
+        );
+        setStatusMessage(data?.message || 'Menunggu inisialisasi klien WhatsApp...');
+      },
+    );
+
+    socket.on('qr_code', (data: { qrCodeUrl?: string }) => {
+      setEngineAvailable(true);
+      setIsWhatsAppReady(false);
+      setQrBroken(false);
+      setQrCodeUrl(getSafeQrSrc(data?.qrCodeUrl));
+      setConnectionLabel('Menunggu Pindai QR');
+      setConnectionTone('pending');
+      setStatusMessage(
+        'Buka WhatsApp di ponsel Anda, pilih Perangkat Tertaut, lalu pindai QR Code.',
+      );
+    });
+
+    socket.on('whatsapp_ready', (data: { message?: string }) => {
+      setEngineAvailable(true);
+      setIsWhatsAppReady(true);
+      setQrCodeUrl(null);
+      setConnectionLabel('Terhubung');
+      setConnectionTone('ready');
+      setStatusMessage(data?.message || 'Sesi WhatsApp aktif dan siap memeriksa nomor.');
+    });
+
+    socket.on('whatsapp_disconnected', (data: { reason?: string }) => {
+      setIsWhatsAppReady(false);
+      setQrCodeUrl(null);
+      setIsScanActive(false);
+      setIsScanningPaused(false);
+      setActiveScanType(null);
+      setIsSending(false);
+      setConnectionLabel('Terputus');
+      setConnectionTone('error');
+      setStatusMessage(data?.reason || 'Koneksi WhatsApp terputus. Menunggu inisialisasi ulang.');
+    });
+
+    socket.on('auth_failure', (data: { message?: string }) => {
+      setIsWhatsAppReady(false);
+      setIsScanActive(false);
+      setActiveScanType(null);
+      setGeneralNotice({
+        type: 'error',
+        text: `Autentikasi WhatsApp gagal: ${data?.message || 'Silakan pindai ulang QR Code.'}`,
+      });
+    });
+
+    socket.on('mass_scan_started', (data: { message?: string }) => {
+      setIsScanActive(true);
+      setIsScanningPaused(false);
+      setActiveScanType('mass');
+      setScanPct(0);
+      setScanProgressText(data?.message || 'Pemindaian massal dimulai...');
+      setGeneralNotice({ type: 'info', text: data?.message || 'Pemindaian massal dimulai.' });
+    });
+
+    socket.on('instant_scan_started', (data: { message?: string }) => {
+      setIsScanActive(true);
+      setIsScanningPaused(false);
+      setActiveScanType('instant');
+      setInstantRows([]);
+      setInstantFound([]);
+      setInstantNotFound([]);
+      setInstantNotice({ type: 'info', text: data?.message || 'Pemeriksaan instan dimulai.' });
+    });
+
+    socket.on('scan_status', (data: { status?: string; message?: string; type?: ScanType }) => {
+      const targetType = data?.type ?? activeScanTypeRef.current;
+      if (data?.status === 'paused') {
+        setIsScanningPaused(true);
+        if (targetType === 'mass') setScanProgressText(data.message || 'Pemindaian dijeda.');
+        else setInstantNotice({ type: 'info', text: data.message || 'Pemindaian dijeda.' });
+      } else if (data?.status === 'resumed') {
+        setIsScanningPaused(false);
+        if (targetType === 'mass') setScanProgressText(data.message || 'Pemindaian dilanjutkan.');
+        else setInstantNotice({ type: 'info', text: data.message || 'Pemindaian dilanjutkan.' });
+      } else if (data?.status === 'cancelled') {
+        setIsScanActive(false);
+        setIsScanningPaused(false);
+        setActiveScanType(null);
+        const msg = 'Pemindaian dibatalkan. Hasil yang sudah terkumpul tetap dipertahankan.';
+        if (targetType === 'mass') {
+          setScanProgressText(msg);
+          setGeneralNotice({ type: 'info', text: msg });
+        } else {
+          setInstantNotice({ type: 'info', text: msg });
+        }
+      } else if (data?.status === 'cache_cleared') {
+        setGeneralNotice({ type: 'success', text: data.message || 'Cache berhasil dibersihkan.' });
+      } else if (data?.status === 'error') {
+        setGeneralNotice({ type: 'error', text: data.message || 'Terjadi kesalahan pada server.' });
+      }
+    });
+
+    socket.on(
+      'scan_progress',
+      (data: {
+        currentNumber?: string;
+        formattedNumber?: string;
+        isRegistered?: boolean;
+        profilePicUrl?: string | null;
+        percentage?: number;
+        statusText?: string;
+        debug_info?: string;
+      }) => {
+        setIsScanActive(true);
+        setActiveScanType('mass');
+        const num = String(data.currentNumber ?? '');
+        const pct = Math.min(100, Math.max(0, Number(data.percentage ?? 0)));
+        setScanPct(pct);
+        setScanProgressText(`${data.statusText || `Memeriksa ${num}`} (${pct.toFixed(0)}%)`);
+        setMassRows((prev) => [
+          ...prev,
+          {
+            index: prev.length + 1,
+            originalNumber: num,
+            waLinkDigits: String(data.formattedNumber ?? '').replace(/[^0-9]/g, ''),
+            isRegistered: Boolean(data.isRegistered),
+            detail: String(data.debug_info || 'OK'),
+            profilePicUrl: getSafeExternalUrl(data.profilePicUrl),
+          },
+        ]);
+        if (data.isRegistered) setMassFound((prev) => [...prev, num]);
+        else setMassNotFound((prev) => [...prev, num]);
+      },
+    );
+
+    socket.on(
+      'single_whatsapp_number_result',
+      (data: {
+        originalNumber?: string;
+        formattedNumberForLink?: string;
+        isRegistered?: boolean;
+        profilePicUrl?: string | null;
+        error?: string | null;
+      }) => {
+        setIsScanActive(true);
+        setActiveScanType('instant');
+        const num = String(data.originalNumber ?? '');
+        setInstantRows((prev) => [
+          ...prev,
+          {
+            index: prev.length + 1,
+            originalNumber: num,
+            waLinkDigits: String(data.formattedNumberForLink ?? '').replace(/[^0-9]/g, ''),
+            isRegistered: Boolean(data.isRegistered),
+            detail: data.error ? String(data.error) : 'OK',
+            profilePicUrl: getSafeExternalUrl(data.profilePicUrl),
+          },
+        ]);
+        if (data.isRegistered) setInstantFound((prev) => [...prev, num]);
+        else setInstantNotFound((prev) => [...prev, num]);
+      },
+    );
+
+    socket.on('scan_complete', (data: { message?: string; type?: ScanType }) => {
+      const targetType = data?.type ?? activeScanTypeRef.current;
+      if (targetType === 'mass') {
+        setScanPct(100);
+        setScanProgressText('Pemindaian massal selesai.');
+        setGeneralNotice({ type: 'success', text: data?.message || 'Pemindaian massal selesai.' });
+      } else {
+        setInstantNotice({ type: 'success', text: data?.message || 'Pemeriksaan instan selesai.' });
+      }
+      setIsScanActive(false);
+      setIsScanningPaused(false);
+      setActiveScanType(null);
+    });
+
+    socket.on('scan_error', (data: { message?: string; type?: ScanType }) => {
+      const targetType = data?.type ?? activeScanTypeRef.current;
+      const msg = data?.message || 'Terjadi kesalahan pemindaian.';
+      if (targetType === 'instant') setInstantNotice({ type: 'error', text: msg });
+      else setGeneralNotice({ type: 'error', text: msg });
+      setIsScanActive(false);
+      setIsScanningPaused(false);
+      setActiveScanType(null);
+    });
+
+    socket.on(
+      'whatsapp_profile_result',
+      (data: {
+        isRegistered?: boolean;
+        profilePicUrl?: string | null;
+        formattedNumber?: string;
+        error?: string | null;
+      }) => {
+        if (data?.error) {
+          setProfileResult(null);
+          setSearchNotice({ type: 'error', text: data.error });
+          return;
+        }
+        setProfilePicBroken(false);
+        setSearchNotice(null);
+        setProfileResult({
+          isRegistered: Boolean(data?.isRegistered),
+          profilePicUrl: getSafeExternalUrl(data?.profilePicUrl),
+          formattedNumber: String(data?.formattedNumber ?? '').replace(/[^0-9]/g, ''),
+        });
+      },
+    );
+
+    socket.on('bulk_send_started', (data: { total?: number; numbers?: string[]; message?: string }) => {
+      const nums = Array.isArray(data?.numbers) ? data.numbers : [];
+      setIsSending(true);
+      setSendTotal(typeof data?.total === 'number' ? data.total : nums.length);
+      setSendDoneCount(0);
+      setSendRows(
+        nums.map((num, idx) => ({
+          index: idx + 1,
+          originalNumber: String(num),
+          formattedNumber: cleanAndFormatNumber(String(num)),
+          status: 'pending',
+          detail: 'Menunggu giliran...',
+        })),
+      );
+      setSendNotice({
+        type: 'info',
+        text: data?.message || `Memulai pengiriman berurutan ke ${nums.length} nomor...`,
+      });
+    });
+
+    socket.on(
+      'bulk_send_progress',
+      (data: {
+        index?: number;
+        total?: number;
+        originalNumber?: string;
+        formattedNumber?: string;
+        status?: SendStatus;
+        detail?: string;
+      }) => {
+        const seqIndex = Number(data?.index ?? 0);
+        const status: SendStatus =
+          data?.status === 'sent' || data?.status === 'failed' || data?.status === 'sending'
+            ? data.status
+            : 'pending';
+        const formatted = String(data?.formattedNumber ?? '').replace(/[^0-9]/g, '');
+        setSendRows((prev) => {
+          const exists = prev.some((r) => r.index === seqIndex);
+          const updated: BulkSendRow = {
+            index: seqIndex,
+            originalNumber: String(data?.originalNumber ?? ''),
+            formattedNumber: formatted,
+            status,
+            detail: String(data?.detail || ''),
+          };
+          if (exists) {
+            return prev.map((r) => (r.index === seqIndex ? updated : r));
+          }
+          return [...prev, updated].sort((a, b) => a.index - b.index);
+        });
+        if (status === 'sent' || status === 'failed') {
+          setSendDoneCount((prev) => Math.max(prev, seqIndex));
+        }
+      },
+    );
+
+    socket.on(
+      'bulk_send_complete',
+      (data: { total?: number; sentCount?: number; failedCount?: number; message?: string }) => {
+        setIsSending(false);
+        if (typeof data?.total === 'number') setSendDoneCount(data.total);
+        setSendNotice({
+          type: (data?.failedCount ?? 0) > 0 && (data?.sentCount ?? 0) === 0 ? 'error' : 'success',
+          text:
+            data?.message ||
+            `Selesai: ${data?.sentCount ?? 0} terkirim, ${data?.failedCount ?? 0} gagal.`,
+        });
+      },
+    );
+
+    socket.on('bulk_send_cancelled', (data: { message?: string }) => {
+      setIsSending(false);
+      setSendNotice({
+        type: 'info',
+        text: data?.message || 'Pengiriman pesan dibatalkan.',
+      });
+    });
+
+    socket.on('bulk_send_error', (data: { message?: string }) => {
+      setIsSending(false);
+      setSendNotice({
+        type: 'error',
+        text: data?.message || 'Terjadi kesalahan saat mengirim pesan.',
+      });
+    });
+
+    return () => {
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [backendUrl]);
+
+  // Load fixed files metadata when opening fixes page
+  useEffect(() => {
+    if (activePage !== 'fixes') return;
+    fetch('/api/fixed-files')
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data.files)) setFixedFiles(data.files);
+      })
+      .catch(() => setFixedFiles([]));
+  }, [activePage]);
+
+  useEffect(() => {
+    if (activePage !== 'fixes') return;
+    setLoadingCode(true);
+    fetch(`/api/fixed-files/${encodeURIComponent(selectedFileCode)}`)
+      .then((res) => (res.ok ? res.text() : Promise.reject(new Error('Gagal memuat file'))))
+      .then((text) => setCodeContent(text))
+      .catch(() => setCodeContent('// Gagal memuat isi file perbaikan dari server.'))
+      .finally(() => setLoadingCode(false));
+  }, [activePage, selectedFileCode]);
+
+  const highlightedProvinceId = hlrCode.length === 2 ? (HLR_PROVINCE_MAP[hlrCode] ?? 'lainnya') : '';
+  const highlightedProvinceName = useMemo(
+    () => PROVINCES.find((p) => p.id === highlightedProvinceId)?.name ?? null,
+    [highlightedProvinceId],
+  );
+  const filteredProvinces = useMemo(() => {
+    const q = provinceQuery.trim().toLowerCase();
+    return q ? PROVINCES.filter((p) => p.name.toLowerCase().includes(q)) : PROVINCES;
+  }, [provinceQuery]);
+
+  const matchedCountry = useMemo(
+    () => COUNTRY_CODES.find((c) => c.code === countryCode) ?? null,
+    [countryCode],
+  );
+  const filteredCountries = useMemo(() => {
+    const q = countryQuery.trim().toLowerCase();
+    return q ? COUNTRY_CODES.filter((c) => c.name.toLowerCase().includes(q) || c.code.includes(q)) : COUNTRY_CODES;
+  }, [countryQuery]);
+
+  const visibleFixes = fixFilter === 'semua' ? BUG_FIXES : BUG_FIXES.filter((b) => b.file === fixFilter);
+  const canStartScan = isSocketConnected && isWhatsAppReady && !isScanActive;
+
+  const copyText = useCallback(async (key: string, text: string, onFail?: (msg: string) => void) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 1600);
+    } catch {
+      onFail?.('Gagal menyalin otomatis ke clipboard.');
+    }
+  }, []);
+
+  const sendToInstantChecker = (numbersText: string) => {
+    setInstantInput(numbersText);
+    setInstantNotice({
+      type: 'info',
+      text: `${numbersText.split('\n').filter(Boolean).length.toLocaleString('id-ID')} nomor dikirim ke Pemeriksa Instan.`,
+    });
+    instantSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleSaveServerUrl = () => {
+    const cleaned = serverDraft.trim().replace(/\/+$/, '');
+    try {
+      const parsed = new URL(cleaned);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('protocol');
+      setBackendUrl(parsed.origin);
+      window.localStorage.setItem('wa_tool_backend_url', parsed.origin);
+      setServerError('');
+      setServerModalOpen(false);
+    } catch {
+      setServerError('Masukkan URL server yang valid (contoh: http://localhost:3000).');
+    }
+  };
+
+  const handleResetServerUrl = () => {
+    const origin = window.location.origin;
+    setServerDraft(origin);
+    setBackendUrl(origin);
+    window.localStorage.removeItem('wa_tool_backend_url');
+    setServerError('');
+    setServerModalOpen(false);
+  };
+
+  const handleGenerateLocal = () => {
+    setLocalNotice(null);
+    if (localPrefix.length < 4 || localPrefix.length > 6) {
+      setLocalNotice({ type: 'error', text: 'Awalan harus 4–6 karakter (tanda + hanya di depan).' });
+      return;
+    }
+    if (hlrCode.length !== 2) {
+      setLocalNotice({ type: 'error', text: 'Kode operator / HLR harus tepat 2 digit angka.' });
+      return;
+    }
+    const res = generateNumberRange(`${localPrefix}${hlrCode}`, localStart, localEnd);
+    if (res.error) {
+      setLocalNotice({ type: 'error', text: res.error });
+      return;
+    }
+    setLocalOutput(res.numbers.join('\n'));
+    setLocalCount(res.numbers.length);
+    setLocalNotice({ type: 'success', text: `Berhasil menghasilkan ${res.numbers.length.toLocaleString('id-ID')} nomor lokal.` });
+  };
+
+  const handleGenerateInt = () => {
+    setIntNotice(null);
+    if (!countryCode || !/^[0-9]+$/.test(countryCode)) {
+      setIntNotice({ type: 'error', text: 'Kode negara harus berupa angka tanpa tanda +.' });
+      return;
+    }
+    const res = generateNumberRange(`+${countryCode}`, intStart, intEnd);
+    if (res.error) {
+      setIntNotice({ type: 'error', text: res.error });
+      return;
+    }
+    setIntOutput(res.numbers.join('\n'));
+    setIntCount(res.numbers.length);
+    setIntNotice({ type: 'success', text: `Berhasil menghasilkan ${res.numbers.length.toLocaleString('id-ID')} nomor internasional.` });
+  };
+
+  const handleFormatPreview = async () => {
+    const lines = instantInput.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (lines.length === 0) {
+      setInstantNotice({ type: 'info', text: 'Masukkan minimal satu nomor untuk diformat.' });
+      setFormattedPreview([]);
+      return;
+    }
+    try {
+      const response = await fetch(`${backendUrl}/api/format-numbers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ numbers: lines }),
+      });
+      if (!response.ok) throw new Error('fallback');
+      const data = await response.json();
+      if (Array.isArray(data.items)) {
+        setFormattedPreview(data.items);
+        setInstantNotice({
+          type: 'success',
+          text: `Format selesai: ${data.validCount} valid · ${data.invalidCount} tidak valid.`,
+        });
+        return;
+      }
+    } catch {
+      // Fallback ke utilitas lokal
+    }
+    const localItems: FormattedPreviewRow[] = lines.map((original) => {
+      const formatted = cleanAndFormatNumber(original);
+      const valid = /^[0-9]{5,18}$/.test(formatted);
+      return { original, formatted, waLink: valid ? `https://wa.me/${formatted}` : null, valid };
+    });
+    const validCount = localItems.filter((i) => i.valid).length;
+    setFormattedPreview(localItems);
+    setInstantNotice({
+      type: 'success',
+      text: `Format selesai: ${validCount} valid · ${localItems.length - validCount} tidak valid.`,
+    });
+  };
+
+  const handleStartInstantScan = () => {
+    const numbers = instantInput.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (numbers.length === 0) {
+      setInstantNotice({ type: 'info', text: 'Masukkan minimal satu nomor telepon.' });
+      return;
+    }
+    setInstantNotice(null);
+    socketRef.current?.emit('start_instant_scan', { numbers });
+  };
+
+  const handleMassSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setGeneralNotice(null);
+    if (!selectedFile) {
+      setGeneralNotice({ type: 'info', text: 'Pilih file .txt terlebih dahulu.' });
+      return;
+    }
+    const isTxt = selectedFile.type === 'text/plain' || selectedFile.name.toLowerCase().endsWith('.txt');
+    if (!isTxt) {
+      setGeneralNotice({ type: 'error', text: 'Tipe file harus .txt.' });
+      return;
+    }
+    const text = await selectedFile.text();
+    const numbers = text.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (numbers.length === 0) {
+      setGeneralNotice({ type: 'info', text: 'File kosong atau tidak berisi nomor telepon.' });
+      return;
+    }
+    const socket = socketRef.current;
+    if (!socket?.id) {
+      setGeneralNotice({ type: 'error', text: 'Koneksi Socket.IO belum siap.' });
+      return;
+    }
+
+    setMassRows([]);
+    setMassFound([]);
+    setMassNotFound([]);
+    setUploadPct(0);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${backendUrl}/check-whatsapp-numbers`, true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) setUploadPct((event.loaded / event.total) * 100);
+    };
+    xhr.onload = () => {
+      setUploadPct(null);
+      if (xhr.status !== 200) {
+        let msg = `Kesalahan server (HTTP ${xhr.status}).`;
+        try {
+          const parsed = JSON.parse(xhr.responseText);
+          if (parsed?.error) msg = parsed.error;
+        } catch {
+          // Gunakan pesan default
+        }
+        setGeneralNotice({ type: 'error', text: msg });
+      }
+    };
+    xhr.onerror = () => {
+      setUploadPct(null);
+      setGeneralNotice({ type: 'error', text: 'Kesalahan jaringan saat mengunggah file ke server.' });
+    };
+    xhr.send(JSON.stringify({ numbers, socketId: socket.id }));
+  };
+
+  const handleProfileSearch = () => {
+    setSearchError('');
+    setSearchNotice(null);
+    setProfileResult(null);
+    const cleaned = searchPhone.trim();
+    if (!/^\+[0-9]{5,18}$/.test(cleaned)) {
+      setSearchError('Masukkan nomor valid diawali kode negara, contoh: +6281234567890.');
+      return;
+    }
+    setSearchNotice({ type: 'info', text: 'Mencari info profil WhatsApp...' });
+    socketRef.current?.emit('search_whatsapp_profile', { phoneNumber: cleaned });
+  };
+
+  const parsedSendNumbers = useMemo(
+    () =>
+      sendNumbersInput
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean),
+    [sendNumbersInput],
+  );
+  const sendCount = parsedSendNumbers.length;
+  const isSendCountExceeded = sendCount > 10;
+  const sendProgressPct = sendTotal > 0 ? Math.min(100, Math.round((sendDoneCount / sendTotal) * 100)) : 0;
+
+  const handleStartBulkSend = () => {
+    setSendNotice(null);
+    if (sendCount === 0) {
+      setSendNotice({ type: 'error', text: 'Masukkan minimal 1 nomor tujuan (satu per baris).' });
+      return;
+    }
+    if (sendCount > 10) {
+      setSendNotice({
+        type: 'error',
+        text: `Maksimal 10 nomor per sekali kirim. Saat ini ada ${sendCount} nomor.`,
+      });
+      return;
+    }
+    const trimmedMessage = sendMessageText.trim();
+    if (!trimmedMessage) {
+      setSendNotice({ type: 'error', text: 'Isi pesan tidak boleh kosong.' });
+      return;
+    }
+    if (!isSocketConnected) {
+      setSendNotice({ type: 'error', text: 'Belum terhubung ke server Socket.IO.' });
+      return;
+    }
+    socketRef.current?.emit('start_bulk_send', {
+      numbers: parsedSendNumbers,
+      message: trimmedMessage,
+    });
+  };
+
+  const handleCancelBulkSend = () => {
+    socketRef.current?.emit('cancel_bulk_send');
+  };
+
+  const openConfirm = (
+    title: string,
+    description: string,
+    confirmLabel: string,
+    onConfirm: () => void,
+    destructive = true,
+  ) => {
+    setConfirmState({ open: true, title, description, confirmLabel, destructive, onConfirm });
+  };
+
+  const severityStyle = (severity: BugFixItem['severity']) => {
+    if (severity === 'Kritis') return 'text-red-400 font-semibold';
+    if (severity === 'Tinggi') return 'text-amber-400 font-semibold';
+    return 'text-[#4ade80] font-medium';
+  };
+
+  const renderRowsTable = (rows: ScanRow[], showDetail: boolean) => (
+    <div className="max-h-72 overflow-auto rounded-lg border border-[#184a27] bg-[#040c06]">
+      <table className="w-full text-xs">
+        <thead className="sticky top-0 border-b border-[#184a27] bg-[#091a0d]">
+          <tr>
+            <th className="w-12 px-3 py-2 text-left font-semibold text-[#86efac]">No.</th>
+            <th className="px-3 py-2 text-left font-semibold text-[#86efac]">Nomor Telepon</th>
+            <th className="px-3 py-2 text-left font-semibold text-[#86efac]">Status</th>
+            {showDetail && <th className="px-3 py-2 text-left font-semibold text-[#86efac]">Keterangan</th>}
+            <th className="w-16 px-3 py-2 text-left font-semibold text-[#86efac]">Foto</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-[#103019]">
+          {rows.map((row) => {
+            const picKey = `${row.index}-${row.originalNumber}`;
+            return (
+              <tr key={picKey} className="hover:bg-[#0b2010]">
+                <td className="px-3 py-2 text-[#6ee7a0]/70 tabular-nums">{row.index}</td>
+                <td className="px-3 py-2 tabular-nums">
+                  {row.waLinkDigits ? (
+                    <a
+                      href={`https://wa.me/${row.waLinkDigits}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[#00ff66] hover:underline"
+                    >
+                      {row.originalNumber}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  ) : (
+                    row.originalNumber
+                  )}
+                </td>
+                <td className={`px-3 py-2 font-semibold ${row.isRegistered ? 'text-[#00ff66]' : 'text-red-400'}`}>
+                  {row.isRegistered ? 'Ada' : 'Tidak Ada'}
+                </td>
+                {showDetail && <td className="px-3 py-2 text-[#a7f3d0]/80">{row.detail}</td>}
+                <td className="px-3 py-2">
+                  {row.profilePicUrl && !brokenPics[picKey] ? (
+                    <img
+                      src={row.profilePicUrl}
+                      alt="Profil WhatsApp"
+                      referrerPolicy="no-referrer"
+                      onError={() => setBrokenPics((prev) => ({ ...prev, [picKey]: true }))}
+                      className="h-7 w-7 rounded-full border border-[#1d5b30] object-cover"
+                    />
+                  ) : (
+                    <span className="text-[#4f7f5f]">-</span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  return (
+    <div className="relative min-h-screen bg-[#18181b] text-[#d1fae5]">
+      <div className="relative z-10 flex min-h-screen flex-col">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-30 border-b border-[#184a27] bg-[#040c06]/95 backdrop-blur">
+          <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6">
+            <span className="whitespace-nowrap text-base font-bold tracking-wider text-[#00ff66]">
+              ALAT WHATSAPP
+            </span>
+
+            <nav className="flex items-center gap-1 rounded-lg border border-[#184a27] bg-[#07150a] p-1" aria-label="Halaman utama">
+              <button
+                type="button"
+                onClick={() => setActivePage('tools')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  activePage === 'tools'
+                    ? 'bg-[#00ff66] text-[#031207]'
+                    : 'text-[#86efac] hover:bg-[#0d2814] hover:text-[#ecfdf5]'
+                }`}
+              >
+                Semua Alat
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePage('send')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  activePage === 'send'
+                    ? 'bg-[#00ff66] text-[#031207]'
+                    : 'text-[#86efac] hover:bg-[#0d2814] hover:text-[#ecfdf5]'
+                }`}
+              >
+                Kirim Pesan
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePage('fixes')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  activePage === 'fixes'
+                    ? 'bg-[#00ff66] text-[#031207]'
+                    : 'text-[#86efac] hover:bg-[#0d2814] hover:text-[#ecfdf5]'
+                }`}
+              >
+                Kode Perbaikan
+              </button>
+            </nav>
+
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+              <span className="hidden text-xs text-[#6ee7a0] tabular-nums sm:inline">
+                Online: {onlineCount}
+              </span>
+              {!isAppInstalled && (
+                <button
+                  type="button"
+                  onClick={handleInstallClick}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#00ff66] px-3 py-1.5 text-xs font-bold text-[#031207] transition-colors hover:bg-[#34ff85]"
+                >
+                  <MonitorDown className="h-3.5 w-3.5" />
+                  Install PC
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setServerDraft(backendUrl);
+                  setServerError('');
+                  setServerModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-medium text-[#86efac] transition-colors hover:border-[#00ff66] hover:text-[#00ff66]"
+              >
+                <Server className="h-3.5 w-3.5" />
+                URL Server
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6">
+          {activePage === 'tools' ? (
+            <div className="space-y-6">
+              {/* Bar Status Koneksi & QR Code */}
+              <section className="matrix-panel rounded-xl p-5">
+                <div className="flex flex-col items-start gap-5 md:flex-row md:items-center">
+                  <div className="flex h-36 w-36 shrink-0 flex-col items-center justify-center rounded-lg border border-[#1d5b30] bg-[#040c06] p-2.5 text-center">
+                    {qrCodeUrl && !qrBroken ? (
+                      <img
+                        src={qrCodeUrl}
+                        alt="QR Code WhatsApp"
+                        referrerPolicy="no-referrer"
+                        onError={() => setQrBroken(true)}
+                        className="h-full w-full rounded bg-white p-1 object-contain"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center gap-2 text-[#4ade80]/70">
+                        <QrCode className="h-9 w-9 text-[#00ff66]/70" />
+                        <span className="text-[11px] leading-snug">
+                          {isWhatsAppReady
+                            ? 'Terhubung'
+                            : engineAvailable === false
+                              ? 'Butuh Engine Lokal'
+                              : 'Menunggu QR'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="text-[#86efac]/80">Status WhatsApp:</span>
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#ecfdf5]">
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            connectionTone === 'ready'
+                              ? 'bg-[#00ff66]'
+                              : connectionTone === 'pending'
+                                ? 'bg-amber-400'
+                                : 'bg-red-500'
+                          }`}
+                        />
+                        {connectionLabel}
+                      </span>
+                      <span aria-hidden="true" className="text-[#215c34]">·</span>
+                      <span className="truncate text-xs text-[#6ee7a0]/80">{backendUrl}</span>
+                    </div>
+
+                    <p className="max-w-3xl text-xs leading-relaxed text-[#a7f3d0]/85">{statusMessage}</p>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {engineAvailable === false ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setActivePage('fixes')}
+                            className="whitespace-nowrap rounded-lg bg-[#00ff66] px-4 py-2 text-xs font-bold text-[#031207] transition-colors hover:bg-[#34ff85]"
+                          >
+                            Buka Kode Perbaikan
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setServerDraft(backendUrl);
+                              setServerError('');
+                              setServerModalOpen(true);
+                            }}
+                            className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-2 text-xs font-medium text-[#86efac] transition-colors hover:border-[#00ff66] hover:text-[#00ff66]"
+                          >
+                            Hubungkan Server Lokal
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={!isSocketConnected}
+                            onClick={() => socketRef.current?.emit('request_new_qr')}
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-medium text-[#86efac] hover:border-[#00ff66] disabled:cursor-not-allowed disabled:opacity-45"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            Segarkan QR
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!isSocketConnected || !isWhatsAppReady}
+                            onClick={() =>
+                              openConfirm(
+                                'Logout Sesi WhatsApp',
+                                'Sesi aktif akan ditutup dan Anda perlu memindai ulang QR Code.',
+                                'Logout',
+                                () => socketRef.current?.emit('logout_whatsapp'),
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-500/50 bg-amber-950/60 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-900/70 disabled:cursor-not-allowed disabled:opacity-45"
+                          >
+                            <LogOut className="h-3.5 w-3.5" />
+                            Logout
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!isSocketConnected}
+                            onClick={() =>
+                              openConfirm(
+                                'Hancurkan Sesi & Cache',
+                                'Semua data sesi tersimpan akan dihapus dan pairing QR baru akan dimulai.',
+                                'Hancurkan Sesi',
+                                () => socketRef.current?.emit('destroy_session_and_clear_cache'),
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-500/50 bg-red-950/60 px-3 py-1.5 text-xs font-medium text-red-200 hover:bg-red-900/70 disabled:cursor-not-allowed disabled:opacity-45"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Hancurkan Sesi
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!isSocketConnected}
+                            onClick={() =>
+                              openConfirm(
+                                'Bersihkan Cache Web',
+                                'Hapus folder .wwebjs_cache tanpa memutus sesi WhatsApp Anda.',
+                                'Bersihkan',
+                                () => socketRef.current?.emit('clear_cache'),
+                                false,
+                              )
+                            }
+                            className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-medium text-[#86efac] hover:border-[#00ff66] disabled:cursor-not-allowed disabled:opacity-45"
+                          >
+                            Bersihkan Cache
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {generalNotice && (
+                <div className={`rounded-lg border px-4 py-3 text-xs ${noticeClasses(generalNotice.type)}`}>
+                  {generalNotice.text}
+                </div>
+              )}
+
+              {/* Semua Alat Dalam Satu Halaman (2 Kolom Desktop) */}
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                {/* Kolom Kiri: Profil + Generator Lokal + Generator Internasional */}
+                <div className="space-y-6 lg:col-span-5">
+                  {/* Pencarian Info Profil WhatsApp */}
+                  <section className="matrix-panel rounded-xl p-5 space-y-4">
+                    <div>
+                      <h2 className="text-base font-bold text-[#00ff66]">Pencarian Info Profil WhatsApp</h2>
+                      <p className="mt-1 text-xs text-[#6ee7a0]/75">
+                        Masukkan nomor lengkap dengan kode negara (contoh: +6281234567890).
+                      </p>
+                    </div>
+                    <div className="flex flex-col gap-2.5 sm:flex-row">
+                      <input
+                        type="text"
+                        value={searchPhone}
+                        onChange={(e) => setSearchPhone(sanitizePrefixInput(e.target.value, true))}
+                        placeholder="+6281234567890"
+                        className="matrix-input flex-1 rounded-lg px-3 py-2 text-sm tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        disabled={!isSocketConnected || !isWhatsAppReady}
+                        onClick={handleProfileSearch}
+                        className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#00ff66] px-4 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Search className="h-3.5 w-3.5" />
+                        Cari
+                      </button>
+                    </div>
+                    {searchError && <p className="text-xs text-red-400">{searchError}</p>}
+                    {searchNotice && (
+                      <div className={`rounded-lg border px-3 py-2.5 text-xs ${noticeClasses(searchNotice.type)}`}>
+                        {searchNotice.text}
+                      </div>
+                    )}
+                    {profileResult && (
+                      <div className="flex items-center gap-4 rounded-lg border border-[#1a522b] bg-[#040c06] p-4">
+                        {profileResult.profilePicUrl && !profilePicBroken ? (
+                          <img
+                            src={profileResult.profilePicUrl}
+                            alt="Foto Profil WhatsApp"
+                            referrerPolicy="no-referrer"
+                            onError={() => setProfilePicBroken(true)}
+                            className="h-14 w-14 shrink-0 rounded-full border border-[#00ff66]/40 object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-[#1d5b30] bg-[#0a1d0e] text-[10px] text-[#6ee7a0]">
+                            NO FOTO
+                          </div>
+                        )}
+                        <div className="min-w-0 space-y-1">
+                          <p className="text-sm font-semibold text-[#ecfdf5] tabular-nums">
+                            +{profileResult.formattedNumber}
+                          </p>
+                          <p className={`text-xs font-semibold ${profileResult.isRegistered ? 'text-[#00ff66]' : 'text-red-400'}`}>
+                            {profileResult.isRegistered ? 'Terdaftar di WhatsApp' : 'Tidak Terdaftar'}
+                          </p>
+                          {profileResult.formattedNumber && (
+                            <a
+                              href={`https://wa.me/${profileResult.formattedNumber}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs text-[#4ade80] hover:underline"
+                            >
+                              Buka wa.me
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Generator Nomor Lokal (Indonesia) */}
+                  <section className="matrix-panel rounded-xl p-5 space-y-4">
+                    <div>
+                      <h2 className="text-base font-bold text-[#00ff66]">Generator Nomor Lokal (ID)</h2>
+                      <p className="mt-1 text-xs text-[#6ee7a0]/75">
+                        Awalan 4–6 karakter (+ hanya di depan), kode HLR 2 digit, rentang BigInt.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="local-prefix" className="mb-1 block text-[11px] font-medium text-[#86efac]">
+                          Awalan (4–6 Karakter)
+                        </label>
+                        <input
+                          id="local-prefix"
+                          type="text"
+                          maxLength={6}
+                          value={localPrefix}
+                          onChange={(e) => setLocalPrefix(sanitizePrefixInput(e.target.value, true))}
+                          placeholder="+6281"
+                          className="matrix-input w-full rounded-lg px-3 py-2 text-xs tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="local-hlr" className="mb-1 block text-[11px] font-medium text-[#86efac]">
+                          Kode Operator/HLR (2 Digit)
+                        </label>
+                        <input
+                          id="local-hlr"
+                          type="text"
+                          maxLength={2}
+                          inputMode="numeric"
+                          value={hlrCode}
+                          onChange={(e) => setHlrCode(sanitizePrefixInput(e.target.value, false))}
+                          placeholder="23"
+                          className="matrix-input w-full rounded-lg px-3 py-2 text-xs tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="local-start" className="mb-1 block text-[11px] font-medium text-[#86efac]">
+                          Mulai Dari
+                        </label>
+                        <input
+                          id="local-start"
+                          type="text"
+                          inputMode="numeric"
+                          value={localStart}
+                          onChange={(e) => setLocalStart(sanitizePrefixInput(e.target.value, false))}
+                          placeholder="1000000"
+                          className="matrix-input w-full rounded-lg px-3 py-2 text-xs tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="local-end" className="mb-1 block text-[11px] font-medium text-[#86efac]">
+                          Sampai Dengan
+                        </label>
+                        <input
+                          id="local-end"
+                          type="text"
+                          inputMode="numeric"
+                          value={localEnd}
+                          onChange={(e) => setLocalEnd(sanitizePrefixInput(e.target.value, false))}
+                          placeholder="1000050"
+                          className="matrix-input w-full rounded-lg px-3 py-2 text-xs tabular-nums"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#6ee7a0]/80">
+                      <span>Awalan: {localPrefix || '—'}{hlrCode || '—'}</span>
+                      {highlightedProvinceName && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>Estimasi HLR: {highlightedProvinceName} (Simulasi)</span>
+                        </>
+                      )}
+                    </div>
+
+                    {localNotice && (
+                      <div className={`rounded-lg border px-3 py-2 text-xs ${noticeClasses(localNotice.type)}`}>
+                        {localNotice.text}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={handleGenerateLocal}
+                        className="flex-1 whitespace-nowrap rounded-lg bg-[#00ff66] px-3.5 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85]"
+                      >
+                        Generate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!localOutput.trim()) {
+                            setLocalNotice({ type: 'info', text: 'Belum ada nomor untuk diunduh.' });
+                            return;
+                          }
+                          downloadTextFile('nomor_telepon_lokal.txt', localOutput);
+                        }}
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-2 text-xs text-[#86efac] hover:border-[#00ff66]"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        .txt
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyText('local-out', localOutput, (m) => setLocalNotice({ type: 'error', text: m }))}
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-2 text-xs text-[#86efac] hover:border-[#00ff66]"
+                      >
+                        {copiedKey === 'local-out' ? <Check className="h-3.5 w-3.5 text-[#00ff66]" /> : <Copy className="h-3.5 w-3.5" />}
+                        Salin
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLocalOutput('');
+                          setLocalCount(0);
+                          setLocalNotice(null);
+                        }}
+                        className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-2 text-xs text-[#86efac] hover:border-[#00ff66]"
+                      >
+                        Hapus
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-[#86efac] tabular-nums">
+                          Output {localCount > 0 ? `(${localCount.toLocaleString('id-ID')})` : ''}
+                        </span>
+                        {localOutput.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => sendToInstantChecker(localOutput)}
+                            className="inline-flex items-center gap-1 font-semibold text-[#00ff66] hover:underline"
+                          >
+                            Kirim ke Pemeriksa
+                            <ArrowRight className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        rows={5}
+                        readOnly
+                        value={localOutput}
+                        placeholder="Nomor lokal akan muncul di sini..."
+                        className="matrix-input w-full resize-y rounded-lg p-3 text-xs leading-relaxed tabular-nums"
+                      />
+                    </div>
+
+                    <div className="space-y-2 border-t border-[#143d20] pt-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-[#86efac]">Peta HLR Provinsi (Simulasi)</span>
+                        <input
+                          type="text"
+                          value={provinceQuery}
+                          onChange={(e) => setProvinceQuery(e.target.value)}
+                          placeholder="Cari provinsi..."
+                          className="matrix-input w-36 rounded px-2 py-1 text-[11px]"
+                        />
+                      </div>
+                      <div className="grid max-h-40 grid-cols-2 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-3 lg:grid-cols-2">
+                        {filteredProvinces.map((province) => {
+                          const active = province.id === highlightedProvinceId;
+                          return (
+                            <div
+                              key={province.id}
+                              className={`truncate rounded border px-2 py-1 text-center text-[11px] transition-colors ${
+                                active
+                                  ? 'border-[#00ff66] bg-[#00ff66] font-bold text-[#031207]'
+                                  : 'border-[#164123] bg-[#051007] text-[#6ee7a0]/80'
+                              }`}
+                            >
+                              {province.name}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* Generator Nomor Internasional */}
+                  <section className="matrix-panel rounded-xl p-5 space-y-4">
+                    <div>
+                      <h2 className="text-base font-bold text-[#00ff66]">Generator Nomor Internasional</h2>
+                      <p className="mt-1 text-xs text-[#6ee7a0]/75">
+                        Masukkan kode negara tanpa tanda + atau klik negara dari daftar.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div>
+                        <label htmlFor="int-code" className="mb-1 block text-[11px] font-medium text-[#86efac]">
+                          Kode Negara
+                        </label>
+                        <input
+                          id="int-code"
+                          type="text"
+                          inputMode="numeric"
+                          value={countryCode}
+                          onChange={(e) => setCountryCode(sanitizePrefixInput(e.target.value, false))}
+                          placeholder="62"
+                          className="matrix-input w-full rounded-lg px-3 py-2 text-xs tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="int-start" className="mb-1 block text-[11px] font-medium text-[#86efac]">
+                          Mulai Dari
+                        </label>
+                        <input
+                          id="int-start"
+                          type="text"
+                          inputMode="numeric"
+                          value={intStart}
+                          onChange={(e) => setIntStart(sanitizePrefixInput(e.target.value, false))}
+                          placeholder="8120000000"
+                          className="matrix-input w-full rounded-lg px-3 py-2 text-xs tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="int-end" className="mb-1 block text-[11px] font-medium text-[#86efac]">
+                          Sampai Dengan
+                        </label>
+                        <input
+                          id="int-end"
+                          type="text"
+                          inputMode="numeric"
+                          value={intEnd}
+                          onChange={(e) => setIntEnd(sanitizePrefixInput(e.target.value, false))}
+                          placeholder="8120000050"
+                          className="matrix-input w-full rounded-lg px-3 py-2 text-xs tabular-nums"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="text-[11px] text-[#6ee7a0]/80">
+                      Negara: {matchedCountry ? `${matchedCountry.name} (+${matchedCountry.code})` : countryCode ? `+${countryCode} (Lainnya)` : '—'}
+                    </div>
+
+                    {intNotice && (
+                      <div className={`rounded-lg border px-3 py-2 text-xs ${noticeClasses(intNotice.type)}`}>
+                        {intNotice.text}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={handleGenerateInt}
+                        className="flex-1 whitespace-nowrap rounded-lg bg-[#00ff66] px-3.5 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85]"
+                      >
+                        Generate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!intOutput.trim()) {
+                            setIntNotice({ type: 'info', text: 'Belum ada nomor untuk diunduh.' });
+                            return;
+                          }
+                          downloadTextFile('nomor_telepon_internasional.txt', intOutput);
+                        }}
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-2 text-xs text-[#86efac] hover:border-[#00ff66]"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        .txt
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyText('int-out', intOutput, (m) => setIntNotice({ type: 'error', text: m }))}
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-2 text-xs text-[#86efac] hover:border-[#00ff66]"
+                      >
+                        {copiedKey === 'int-out' ? <Check className="h-3.5 w-3.5 text-[#00ff66]" /> : <Copy className="h-3.5 w-3.5" />}
+                        Salin
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIntOutput('');
+                          setIntCount(0);
+                          setIntNotice(null);
+                        }}
+                        className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-2 text-xs text-[#86efac] hover:border-[#00ff66]"
+                      >
+                        Hapus
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-[#86efac] tabular-nums">
+                          Output {intCount > 0 ? `(${intCount.toLocaleString('id-ID')})` : ''}
+                        </span>
+                        {intOutput.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => sendToInstantChecker(intOutput)}
+                            className="inline-flex items-center gap-1 font-semibold text-[#00ff66] hover:underline"
+                          >
+                            Kirim ke Pemeriksa
+                            <ArrowRight className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        rows={5}
+                        readOnly
+                        value={intOutput}
+                        placeholder="Nomor internasional akan muncul di sini..."
+                        className="matrix-input w-full resize-y rounded-lg p-3 text-xs leading-relaxed tabular-nums"
+                      />
+                    </div>
+
+                    <div className="space-y-2 border-t border-[#143d20] pt-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-[#86efac]">Peta Kode Negara (Simulasi)</span>
+                        <input
+                          type="text"
+                          value={countryQuery}
+                          onChange={(e) => setCountryQuery(e.target.value)}
+                          placeholder="Cari negara/kode..."
+                          className="matrix-input w-36 rounded px-2 py-1 text-[11px]"
+                        />
+                      </div>
+                      <div className="grid max-h-40 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                        {filteredCountries.map((country) => {
+                          const active = country.code === countryCode && country.code !== '00';
+                          return (
+                            <button
+                              key={country.id}
+                              type="button"
+                              onClick={() => {
+                                if (country.code !== '00') setCountryCode(country.code);
+                              }}
+                              className={`flex items-center justify-between rounded border px-2.5 py-1.5 text-left text-[11px] transition-colors ${
+                                active
+                                  ? 'border-[#00ff66] bg-[#00ff66] font-bold text-[#031207]'
+                                  : 'border-[#164123] bg-[#051007] text-[#6ee7a0]/85 hover:border-[#00ff66]/60'
+                              }`}
+                            >
+                              <span className="truncate">{country.name}</span>
+                              <span className="ml-2 shrink-0 tabular-nums">+{country.code}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </section>
+                </div>
+
+                {/* Kolom Kanan: Pemeriksa Instan + Pemeriksa File Massal (.txt) */}
+                <div className="space-y-6 lg:col-span-7">
+                  {/* Pemeriksa Nomor Instan */}
+                  <section ref={instantSectionRef} className="matrix-panel rounded-xl p-5 space-y-4">
+                    <div>
+                      <h2 className="text-base font-bold text-[#00ff66]">Pemeriksa Nomor Instan</h2>
+                      <p className="mt-1 text-xs text-[#6ee7a0]/75">
+                        Masukkan daftar nomor (satu per baris) untuk pemeriksaan WhatsApp real-time atau format & validasi tautan wa.me.
+                      </p>
+                    </div>
+
+                    <textarea
+                      rows={5}
+                      value={instantInput}
+                      onChange={(e) => setInstantInput(e.target.value)}
+                      placeholder={'+6281234567890\n08765432100\n00628111222333'}
+                      className="matrix-input w-full resize-y rounded-lg p-3.5 text-xs leading-relaxed tabular-nums"
+                    />
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!canStartScan}
+                        onClick={handleStartInstantScan}
+                        className="whitespace-nowrap rounded-lg bg-[#00ff66] px-4 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Periksa di WhatsApp
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleFormatPreview}
+                        className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-2 text-xs font-medium text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66]"
+                      >
+                        Format & Validasi Cepat
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!(isScanActive && activeScanType === 'instant') || isScanningPaused}
+                        onClick={() => socketRef.current?.emit('pause_scan')}
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-500/50 bg-amber-950/60 px-3 py-2 text-xs font-medium text-amber-200 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Pause className="h-3.5 w-3.5" />
+                        Jeda
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!(isScanActive && activeScanType === 'instant') || !isScanningPaused}
+                        onClick={() => socketRef.current?.emit('resume_scan')}
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#00ff66]/50 bg-[#052611] px-3 py-2 text-xs font-medium text-[#86efac] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        Lanjut
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!(isScanActive && activeScanType === 'instant')}
+                        onClick={() => socketRef.current?.emit('cancel_scan')}
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-red-500/50 bg-red-950/60 px-3 py-2 text-xs font-medium text-red-200 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Square className="h-3.5 w-3.5" />
+                        Berhenti
+                      </button>
+                    </div>
+
+                    {instantNotice && (
+                      <div className={`rounded-lg border px-3 py-2.5 text-xs ${noticeClasses(instantNotice.type)}`}>
+                        {instantNotice.text}
+                      </div>
+                    )}
+
+                    {formattedPreview.length > 0 && (
+                      <div className="space-y-2">
+                        <h3 className="text-xs font-semibold text-[#86efac]">
+                          Hasil Format & Tautan wa.me ({formattedPreview.length})
+                        </h3>
+                        <div className="max-h-56 overflow-auto rounded-lg border border-[#184a27] bg-[#040c06]">
+                          <table className="w-full text-xs">
+                            <thead className="sticky top-0 border-b border-[#184a27] bg-[#091a0d]">
+                              <tr>
+                                <th className="px-3 py-2 text-left font-semibold text-[#86efac]">Asli</th>
+                                <th className="px-3 py-2 text-left font-semibold text-[#86efac]">E.164</th>
+                                <th className="px-3 py-2 text-left font-semibold text-[#86efac]">Validasi</th>
+                                <th className="px-3 py-2 text-left font-semibold text-[#86efac]">Tautan</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#103019]">
+                              {formattedPreview.map((item, idx) => (
+                                <tr key={`${item.original}-${idx}`} className="hover:bg-[#0b2010]">
+                                  <td className="px-3 py-2 text-[#a7f3d0] tabular-nums">{item.original}</td>
+                                  <td className="px-3 py-2 text-[#ecfdf5] tabular-nums">{item.formatted || '—'}</td>
+                                  <td className={`px-3 py-2 font-semibold ${item.valid ? 'text-[#00ff66]' : 'text-red-400'}`}>
+                                    {item.valid ? 'Valid' : 'Tidak Valid'}
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    {item.waLink ? (
+                                      <a
+                                        href={item.waLink}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 text-[#00ff66] hover:underline"
+                                      >
+                                        wa.me
+                                        <ExternalLink className="h-3 w-3" />
+                                      </a>
+                                    ) : (
+                                      <span className="text-[#4f7f5f]">—</span>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-[#00ff66]">Ditemukan ({instantFound.length})</span>
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => copyText('inst-f', instantFound.join('\n'))}
+                              className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
+                            >
+                              {copiedKey === 'inst-f' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                              Salin
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => instantFound.length > 0 && downloadTextFile('wa_ditemukan_instan.txt', instantFound.join('\n'))}
+                              className="inline-flex items-center gap-1 text-[#00ff66] hover:underline"
+                            >
+                              <Download className="h-3 w-3" />
+                              Unduh
+                            </button>
+                          </div>
+                        </div>
+                        <textarea
+                          rows={5}
+                          readOnly
+                          value={instantFound.join('\n')}
+                          placeholder="Nomor terdaftar..."
+                          className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-red-400">Tidak Ditemukan ({instantNotFound.length})</span>
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => copyText('inst-nf', instantNotFound.join('\n'))}
+                              className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
+                            >
+                              {copiedKey === 'inst-nf' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                              Salin
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => instantNotFound.length > 0 && downloadTextFile('wa_tidak_ditemukan_instan.txt', instantNotFound.join('\n'))}
+                              className="inline-flex items-center gap-1 text-[#86efac] hover:underline"
+                            >
+                              <Download className="h-3 w-3" />
+                              Unduh
+                            </button>
+                          </div>
+                        </div>
+                        <textarea
+                          rows={5}
+                          readOnly
+                          value={instantNotFound.join('\n')}
+                          placeholder="Nomor tidak terdaftar..."
+                          className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
+                        />
+                      </div>
+                    </div>
+
+                    {instantRows.length > 0 && renderRowsTable(instantRows, false)}
+                  </section>
+
+                  {/* Pemeriksa File Massal (.txt) */}
+                  <section className="matrix-panel rounded-xl p-5 space-y-4">
+                    <div>
+                      <h2 className="text-base font-bold text-[#00ff66]">Pemeriksa File Massal (.txt)</h2>
+                      <p className="mt-1 text-xs text-[#6ee7a0]/75">
+                        Unggah file .txt berisi satu nomor per baris untuk pemindaian massal otomatis.
+                      </p>
+                    </div>
+
+                    <form onSubmit={handleMassSubmit} className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                      <label className="flex flex-1 cursor-pointer items-center gap-2.5 rounded-lg border border-[#1d5b30] bg-[#040c06] px-3.5 py-2.5 text-xs text-[#86efac] hover:border-[#00ff66]">
+                        <Upload className="h-4 w-4 shrink-0 text-[#00ff66]" />
+                        <span className="truncate">
+                          {selectedFile ? selectedFile.name : 'Pilih file daftar nomor (.txt)...'}
+                        </span>
+                        <input
+                          type="file"
+                          accept=".txt,text/plain"
+                          className="sr-only"
+                          onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        disabled={!canStartScan}
+                        className="whitespace-nowrap rounded-lg bg-[#00ff66] px-5 py-2.5 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Periksa File
+                      </button>
+                    </form>
+
+                    {uploadPct !== null && (
+                      <div className="space-y-1">
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-[#0d2814]">
+                          <div className="h-2 bg-[#00ff66] transition-all" style={{ width: `${uploadPct}%` }} />
+                        </div>
+                        <p className="text-[11px] text-[#86efac] tabular-nums">Mengunggah: {uploadPct.toFixed(0)}%</p>
+                      </div>
+                    )}
+
+                    {((isScanActive && activeScanType === 'mass') || scanProgressText) && (
+                      <div className="space-y-3 rounded-lg border border-[#184a27] bg-[#040c06] p-4">
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-[#0d2814]">
+                          <div className="h-2 bg-[#00ff66] transition-all" style={{ width: `${scanPct}%` }} />
+                        </div>
+                        <p className="text-xs text-[#86efac] tabular-nums">{scanProgressText}</p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={!(isScanActive && activeScanType === 'mass') || isScanningPaused}
+                            onClick={() => socketRef.current?.emit('pause_scan')}
+                            className="whitespace-nowrap rounded-lg border border-amber-500/50 bg-amber-950/60 px-3 py-1.5 text-xs font-medium text-amber-200 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            Jeda
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!(isScanActive && activeScanType === 'mass') || !isScanningPaused}
+                            onClick={() => socketRef.current?.emit('resume_scan')}
+                            className="whitespace-nowrap rounded-lg border border-[#00ff66]/50 bg-[#052611] px-3 py-1.5 text-xs font-medium text-[#86efac] disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            Lanjutkan
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!(isScanActive && activeScanType === 'mass')}
+                            onClick={() => socketRef.current?.emit('cancel_scan')}
+                            className="whitespace-nowrap rounded-lg border border-red-500/50 bg-red-950/60 px-3 py-1.5 text-xs font-medium text-red-200 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            Batalkan
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-[#00ff66]">Ditemukan ({massFound.length})</span>
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => copyText('mass-f', massFound.join('\n'))}
+                              className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
+                            >
+                              {copiedKey === 'mass-f' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                              Salin
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => massFound.length > 0 && downloadTextFile('wa_ditemukan_massal.txt', massFound.join('\n'))}
+                              className="text-[#00ff66] hover:underline"
+                            >
+                              Unduh
+                            </button>
+                          </div>
+                        </div>
+                        <textarea
+                          rows={5}
+                          readOnly
+                          value={massFound.join('\n')}
+                          placeholder="Nomor terdaftar..."
+                          className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-red-400">Tidak Ditemukan ({massNotFound.length})</span>
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => copyText('mass-nf', massNotFound.join('\n'))}
+                              className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
+                            >
+                              {copiedKey === 'mass-nf' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                              Salin
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => massNotFound.length > 0 && downloadTextFile('wa_tidak_ditemukan_massal.txt', massNotFound.join('\n'))}
+                              className="text-[#86efac] hover:underline"
+                            >
+                              Unduh
+                            </button>
+                          </div>
+                        </div>
+                        <textarea
+                          rows={5}
+                          readOnly
+                          value={massNotFound.join('\n')}
+                          placeholder="Nomor tidak terdaftar..."
+                          className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
+                        />
+                      </div>
+                    </div>
+
+                    {massRows.length > 0 && renderRowsTable(massRows, true)}
+                  </section>
+                </div>
+              </div>
+            </div>
+          ) : activePage === 'send' ? (
+            /* Tab Kirim Pesan Berurutan (Maks. 10 Nomor) */
+            <div className="space-y-6">
+              <section className="matrix-panel rounded-xl p-5 sm:p-6 space-y-5">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h2 className="text-lg font-bold text-[#00ff66]">Kirim Pesan Berurutan (Maks. 10 Nomor)</h2>
+                    <p className="mt-1 text-xs leading-relaxed text-[#6ee7a0]/80">
+                      Masukkan hingga 10 nomor tujuan (satu nomor per baris) dan isi pesan. Saat tombol Kirim ditekan, pesan dikirim berurutan dari nomor ke-1 hingga nomor terakhir.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        connectionTone === 'ready'
+                          ? 'bg-[#00ff66]'
+                          : connectionTone === 'pending'
+                            ? 'bg-amber-400'
+                            : 'bg-red-500'
+                      }`}
+                    />
+                    <span className="font-semibold text-[#ecfdf5] whitespace-nowrap">{connectionLabel}</span>
+                  </div>
+                </div>
+
+                {engineAvailable === false && (
+                  <div className="flex flex-col gap-3 rounded-lg border border-amber-500/40 bg-amber-950/40 p-4 text-xs text-amber-200 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="leading-relaxed">
+                      Pengiriman pesan asli membutuhkan <span className="font-semibold">server.js</span> lokal dengan <span className="font-semibold">whatsapp-web.js</span> &amp; Chromium. Unduh file perbaikan di tab Kode Perbaikan atau arahkan URL Server ke server lokal Anda.
+                    </p>
+                    <div className="flex shrink-0 flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActivePage('fixes')}
+                        className="whitespace-nowrap rounded-lg bg-[#00ff66] px-3 py-1.5 text-xs font-bold text-[#031207] hover:bg-[#34ff85]"
+                      >
+                        Kode Perbaikan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setServerDraft(backendUrl);
+                          setServerError('');
+                          setServerModalOpen(true);
+                        }}
+                        className="whitespace-nowrap rounded-lg border border-amber-400/50 bg-[#081a0c] px-3 py-1.5 text-xs font-medium text-amber-200 hover:border-[#00ff66] hover:text-[#00ff66]"
+                      >
+                        URL Server
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <label htmlFor="bulk-send-numbers" className="font-semibold text-[#86efac]">
+                        Daftar Nomor Tujuan (1 nomor per baris)
+                      </label>
+                      <span
+                        className={`font-semibold tabular-nums ${
+                          isSendCountExceeded ? 'text-red-400' : sendCount > 0 ? 'text-[#00ff66]' : 'text-[#6ee7a0]/70'
+                        }`}
+                      >
+                        {sendCount} / 10
+                      </span>
+                    </div>
+                    <textarea
+                      id="bulk-send-numbers"
+                      rows={10}
+                      value={sendNumbersInput}
+                      disabled={isSending}
+                      onChange={(e) => setSendNumbersInput(e.target.value)}
+                      placeholder={'+6281234567890\n081234567891\n081234567892\n...maksimal 10 baris'}
+                      className={`matrix-input w-full resize-y rounded-lg p-3.5 text-xs leading-relaxed tabular-nums disabled:opacity-60 ${
+                        isSendCountExceeded ? '!border-red-500' : ''
+                      }`}
+                    />
+                    {isSendCountExceeded ? (
+                      <p className="text-[11px] text-red-400">
+                        Melebihi batas maksimal 10 nomor. Hapus {sendCount - 10} baris terlebih dahulu.
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-[#6ee7a0]/70">
+                        Format lokal (08...) atau internasional (+62...) otomatis diubah ke E.164 saat dikirim.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <label htmlFor="bulk-send-message" className="font-semibold text-[#86efac]">
+                        Isi Pesan
+                      </label>
+                      <span className="text-[#6ee7a0]/70 tabular-nums">
+                        {sendMessageText.length} karakter
+                      </span>
+                    </div>
+                    <textarea
+                      id="bulk-send-message"
+                      rows={10}
+                      value={sendMessageText}
+                      disabled={isSending}
+                      onChange={(e) => setSendMessageText(e.target.value)}
+                      placeholder="Tulis pesan yang ingin dikirim ke semua nomor di sebelah kiri..."
+                      className="matrix-input w-full flex-1 resize-y rounded-lg p-3.5 text-xs leading-relaxed disabled:opacity-60"
+                    />
+                    <p className="text-[11px] text-[#6ee7a0]/70">
+                      Pesan dikirim satu per satu dengan jeda singkat 0,8 detik antar nomor.
+                    </p>
+                  </div>
+                </div>
+
+                {sendNotice && (
+                  <div className={`rounded-lg border px-4 py-3 text-xs ${noticeClasses(sendNotice.type)}`}>
+                    {sendNotice.text}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={
+                      isSending ||
+                      sendCount === 0 ||
+                      isSendCountExceeded ||
+                      !sendMessageText.trim() ||
+                      !isSocketConnected ||
+                      (engineAvailable !== false && !isWhatsAppReady)
+                    }
+                    onClick={handleStartBulkSend}
+                    className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-[#00ff66] px-5 py-2.5 text-xs font-bold text-[#031207] transition-colors hover:bg-[#34ff85] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    Kirim{sendCount > 0 && !isSendCountExceeded ? ` (${sendCount} Nomor)` : ''}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isSending}
+                    onClick={handleCancelBulkSend}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-500/50 bg-red-950/60 px-4 py-2.5 text-xs font-medium text-red-200 hover:bg-red-900/70 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Square className="h-3.5 w-3.5" />
+                    Hentikan
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSending}
+                    onClick={() => {
+                      setSendNumbersInput('');
+                      setSendMessageText('');
+                      setSendRows([]);
+                      setSendTotal(0);
+                      setSendDoneCount(0);
+                      setSendNotice(null);
+                    }}
+                    className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-2.5 text-xs font-medium text-[#86efac] hover:border-[#00ff66] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Bersihkan
+                  </button>
+                </div>
+
+                {(isSending || sendRows.length > 0) && (
+                  <div className="space-y-3 border-t border-[#184a27] pt-5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-[#86efac]">
+                        Progres Pengiriman Berurutan
+                      </span>
+                      <span className="text-[#00ff66] font-semibold tabular-nums">
+                        {sendDoneCount} / {sendTotal} ({sendProgressPct}%)
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#0d2814]">
+                      <div
+                        className="h-2 bg-[#00ff66] transition-all duration-300"
+                        style={{ width: `${sendProgressPct}%` }}
+                      />
+                    </div>
+
+                    <div className="max-h-80 overflow-auto rounded-lg border border-[#184a27] bg-[#040c06]">
+                      <table className="w-full text-xs">
+                        <thead className="sticky top-0 border-b border-[#184a27] bg-[#091a0d]">
+                          <tr>
+                            <th className="w-12 px-3 py-2.5 text-left font-semibold text-[#86efac]">No.</th>
+                            <th className="px-3 py-2.5 text-left font-semibold text-[#86efac]">Nomor Tujuan</th>
+                            <th className="w-32 px-3 py-2.5 text-left font-semibold text-[#86efac]">Status</th>
+                            <th className="px-3 py-2.5 text-left font-semibold text-[#86efac]">Keterangan</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#103019]">
+                          {sendRows.map((row) => (
+                            <tr key={`${row.index}-${row.originalNumber}`} className="hover:bg-[#0b2010]">
+                              <td className="px-3 py-2 text-[#6ee7a0]/70 tabular-nums">{row.index}</td>
+                              <td className="px-3 py-2 tabular-nums">
+                                {row.formattedNumber ? (
+                                  <a
+                                    href={`https://wa.me/${row.formattedNumber}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[#00ff66] hover:underline"
+                                  >
+                                    {row.originalNumber}
+                                    <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                ) : (
+                                  row.originalNumber
+                                )}
+                              </td>
+                              <td
+                                className={`px-3 py-2 font-semibold ${
+                                  row.status === 'sent'
+                                    ? 'text-[#00ff66]'
+                                    : row.status === 'failed'
+                                      ? 'text-red-400'
+                                      : row.status === 'sending'
+                                        ? 'text-amber-300'
+                                        : 'text-[#6ee7a0]/70'
+                                }`}
+                              >
+                                {row.status === 'sent'
+                                  ? 'Terkirim'
+                                  : row.status === 'failed'
+                                    ? 'Gagal'
+                                    : row.status === 'sending'
+                                      ? 'Mengirim...'
+                                      : 'Menunggu'}
+                              </td>
+                              <td className="px-3 py-2 text-[#a7f3d0]/80">{row.detail}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </section>
+            </div>
+          ) : (
+            /* Halaman Terpisah: Kode Perbaikan */
+            <div className="space-y-6">
+              <section className="matrix-panel rounded-xl p-6">
+                <h2 className="text-lg font-bold text-[#00ff66]">Cara Menjalankan File Perbaikan Secara Lokal</h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#a7f3d0]/85">
+                  Unduh ketiga file di bawah ke satu folder di komputer Anda (yang mendukung Chromium/Puppeteer), lalu jalankan:
+                </p>
+                <div className="mt-4 rounded-lg border border-[#1a522b] bg-[#040c06] p-4 text-xs leading-relaxed text-[#00ff66]">
+                  <div>$ npm install</div>
+                  <div>$ npm start</div>
+                </div>
+                <p className="mt-3 text-xs text-[#6ee7a0]/80">
+                  Buka http://localhost:3000 untuk langsung memakai versi standalone, atau masukkan URL tersebut di tombol URL Server pada halaman Semua Alat.
+                </p>
+              </section>
+
+              <section className="matrix-panel rounded-xl p-6 space-y-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h2 className="text-base font-bold text-[#00ff66]">File Kode Siap Pakai</h2>
+                    <p className="mt-0.5 text-xs text-[#6ee7a0]/75">Tinjau, salin, atau unduh file perbaikan langsung.</p>
+                  </div>
+                  <div className="flex flex-wrap gap-1 rounded-lg border border-[#184a27] bg-[#040c06] p-1">
+                    {(['server.js', 'index.html', 'package.json'] as StandaloneName[]).map((name) => (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => setSelectedFileCode(name)}
+                        className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                          selectedFileCode === name
+                            ? 'bg-[#00ff66] font-bold text-[#031207]'
+                            : 'text-[#86efac] hover:bg-[#0d2814]'
+                        }`}
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#184a27] pb-3">
+                  <div className="flex items-center gap-2 text-xs text-[#86efac]">
+                    <FileCode2 className="h-4 w-4 text-[#00ff66]" />
+                    <span className="font-semibold text-[#ecfdf5]">{selectedFileCode}</span>
+                    <span aria-hidden="true" className="text-[#215c34]">·</span>
+                    <span className="tabular-nums">
+                      {((fixedFiles.find((f) => f.name === selectedFileCode)?.size ?? codeContent.length) / 1024).toFixed(1)} KB
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => copyText('code-view', codeContent)}
+                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-medium text-[#86efac] hover:border-[#00ff66]"
+                    >
+                      {copiedKey === 'code-view' ? <Check className="h-3.5 w-3.5 text-[#00ff66]" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedKey === 'code-view' ? 'Tersalin' : 'Salin Kode'}
+                    </button>
+                    <a
+                      href={`/api/fixed-files/${encodeURIComponent(selectedFileCode)}?download=1`}
+                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#00ff66] px-3 py-1.5 text-xs font-bold text-[#031207] hover:bg-[#34ff85]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Unduh {selectedFileCode}
+                    </a>
+                  </div>
+                </div>
+
+                <div className="max-h-[420px] overflow-auto rounded-lg border border-[#184a27] bg-[#020603] p-4">
+                  <pre className="text-xs leading-relaxed text-[#86efac]">
+                    {loadingCode ? 'Memuat isi file...' : codeContent}
+                  </pre>
+                </div>
+              </section>
+
+              <section className="matrix-panel rounded-xl p-6 space-y-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h2 className="text-base font-bold text-[#00ff66]">Daftar Bug yang Diperbaiki ({visibleFixes.length})</h2>
+                    <p className="mt-0.5 text-xs text-[#6ee7a0]/75">Perubahan pada server.js, index.html, dan package.json.</p>
+                  </div>
+                  <div className="flex flex-wrap gap-1 rounded-lg border border-[#184a27] bg-[#040c06] p-1">
+                    {(['semua', 'server.js', 'index.html', 'package.json'] as FileFilter[]).map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => setFixFilter(item)}
+                        className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                          fixFilter === item
+                            ? 'bg-[#00ff66] font-bold text-[#031207]'
+                            : 'text-[#86efac] hover:bg-[#0d2814]'
+                        }`}
+                      >
+                        {item === 'semua' ? 'Semua' : item}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="divide-y divide-[#143d20] border-t border-[#143d20]">
+                  {visibleFixes.map((bug) => (
+                    <article key={bug.id} className="py-4">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#6ee7a0]/80">
+                        <span className="font-semibold text-[#86efac]">{bug.file}</span>
+                        <span aria-hidden="true" className="text-[#215c34]">·</span>
+                        <span className={severityStyle(bug.severity)}>{bug.severity}</span>
+                      </div>
+                      <h3 className="mt-1 text-sm font-semibold text-[#ecfdf5]">{bug.title}</h3>
+                      <p className="mt-1.5 text-xs leading-relaxed text-[#a7f3d0]/80">
+                        <span className="font-semibold text-[#d1fae5]">Masalah:</span> {bug.problem}
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-[#a7f3d0]/90">
+                        <span className="font-semibold text-[#00ff66]">Perbaikan:</span> {bug.fix}
+                      </p>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Modal Konfirmasi */}
+      {confirmState.open && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-modal-title"
+        >
+          <div className="matrix-panel w-full max-w-md rounded-xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <h3 id="confirm-modal-title" className="text-sm font-bold text-[#00ff66]">
+                {confirmState.title}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setConfirmState((prev) => ({ ...prev, open: false }))}
+                className="rounded p-1 text-[#86efac] hover:bg-[#0d2814]"
+                aria-label="Tutup"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs leading-relaxed text-[#a7f3d0]">{confirmState.description}</p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmState((prev) => ({ ...prev, open: false }))}
+                className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-2 text-xs text-[#86efac] hover:border-[#00ff66]"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const fn = confirmState.onConfirm;
+                  setConfirmState((prev) => ({ ...prev, open: false }));
+                  fn();
+                }}
+                className={`whitespace-nowrap rounded-lg px-4 py-2 text-xs font-bold ${
+                  confirmState.destructive
+                    ? 'bg-red-600 text-white hover:bg-red-500'
+                    : 'bg-[#00ff66] text-[#031207] hover:bg-[#34ff85]'
+                }`}
+              >
+                {confirmState.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal URL Server */}
+      {serverModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="server-modal-title"
+        >
+          <div className="matrix-panel w-full max-w-md rounded-xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="server-modal-title" className="text-sm font-bold text-[#00ff66]">
+                  Konfigurasi URL Server Backend
+                </h2>
+                <p className="mt-1 text-xs text-[#6ee7a0]/80">
+                  Arahkan ke server lokal yang menjalankan server.js (contoh: http://localhost:3000).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setServerModalOpen(false)}
+                className="rounded p-1 text-[#86efac] hover:bg-[#0d2814]"
+                aria-label="Tutup"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div>
+              <label htmlFor="backend-url-input" className="mb-1.5 block text-xs text-[#86efac]">
+                Alamat Server Socket.IO
+              </label>
+              <input
+                id="backend-url-input"
+                type="text"
+                value={serverDraft}
+                onChange={(e) => setServerDraft(e.target.value)}
+                placeholder="http://localhost:3000"
+                className="matrix-input w-full rounded-lg px-3.5 py-2 text-xs"
+              />
+              {serverError && <p className="mt-1.5 text-xs text-red-400">{serverError}</p>}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <button
+                type="button"
+                onClick={handleResetServerUrl}
+                className="whitespace-nowrap text-xs text-[#6ee7a0] hover:text-[#00ff66] hover:underline"
+              >
+                Gunakan default
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setServerModalOpen(false)}
+                  className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-2 text-xs text-[#86efac]"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveServerUrl}
+                  className="whitespace-nowrap rounded-lg bg-[#00ff66] px-4 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85]"
+                >
+                  Simpan & Sambungkan
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Panduan Install Desktop / Perangkat */}
+      {installGuideOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="install-modal-title"
+        >
+          <div className="matrix-panel w-full max-w-md rounded-xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <h3 id="install-modal-title" className="text-sm font-bold text-[#00ff66]">
+                {isIOSDevice ? 'Pasang di iPhone / iPad' : 'Pasang sebagai Aplikasi Desktop PC'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setInstallGuideOpen(false)}
+                className="rounded p-1 text-[#86efac] hover:bg-[#0d2814]"
+                aria-label="Tutup"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {isIOSDevice ? (
+              <ol className="list-decimal space-y-2 pl-5 text-xs leading-relaxed text-[#a7f3d0]">
+                <li>Ketuk tombol <strong>Bagikan</strong> di Safari.</li>
+                <li>Gulir ke bawah lalu pilih <strong>Tambahkan ke Layar Utama</strong>.</li>
+              </ol>
+            ) : (
+              <div className="space-y-3 text-xs leading-relaxed text-[#a7f3d0]">
+                <p>
+                  Browser ini sedang memblokir popup install otomatis (biasanya terjadi jika dibuka di dalam pratinjau). Untuk memasang langsung ke Desktop PC:
+                </p>
+                <ol className="list-decimal space-y-2 pl-5">
+                  <li>Salin URL aplikasi lalu buka di tab baru <strong>Google Chrome</strong> atau <strong>Microsoft Edge</strong>.</li>
+                  <li>Klik tombol <strong>Install PC</strong> di kanan atas, atau klik ikon install di sisi kanan bilah alamat browser.</li>
+                  <li>Klik <strong>Install</strong> — aplikasi akan muncul di Desktop / Start Menu dan berjalan di jendela terpisah.</li>
+                </ol>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              {!isIOSDevice && (
+                <button
+                  type="button"
+                  onClick={() => copyText('install-url', window.location.origin)}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3.5 py-2 text-xs text-[#86efac] hover:border-[#00ff66]"
+                >
+                  {copiedKey === 'install-url' ? (
+                    <Check className="h-3.5 w-3.5 text-[#00ff66]" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {copiedKey === 'install-url' ? 'URL Tersalin' : 'Salin URL Aplikasi'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setInstallGuideOpen(false)}
+                className="ml-auto whitespace-nowrap rounded-lg bg-[#00ff66] px-4 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85]"
+              >
+                Mengerti
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Indikator Mode Offline */}
+      {!isOnline && (
+        <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-lg border border-amber-500/60 bg-amber-950/95 px-3.5 py-2 text-xs font-medium text-amber-200 shadow-lg">
+          <span className="h-2 w-2 rounded-full bg-amber-400" />
+          Mode Offline — Antarmuka tersimpan tetap dapat dibuka.
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Alat WhatsApp",
+  "description": "Generator nomor telepon lokal dan internasional serta pemeriksa nomor WhatsApp berbasis Socket.IO dengan perbaikan bug lengkap.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

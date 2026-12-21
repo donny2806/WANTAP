@@ -1,0 +1,1196 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Alat WhatsApp — Matrix Generator & Pemeriksa Nomor Telepon</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Gunakan client Socket.IO langsung dari server agar versinya selalu cocok -->
+  <script src="/socket.io/socket.io.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+      background-color: #18181b;
+      color: #d1fae5;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .matrix-panel {
+      background-color: rgba(7, 18, 9, 0.9);
+      border: 1px solid #184a27;
+      box-shadow: 0 0 0 1px rgba(0, 255, 102, 0.04) inset;
+    }
+    .matrix-input {
+      background-color: #040b06;
+      border: 1px solid #1b522c;
+      color: #ecfdf5;
+    }
+    .matrix-input::placeholder { color: #4f7f5f; }
+    .matrix-input:focus {
+      outline: none;
+      border-color: #00ff66;
+      box-shadow: 0 0 0 2px rgba(0, 255, 102, 0.18);
+    }
+    .msg-info {
+      background-color: rgba(6, 28, 15, 0.85);
+      color: #a7f3d0;
+      border: 1px solid rgba(16, 185, 129, 0.45);
+    }
+    .msg-success {
+      background-color: rgba(5, 38, 17, 0.85);
+      color: #86efac;
+      border: 1px solid rgba(0, 255, 102, 0.5);
+    }
+    .msg-error {
+      background-color: rgba(69, 10, 10, 0.65);
+      color: #fecaca;
+      border: 1px solid rgba(239, 68, 68, 0.5);
+    }
+    .bar-item.highlighted {
+      background-color: #00ff66;
+      color: #031207;
+      border-color: #00ff66;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body class="min-h-screen relative">
+  <div class="relative z-10 min-h-screen flex flex-col">
+    <header class="sticky top-0 z-30 border-b border-[#184a27] bg-[#040c06]/95 backdrop-blur">
+      <div class="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <span class="text-base font-bold tracking-wider text-[#00ff66] whitespace-nowrap">ALAT WHATSAPP</span>
+        <nav class="flex items-center gap-1 rounded-lg border border-[#184a27] bg-[#07150a] p-1" aria-label="Navigasi utama">
+          <button id="tabToolsBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#00ff66] text-[#031207] whitespace-nowrap">Semua Alat</button>
+          <button id="tabSendBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap">Kirim Pesan</button>
+        </nav>
+        <span id="onlineClientsCount" class="text-xs text-[#6ee7a0] tabular-nums whitespace-nowrap">Online: 0</span>
+      </div>
+    </header>
+
+    <main class="max-w-[1440px] w-full mx-auto p-4 sm:p-6 space-y-6 flex-1">
+      <!-- Bar Status Koneksi & QR -->
+      <section class="matrix-panel rounded-xl p-5">
+        <div class="flex flex-col md:flex-row gap-5 items-start md:items-center">
+          <div class="w-36 h-36 shrink-0 rounded-lg border border-[#1d5b30] bg-[#040c06] flex items-center justify-center p-2.5 text-center">
+            <img id="whatsappQrCode" alt="QR Code WhatsApp" class="hidden w-full h-full object-contain rounded bg-white p-1" />
+            <div id="qrPlaceholder" class="text-[11px] text-[#6ee7a0]/80 leading-snug">Menunggu QR Code...</div>
+          </div>
+          <div class="flex-1 space-y-2.5">
+            <p class="text-sm">
+              <span class="text-[#86efac]/80">Status WhatsApp:</span>
+              <span id="connectionStatus" class="font-semibold text-amber-400 ml-1.5">Menghubungkan...</span>
+            </p>
+            <p id="qrInstruction" class="text-xs text-[#a7f3d0]/85">
+              Buka WhatsApp di ponsel Anda, pilih Perangkat Tertaut lalu pindai QR Code.
+            </p>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <button id="refreshQrButton" type="button" disabled
+                class="px-3 py-1.5 text-xs font-medium text-[#86efac] bg-[#081a0c] border border-[#1e5c31] hover:border-[#00ff66] rounded-lg disabled:opacity-45 disabled:cursor-not-allowed">
+                Segarkan QR
+              </button>
+              <button id="logoutWhatsappButton" type="button" disabled
+                class="px-3 py-1.5 text-xs font-medium text-amber-200 bg-amber-950/60 border border-amber-500/50 hover:bg-amber-900/70 rounded-lg disabled:opacity-45 disabled:cursor-not-allowed">
+                Logout Sesi
+              </button>
+              <button id="destroySessionButton" type="button" disabled
+                class="px-3 py-1.5 text-xs font-medium text-red-200 bg-red-950/60 border border-red-500/50 hover:bg-red-900/70 rounded-lg disabled:opacity-45 disabled:cursor-not-allowed">
+                Hancurkan Sesi
+              </button>
+              <button id="clearCacheButton" type="button" disabled
+                class="px-3 py-1.5 text-xs font-medium text-[#86efac] bg-[#081a0c] border border-[#1e5c31] hover:border-[#00ff66] rounded-lg disabled:opacity-45 disabled:cursor-not-allowed">
+                Bersihkan Cache
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div id="generalMessageBox" class="hidden p-3 rounded-lg text-xs"></div>
+
+      <!-- Semua Alat Dalam Satu Halaman -->
+      <div id="toolsSection" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Kolom Kiri -->
+        <div class="lg:col-span-5 space-y-6">
+          <!-- Pencarian Profil -->
+          <section class="matrix-panel rounded-xl p-5 space-y-4">
+            <div>
+              <h2 class="text-base font-bold text-[#00ff66]">Pencarian Info Profil WhatsApp</h2>
+              <p class="text-xs text-[#6ee7a0]/75 mt-1">Masukkan nomor lengkap dengan kode negara (contoh: +6281234567890).</p>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2.5">
+              <input type="text" id="searchPhoneNumber" placeholder="+6281234567890"
+                class="matrix-input flex-1 px-3 py-2 text-sm rounded-lg tabular-nums" />
+              <button id="searchWhatsappButton" type="button" disabled
+                class="px-4 py-2 text-xs font-bold text-[#031207] bg-[#00ff66] hover:bg-[#34ff85] rounded-lg disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap">
+                Cari
+              </button>
+            </div>
+            <p id="searchError" class="text-xs text-red-400 hidden"></p>
+            <div id="searchMessageBox" class="hidden p-3 rounded-lg text-xs"></div>
+            <div id="searchResultsDisplay" class="hidden p-4 rounded-lg border border-[#1a522b] bg-[#040c06] flex items-center gap-4">
+              <img id="searchProfilePic" alt="Foto Profil" referrerpolicy="no-referrer"
+                class="hidden w-14 h-14 rounded-full object-cover border border-[#00ff66]/40 shrink-0" />
+              <div id="searchProfileFallback"
+                class="w-14 h-14 rounded-full bg-[#0a1d0e] border border-[#1d5b30] text-[#6ee7a0] flex items-center justify-center text-[10px] shrink-0">
+                NO FOTO
+              </div>
+              <p class="text-xs font-medium text-[#d1fae5]">
+                Status: <span id="searchRegisteredDisplay" class="font-semibold text-red-400">Tidak Terdaftar</span>
+              </p>
+            </div>
+          </section>
+
+          <!-- Generator Lokal -->
+          <section class="matrix-panel rounded-xl p-5 space-y-4">
+            <div>
+              <h2 class="text-base font-bold text-[#00ff66]">Generator Nomor Lokal (ID)</h2>
+              <p class="text-xs text-[#6ee7a0]/75 mt-1">Awalan 4–6 karakter (+ hanya di depan), HLR 2 digit.</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="field1" class="block text-[11px] font-medium text-[#86efac] mb-1">Awalan (4–6 Karakter)</label>
+                <input type="text" id="field1" maxlength="6" placeholder="+6281" class="matrix-input w-full px-3 py-2 text-xs rounded-lg tabular-nums" />
+                <p id="error1" class="text-[11px] text-red-400 mt-1"></p>
+              </div>
+              <div>
+                <label for="field2" class="block text-[11px] font-medium text-[#86efac] mb-1">Kode Operator/HLR (2 Digit)</label>
+                <input type="text" id="field2" maxlength="2" inputmode="numeric" placeholder="23" class="matrix-input w-full px-3 py-2 text-xs rounded-lg tabular-nums" />
+                <p id="error2" class="text-[11px] text-red-400 mt-1"></p>
+              </div>
+              <div>
+                <label for="field3" class="block text-[11px] font-medium text-[#86efac] mb-1">Mulai Dari</label>
+                <input type="text" id="field3" inputmode="numeric" placeholder="1000000" class="matrix-input w-full px-3 py-2 text-xs rounded-lg tabular-nums" />
+              </div>
+              <div>
+                <label for="field4" class="block text-[11px] font-medium text-[#86efac] mb-1">Sampai Dengan</label>
+                <input type="text" id="field4" inputmode="numeric" placeholder="1000100" class="matrix-input w-full px-3 py-2 text-xs rounded-lg tabular-nums" />
+              </div>
+            </div>
+            <div id="localGenMsg" class="hidden p-2.5 rounded-lg text-xs"></div>
+            <div class="flex flex-wrap gap-2">
+              <button id="generateBtn" type="button" class="flex-1 px-3.5 py-2 text-xs font-bold text-[#031207] bg-[#00ff66] hover:bg-[#34ff85] rounded-lg">Generate</button>
+              <button id="downloadBtn" type="button" class="px-3 py-2 text-xs text-[#86efac] bg-[#081a0c] border border-[#1e5c31] hover:border-[#00ff66] rounded-lg">.txt</button>
+              <button id="clearBtn" type="button" class="px-3 py-2 text-xs text-[#86efac] bg-[#081a0c] border border-[#1e5c31] hover:border-[#00ff66] rounded-lg">Hapus</button>
+            </div>
+            <textarea id="outputArea" rows="5" readonly placeholder="Nomor lokal akan muncul di sini..."
+              class="matrix-input w-full p-3 text-xs rounded-lg resize-y tabular-nums"></textarea>
+            <div>
+              <p class="text-[11px] font-semibold text-[#86efac] mb-2">Peta HLR Provinsi (Simulasi)</p>
+              <div id="provinceBarsContainer" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-1"></div>
+            </div>
+          </section>
+
+          <!-- Generator Internasional -->
+          <section class="matrix-panel rounded-xl p-5 space-y-4">
+            <div>
+              <h2 class="text-base font-bold text-[#00ff66]">Generator Nomor Internasional</h2>
+              <p class="text-xs text-[#6ee7a0]/75 mt-1">Kode negara tanpa tanda '+' dan rentang angka akhir.</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label for="field5" class="block text-[11px] font-medium text-[#86efac] mb-1">Kode Negara</label>
+                <input type="text" id="field5" inputmode="numeric" placeholder="62" class="matrix-input w-full px-3 py-2 text-xs rounded-lg tabular-nums" />
+                <p id="error5" class="text-[11px] text-red-400 mt-1"></p>
+              </div>
+              <div>
+                <label for="field6" class="block text-[11px] font-medium text-[#86efac] mb-1">Mulai Dari</label>
+                <input type="text" id="field6" inputmode="numeric" placeholder="100000000" class="matrix-input w-full px-3 py-2 text-xs rounded-lg tabular-nums" />
+              </div>
+              <div>
+                <label for="field7" class="block text-[11px] font-medium text-[#86efac] mb-1">Sampai Dengan</label>
+                <input type="text" id="field7" inputmode="numeric" placeholder="100000100" class="matrix-input w-full px-3 py-2 text-xs rounded-lg tabular-nums" />
+              </div>
+            </div>
+            <div id="intGenMsg" class="hidden p-2.5 rounded-lg text-xs"></div>
+            <div class="flex flex-wrap gap-2">
+              <button id="generateIntBtn" type="button" class="flex-1 px-3.5 py-2 text-xs font-bold text-[#031207] bg-[#00ff66] hover:bg-[#34ff85] rounded-lg">Generate</button>
+              <button id="downloadIntBtn" type="button" class="px-3 py-2 text-xs text-[#86efac] bg-[#081a0c] border border-[#1e5c31] hover:border-[#00ff66] rounded-lg">.txt</button>
+              <button id="clearIntBtn" type="button" class="px-3 py-2 text-xs text-[#86efac] bg-[#081a0c] border border-[#1e5c31] hover:border-[#00ff66] rounded-lg">Hapus</button>
+            </div>
+            <textarea id="outputIntArea" rows="5" readonly placeholder="Nomor internasional akan muncul di sini..."
+              class="matrix-input w-full p-3 text-xs rounded-lg resize-y tabular-nums"></textarea>
+            <div>
+              <p class="text-[11px] font-semibold text-[#86efac] mb-2">Peta Kode Negara (Simulasi)</p>
+              <div id="countryBarsContainer" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-1"></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Kolom Kanan -->
+        <div class="lg:col-span-7 space-y-6">
+          <!-- Pemeriksa Nomor Instan -->
+          <section class="matrix-panel rounded-xl p-5 space-y-4">
+            <div>
+              <h2 class="text-base font-bold text-[#00ff66]">Pemeriksa Nomor Instan</h2>
+              <p class="text-xs text-[#6ee7a0]/75 mt-1">Masukkan nomor telepon satu per baris (contoh: +6281234567890).</p>
+            </div>
+            <textarea id="instantScanNumbersInput" rows="5" placeholder="+6281234567890&#10;+12125550100&#10;08765432100"
+              class="matrix-input w-full p-3 text-xs rounded-lg tabular-nums"></textarea>
+            <div class="flex flex-wrap gap-2">
+              <button id="startInstantScanButton" type="button" disabled
+                class="px-4 py-2 text-xs font-bold text-[#031207] bg-[#00ff66] hover:bg-[#34ff85] rounded-lg disabled:opacity-40 disabled:cursor-not-allowed">
+                Periksa di WhatsApp
+              </button>
+              <button id="pauseInstantScanButton" type="button" disabled
+                class="px-3 py-2 text-xs font-medium text-amber-200 bg-amber-950/60 border border-amber-500/50 rounded-lg disabled:opacity-40">
+                Jeda
+              </button>
+              <button id="resumeInstantScanButton" type="button" disabled
+                class="px-3 py-2 text-xs font-medium text-[#86efac] bg-[#052611] border border-[#00ff66]/50 rounded-lg disabled:opacity-40">
+                Lanjut
+              </button>
+              <button id="cancelInstantScanButton" type="button" disabled
+                class="px-3 py-2 text-xs font-medium text-red-200 bg-red-950/60 border border-red-500/50 rounded-lg disabled:opacity-40">
+                Berhenti
+              </button>
+            </div>
+            <p id="instantScanButtonHint" class="text-xs text-[#6ee7a0]/80">Menunggu koneksi WhatsApp...</p>
+            <div id="instantScanMessageBox" class="hidden p-3 rounded-lg text-xs"></div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-xs">
+                  <label for="instantNumbersFound" class="font-semibold text-[#00ff66]">Ditemukan (Instan)</label>
+                  <button type="button" id="downloadInstantFoundBtn" class="text-[#00ff66] hover:underline">Unduh .txt</button>
+                </div>
+                <textarea id="instantNumbersFound" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
+              </div>
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-xs">
+                  <label for="instantNumbersNotFound" class="font-semibold text-red-400">Tidak Ditemukan (Instan)</label>
+                  <button type="button" id="downloadInstantNotFoundBtn" class="text-[#86efac] hover:underline">Unduh .txt</button>
+                </div>
+                <textarea id="instantNumbersNotFound" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
+              </div>
+            </div>
+            <div id="instantResultsContainer" class="hidden overflow-x-auto border border-[#184a27] rounded-lg max-h-72 overflow-y-auto bg-[#040c06]">
+              <table class="w-full text-xs">
+                <thead class="bg-[#091a0d] sticky top-0 border-b border-[#184a27]">
+                  <tr>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] w-12">No.</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac]">Nomor Telepon</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac]">Status</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] w-16">Foto</th>
+                  </tr>
+                </thead>
+                <tbody id="instantResultsTableBody" class="divide-y divide-[#103019]"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Pemeriksa File Massal -->
+          <section class="matrix-panel rounded-xl p-5 space-y-4">
+            <div>
+              <h2 class="text-base font-bold text-[#00ff66]">Pemeriksa File Massal (.txt)</h2>
+              <p class="text-xs text-[#6ee7a0]/75 mt-1">Unggah file .txt berisi satu nomor telepon per baris.</p>
+            </div>
+            <form id="uploadForm" class="flex flex-col sm:flex-row gap-2.5">
+              <input type="file" name="phone_file" id="phoneFile" accept=".txt,text/plain" required
+                class="matrix-input flex-1 text-xs rounded-lg p-2" />
+              <button type="submit" id="submitButton" disabled
+                class="px-5 py-2 text-xs font-bold text-[#031207] bg-[#00ff66] hover:bg-[#34ff85] rounded-lg disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap">
+                Periksa File
+              </button>
+            </form>
+            <div id="uploadProgressContainer" class="hidden space-y-1">
+              <div class="w-full bg-[#0d2814] rounded-full h-2 overflow-hidden">
+                <div id="uploadProgressBar" class="bg-[#00ff66] h-2 transition-all" style="width: 0%;"></div>
+              </div>
+              <p id="uploadProgressText" class="text-[11px] text-[#86efac]"></p>
+            </div>
+            <div id="scanProgressContainer" class="hidden space-y-3 p-4 rounded-lg border border-[#184a27] bg-[#040c06]">
+              <div class="w-full bg-[#0d2814] rounded-full h-2 overflow-hidden">
+                <div id="scanProgressBar" class="bg-[#00ff66] h-2 transition-all" style="width: 0%;"></div>
+              </div>
+              <p id="scanProgressText" class="text-xs text-[#86efac] tabular-nums"></p>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" id="pauseScanButton" disabled class="px-3 py-1.5 text-xs font-medium text-amber-200 bg-amber-950/60 border border-amber-500/50 rounded-lg disabled:opacity-40">Jeda</button>
+                <button type="button" id="resumeScanButton" disabled class="px-3 py-1.5 text-xs font-medium text-[#86efac] bg-[#052611] border border-[#00ff66]/50 rounded-lg disabled:opacity-40">Lanjut</button>
+                <button type="button" id="cancelScanButton" disabled class="px-3 py-1.5 text-xs font-medium text-red-200 bg-red-950/60 border border-red-500/50 rounded-lg disabled:opacity-40">Batalkan</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-xs">
+                  <label for="numbersFound" class="font-semibold text-[#00ff66]">Ditemukan (Massal)</label>
+                  <button type="button" id="downloadMassFoundBtn" class="text-[#00ff66] hover:underline">Unduh .txt</button>
+                </div>
+                <textarea id="numbersFound" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
+              </div>
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-xs">
+                  <label for="numbersNotFound" class="font-semibold text-red-400">Tidak Ditemukan (Massal)</label>
+                  <button type="button" id="downloadMassNotFoundBtn" class="text-[#86efac] hover:underline">Unduh .txt</button>
+                </div>
+                <textarea id="numbersNotFound" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
+              </div>
+            </div>
+            <div id="resultsContainer" class="hidden overflow-x-auto border border-[#184a27] rounded-lg max-h-80 overflow-y-auto bg-[#040c06]">
+              <table class="w-full text-xs">
+                <thead class="bg-[#091a0d] sticky top-0 border-b border-[#184a27]">
+                  <tr>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] w-12">No.</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac]">Nomor Asli</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac]">Status</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac]">Keterangan</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] w-16">Foto</th>
+                  </tr>
+                </thead>
+                <tbody id="resultsTableBody" class="divide-y divide-[#103019]"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- Tab Kirim Pesan Berurutan (Maks. 10 Nomor) -->
+      <section id="sendSection" class="hidden matrix-panel rounded-xl p-5 sm:p-6 space-y-5">
+        <div>
+          <h2 class="text-lg font-bold text-[#00ff66]">Kirim Pesan Berurutan (Maks. 10 Nomor)</h2>
+          <p class="text-xs text-[#6ee7a0]/80 mt-1">
+            Masukkan hingga 10 nomor tujuan (satu nomor per baris) dan isi pesan. Pesan dikirim berurutan dari nomor ke-1 hingga terakhir.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <label for="bulkSendNumbers" class="font-semibold text-[#86efac]">Daftar Nomor Tujuan (1 per baris)</label>
+              <span id="bulkSendCountLabel" class="font-semibold text-[#6ee7a0]/70 tabular-nums">0 / 10</span>
+            </div>
+            <textarea id="bulkSendNumbers" rows="10" placeholder="+6281234567890&#10;081234567891&#10;081234567892"
+              class="matrix-input w-full p-3.5 text-xs rounded-lg resize-y tabular-nums"></textarea>
+            <p id="bulkSendCountError" class="hidden text-[11px] text-red-400"></p>
+          </div>
+          <div class="space-y-2 flex flex-col">
+            <div class="flex items-center justify-between text-xs">
+              <label for="bulkSendMessage" class="font-semibold text-[#86efac]">Isi Pesan</label>
+              <span id="bulkSendCharCount" class="text-[#6ee7a0]/70 tabular-nums">0 karakter</span>
+            </div>
+            <textarea id="bulkSendMessage" rows="10" placeholder="Tulis pesan yang ingin dikirim ke semua nomor..."
+              class="matrix-input w-full flex-1 p-3.5 text-xs rounded-lg resize-y"></textarea>
+          </div>
+        </div>
+
+        <div id="bulkSendMessageBox" class="hidden p-3 rounded-lg text-xs"></div>
+
+        <div class="flex flex-wrap gap-2.5">
+          <button id="startBulkSendButton" type="button" disabled
+            class="px-5 py-2.5 text-xs font-bold text-[#031207] bg-[#00ff66] hover:bg-[#34ff85] rounded-lg disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap">
+            Kirim
+          </button>
+          <button id="cancelBulkSendButton" type="button" disabled
+            class="px-4 py-2.5 text-xs font-medium text-red-200 bg-red-950/60 border border-red-500/50 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap">
+            Hentikan
+          </button>
+          <button id="clearBulkSendButton" type="button"
+            class="px-4 py-2.5 text-xs font-medium text-[#86efac] bg-[#081a0c] border border-[#1e5c31] hover:border-[#00ff66] rounded-lg whitespace-nowrap">
+            Bersihkan
+          </button>
+        </div>
+
+        <div id="bulkSendProgressContainer" class="hidden space-y-3 border-t border-[#184a27] pt-5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-semibold text-[#86efac]">Progres Pengiriman Berurutan</span>
+            <span id="bulkSendProgressText" class="text-[#00ff66] font-semibold tabular-nums">0 / 0 (0%)</span>
+          </div>
+          <div class="w-full bg-[#0d2814] rounded-full h-2 overflow-hidden">
+            <div id="bulkSendProgressBar" class="bg-[#00ff66] h-2 transition-all" style="width: 0%;"></div>
+          </div>
+          <div class="overflow-x-auto border border-[#184a27] rounded-lg max-h-80 overflow-y-auto bg-[#040c06]">
+            <table class="w-full text-xs">
+              <thead class="bg-[#091a0d] sticky top-0 border-b border-[#184a27]">
+                <tr>
+                  <th class="py-2 px-3 text-left font-semibold text-[#86efac] w-12">No.</th>
+                  <th class="py-2 px-3 text-left font-semibold text-[#86efac]">Nomor Tujuan</th>
+                  <th class="py-2 px-3 text-left font-semibold text-[#86efac] w-32">Status</th>
+                  <th class="py-2 px-3 text-left font-semibold text-[#86efac]">Keterangan</th>
+                </tr>
+              </thead>
+              <tbody id="bulkSendTableBody" class="divide-y divide-[#103019]"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Dialog Konfirmasi -->
+  <div id="confirmModal" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+    <div class="matrix-panel rounded-xl max-w-sm w-full p-5 space-y-4">
+      <h3 id="confirmTitle" class="text-sm font-bold text-[#00ff66]">Konfirmasi</h3>
+      <p id="confirmBody" class="text-xs text-[#a7f3d0] leading-relaxed"></p>
+      <div class="flex justify-end gap-2">
+        <button id="confirmCancelBtn" type="button" class="px-4 py-2 text-xs text-[#86efac] bg-[#081a0c] border border-[#1e5c31] rounded-lg">Batal</button>
+        <button id="confirmOkBtn" type="button" class="px-4 py-2 text-xs font-bold text-white bg-red-600 rounded-lg hover:bg-red-500">Lanjutkan</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const MAX_GENERATE = 50000;
+    const provinces = [
+      { name: "Aceh", id: "aceh" }, { name: "Sumatera Utara", id: "sumatera-utara" },
+      { name: "Sumatera Barat", id: "sumatera-barat" }, { name: "Riau", id: "riau" },
+      { name: "Kepulauan Riau", id: "kepulauan-riau" }, { name: "Jambi", id: "jambi" },
+      { name: "Sumatera Selatan", id: "sumatera-selatan" }, { name: "Bengkulu", id: "bengkulu" },
+      { name: "Lampung", id: "lampung" }, { name: "Kepulauan Bangka Belitung", id: "kepulauan-bangka-belitung" },
+      { name: "Banten", id: "banten" }, { name: "Jawa Barat", id: "jawa-barat" },
+      { name: "DKI Jakarta", id: "dki-jakarta" }, { name: "Jawa Tengah", id: "jawa-tengah" },
+      { name: "DI Yogyakarta", id: "di-yogyakarta" }, { name: "Jawa Timur", id: "jawa-timur" },
+      { name: "Bali", id: "bali" }, { name: "Nusa Tenggara Barat", id: "nusa-tenggara-barat" },
+      { name: "Nusa Tenggara Timur", id: "nusa-tenggara-timur" }, { name: "Kalimantan Barat", id: "kalimantan-barat" },
+      { name: "Kalimantan Tengah", id: "kalimantan-tengah" }, { name: "Kalimantan Selatan", id: "kalimantan-selatan" },
+      { name: "Kalimantan Timur", id: "kalimantan-timur" }, { name: "Kalimantan Utara", id: "kalimantan-utara" },
+      { name: "Sulawesi Utara", id: "sulawesi-utara" }, { name: "Gorontalo", id: "gorontalo" },
+      { name: "Sulawesi Tengah", id: "sulawesi-tengah" }, { name: "Sulawesi Barat", id: "sulawesi-barat" },
+      { name: "Sulawesi Selatan", id: "sulawesi-selatan" }, { name: "Sulawesi Tenggara", id: "sulawesi-tenggara" },
+      { name: "Maluku Utara", id: "maluku-utara" }, { name: "Maluku", id: "maluku" },
+      { name: "Papua Barat Daya", id: "papua-barat-daya" }, { name: "Papua Barat", id: "papua-barat" },
+      { name: "Papua Tengah", id: "papua-tengah" }, { name: "Papua Pegunungan", id: "papua-pegunungan" },
+      { name: "Papua Selatan", id: "papua-selatan" }, { name: "Papua", id: "papua" },
+      { name: "Lainnya", id: "lainnya" }
+    ];
+    const hlrProvinceMap = {};
+    for (let i = 10; i <= 14; i++) hlrProvinceMap[String(i)] = "dki-jakarta";
+    for (let i = 15; i <= 32; i++) hlrProvinceMap[String(i)] = "jawa-barat";
+    for (let i = 33; i <= 38; i++) hlrProvinceMap[String(i)] = "jawa-tengah";
+    for (let i = 39; i <= 43; i++) hlrProvinceMap[String(i)] = "jawa-timur";
+    for (let i = 44; i <= 47; i++) hlrProvinceMap[String(i)] = "bali";
+    for (let i = 48; i <= 59; i++) hlrProvinceMap[String(i)] = "kalimantan-barat";
+    for (let i = 60; i <= 68; i++) hlrProvinceMap[String(i)] = "sumatera-utara";
+    for (let i = 69; i <= 74; i++) hlrProvinceMap[String(i)] = "riau";
+    for (let i = 75; i <= 86; i++) hlrProvinceMap[String(i)] = "sumatera-selatan";
+    for (let i = 87; i <= 96; i++) hlrProvinceMap[String(i)] = "sulawesi-selatan";
+    for (let i = 97; i <= 99; i++) hlrProvinceMap[String(i)] = "papua";
+
+    const countryCodes = [
+      { name: "AS / Kanada", id: "us-ca", code: "1" }, { name: "Rusia", id: "ru", code: "7" },
+      { name: "Mesir", id: "eg", code: "20" }, { name: "Afrika Selatan", id: "za", code: "27" },
+      { name: "Belanda", id: "nl", code: "31" }, { name: "Prancis", id: "fr", code: "33" },
+      { name: "Spanyol", id: "es", code: "34" }, { name: "Italia", id: "it", code: "39" },
+      { name: "Swiss", id: "ch", code: "41" }, { name: "Britania Raya", id: "uk", code: "44" },
+      { name: "Jerman", id: "de", code: "49" }, { name: "Brasil", id: "br", code: "55" },
+      { name: "Malaysia", id: "my", code: "60" }, { name: "Australia", id: "au", code: "61" },
+      { name: "Indonesia", id: "id", code: "62" }, { name: "Filipina", id: "ph", code: "63" },
+      { name: "Selandia Baru", id: "nz", code: "64" }, { name: "Singapura", id: "sg", code: "65" },
+      { name: "Thailand", id: "th", code: "66" }, { name: "Jepang", id: "jp", code: "81" },
+      { name: "Korea Selatan", id: "kr", code: "82" }, { name: "Vietnam", id: "vn", code: "84" },
+      { name: "Tiongkok", id: "cn", code: "86" }, { name: "Turki", id: "tr", code: "90" },
+      { name: "India", id: "in", code: "91" }, { name: "Pakistan", id: "pk", code: "92" },
+      { name: "Arab Saudi", id: "sa", code: "966" }, { name: "UEA", id: "ae", code: "971" },
+      { name: "Hong Kong", id: "hk", code: "852" }, { name: "Taiwan", id: "tw", code: "886" },
+      { name: "Timor Leste", id: "tl", code: "670" }, { name: "Brunei", id: "bn", code: "673" },
+      { name: "Lainnya", id: "lainnya-int", code: "00" }
+    ];
+
+    const byId = (id) => document.getElementById(id);
+    const backendUrl = window.location.origin;
+
+    function safeUrl(url, allowDataImage = false) {
+      if (typeof url !== 'string' || !url.trim()) return null;
+      if (allowDataImage && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url)) return url;
+      try {
+        const parsed = new URL(url);
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function setBoxMessage(el, text, variant) {
+      if (!text) {
+        el.classList.add('hidden');
+        el.textContent = '';
+        return;
+      }
+      el.className = `p-3 rounded-lg text-xs ${variant === 'success' ? 'msg-success' : variant === 'error' ? 'msg-error' : 'msg-info'}`;
+      el.textContent = String(text);
+    }
+
+    function downloadTxt(filename, content, msgEl) {
+      if (!content || !content.trim()) {
+        if (msgEl) setBoxMessage(msgEl, 'Belum ada data untuk diunduh.', 'info');
+        return;
+      }
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function sanitizePrefix(value, allowLeadingPlus) {
+      const cleaned = value.replace(/[^0-9+]/g, '');
+      if (!allowLeadingPlus) return cleaned.replace(/\+/g, '');
+      const hasPlus = cleaned.startsWith('+');
+      return (hasPlus ? '+' : '') + cleaned.replace(/\+/g, '');
+    }
+
+    function generateRange(prefix, startStr, endStr) {
+      if (!startStr || !endStr || !/^[0-9]+$/.test(startStr) || !/^[0-9]+$/.test(endStr)) {
+        return { error: 'Masukkan rentang angka yang valid.' };
+      }
+      const start = BigInt(startStr);
+      const end = BigInt(endStr);
+      if (start > end) {
+        return { error: 'Angka "Mulai Dari" harus lebih kecil atau sama dengan "Sampai Dengan".' };
+      }
+      const total = end - start + 1n;
+      if (total > BigInt(MAX_GENERATE)) {
+        return { error: `Maksimal ${MAX_GENERATE.toLocaleString('id-ID')} nomor per proses agar browser tidak macet.` };
+      }
+      const padLen = Math.max(startStr.length, endStr.length);
+      const out = [];
+      for (let i = start; i <= end; i += 1n) {
+        out.push(prefix + i.toString().padStart(padLen, '0'));
+      }
+      return { numbers: out };
+    }
+
+    let pendingConfirmAction = null;
+    function openConfirm(title, body, onConfirm) {
+      byId('confirmTitle').textContent = title;
+      byId('confirmBody').textContent = body;
+      pendingConfirmAction = onConfirm;
+      byId('confirmModal').classList.remove('hidden');
+    }
+    byId('confirmCancelBtn').addEventListener('click', () => {
+      byId('confirmModal').classList.add('hidden');
+      pendingConfirmAction = null;
+    });
+    byId('confirmOkBtn').addEventListener('click', () => {
+      byId('confirmModal').classList.add('hidden');
+      if (pendingConfirmAction) pendingConfirmAction();
+      pendingConfirmAction = null;
+    });
+
+    function renderProvinceBars() {
+      const container = byId('provinceBarsContainer');
+      container.textContent = '';
+      provinces.forEach((p) => {
+        const div = document.createElement('div');
+        div.id = `province-${p.id}`;
+        div.className = 'bar-item text-[11px] px-2 py-1 rounded border border-[#164123] bg-[#051007] text-[#6ee7a0]/80 text-center truncate';
+        div.textContent = p.name;
+        container.appendChild(div);
+      });
+    }
+    function highlightProvince(code) {
+      document.querySelectorAll('#provinceBarsContainer .bar-item').forEach((el) => el.classList.remove('highlighted'));
+      if (!code) return;
+      const target = byId(`province-${hlrProvinceMap[code] || 'lainnya'}`);
+      if (target) {
+        target.classList.add('highlighted');
+        target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+    function renderCountryBars() {
+      const container = byId('countryBarsContainer');
+      container.textContent = '';
+      countryCodes.forEach((c) => {
+        const div = document.createElement('div');
+        div.id = `country-${c.id}`;
+        div.className = 'bar-item text-[11px] px-2 py-1 rounded border border-[#164123] bg-[#051007] text-[#6ee7a0]/85 text-center truncate cursor-pointer';
+        div.textContent = `${c.name} (+${c.code})`;
+        div.addEventListener('click', () => {
+          if (c.code !== '00') {
+            byId('field5').value = c.code;
+            highlightCountry(c.code);
+          }
+        });
+        container.appendChild(div);
+      });
+    }
+    function highlightCountry(code) {
+      document.querySelectorAll('#countryBarsContainer .bar-item').forEach((el) => el.classList.remove('highlighted'));
+      if (!code) return;
+      const found = countryCodes.find((c) => c.code === code);
+      const target = byId(`country-${found ? found.id : 'lainnya-int'}`);
+      if (target) {
+        target.classList.add('highlighted');
+        target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+
+    const field1 = byId('field1'), field2 = byId('field2'), field3 = byId('field3'), field4 = byId('field4');
+    field1.addEventListener('input', () => { field1.value = sanitizePrefix(field1.value, true); });
+    field2.addEventListener('input', () => {
+      field2.value = sanitizePrefix(field2.value, false);
+      highlightProvince(field2.value.length === 2 ? field2.value : '');
+    });
+    field3.addEventListener('input', () => { field3.value = sanitizePrefix(field3.value, false); });
+    field4.addEventListener('input', () => { field4.value = sanitizePrefix(field4.value, false); });
+
+    byId('generateBtn').addEventListener('click', () => {
+      const msgEl = byId('localGenMsg');
+      setBoxMessage(msgEl, '', 'info');
+      byId('error1').textContent = '';
+      byId('error2').textContent = '';
+      if (field1.value.length < 4 || field1.value.length > 6) {
+        byId('error1').textContent = 'Awalan harus 4–6 karakter.';
+        return;
+      }
+      if (field2.value.length !== 2) {
+        byId('error2').textContent = 'Harus 2 digit angka.';
+        return;
+      }
+      const res = generateRange(field1.value + field2.value, field3.value, field4.value);
+      if (res.error) {
+        setBoxMessage(msgEl, res.error, 'error');
+        return;
+      }
+      byId('outputArea').value = res.numbers.join('\n');
+      highlightProvince(field2.value);
+      setBoxMessage(msgEl, `Berhasil menghasilkan ${res.numbers.length.toLocaleString('id-ID')} nomor.`, 'success');
+    });
+    byId('downloadBtn').addEventListener('click', () => downloadTxt('nomor_telepon_lokal.txt', byId('outputArea').value, byId('localGenMsg')));
+    byId('clearBtn').addEventListener('click', () => {
+      byId('outputArea').value = '';
+      highlightProvince('');
+      setBoxMessage(byId('localGenMsg'), '', 'info');
+    });
+
+    const field5 = byId('field5'), field6 = byId('field6'), field7 = byId('field7');
+    field5.addEventListener('input', () => {
+      field5.value = sanitizePrefix(field5.value, false);
+      highlightCountry(field5.value);
+    });
+    field6.addEventListener('input', () => { field6.value = sanitizePrefix(field6.value, false); });
+    field7.addEventListener('input', () => { field7.value = sanitizePrefix(field7.value, false); });
+
+    byId('generateIntBtn').addEventListener('click', () => {
+      const msgEl = byId('intGenMsg');
+      setBoxMessage(msgEl, '', 'info');
+      byId('error5').textContent = '';
+      if (!field5.value) {
+        byId('error5').textContent = 'Kode negara harus diisi.';
+        return;
+      }
+      const res = generateRange(`+${field5.value}`, field6.value, field7.value);
+      if (res.error) {
+        setBoxMessage(msgEl, res.error, 'error');
+        return;
+      }
+      byId('outputIntArea').value = res.numbers.join('\n');
+      highlightCountry(field5.value);
+      setBoxMessage(msgEl, `Berhasil menghasilkan ${res.numbers.length.toLocaleString('id-ID')} nomor internasional.`, 'success');
+    });
+    byId('downloadIntBtn').addEventListener('click', () => downloadTxt('nomor_telepon_internasional.txt', byId('outputIntArea').value, byId('intGenMsg')));
+    byId('clearIntBtn').addEventListener('click', () => {
+      byId('outputIntArea').value = '';
+      highlightCountry('');
+      setBoxMessage(byId('intGenMsg'), '', 'info');
+    });
+
+    byId('downloadInstantFoundBtn').addEventListener('click', () => downloadTxt('wa_ditemukan_instan.txt', byId('instantNumbersFound').value, byId('instantScanMessageBox')));
+    byId('downloadInstantNotFoundBtn').addEventListener('click', () => downloadTxt('wa_tidak_ditemukan_instan.txt', byId('instantNumbersNotFound').value, byId('instantScanMessageBox')));
+    byId('downloadMassFoundBtn').addEventListener('click', () => downloadTxt('wa_ditemukan_massal.txt', byId('numbersFound').value, byId('generalMessageBox')));
+    byId('downloadMassNotFoundBtn').addEventListener('click', () => downloadTxt('wa_tidak_ditemukan_massal.txt', byId('numbersNotFound').value, byId('generalMessageBox')));
+
+    function appendResultRow(tbody, indexNum, originalNumber, waLinkDigits, isRegistered, detailText, profilePicUrl) {
+      const tr = document.createElement('tr');
+      tr.className = 'hover:bg-[#0b2010]';
+
+      const tdNo = document.createElement('td');
+      tdNo.className = 'py-2 px-3 text-xs text-[#6ee7a0]/70 tabular-nums';
+      tdNo.textContent = String(indexNum);
+
+      const tdNum = document.createElement('td');
+      tdNum.className = 'py-2 px-3 text-xs tabular-nums';
+      if (waLinkDigits && /^[0-9]+$/.test(waLinkDigits)) {
+        const a = document.createElement('a');
+        a.href = `https://wa.me/${waLinkDigits}`;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.className = 'text-[#00ff66] hover:underline';
+        a.textContent = originalNumber;
+        tdNum.appendChild(a);
+      } else {
+        tdNum.textContent = originalNumber;
+      }
+
+      const tdStatus = document.createElement('td');
+      tdStatus.className = `py-2 px-3 text-xs font-semibold ${isRegistered ? 'text-[#00ff66]' : 'text-red-400'}`;
+      tdStatus.textContent = isRegistered ? 'Ada' : 'Tidak Ada';
+
+      tr.appendChild(tdNo);
+      tr.appendChild(tdNum);
+      tr.appendChild(tdStatus);
+
+      if (detailText !== undefined) {
+        const tdDetail = document.createElement('td');
+        tdDetail.className = 'py-2 px-3 text-xs text-[#a7f3d0]/80 break-all';
+        tdDetail.textContent = detailText;
+        tr.appendChild(tdDetail);
+      }
+
+      const tdPic = document.createElement('td');
+      tdPic.className = 'py-2 px-3';
+      const safePic = safeUrl(profilePicUrl, false);
+      if (safePic) {
+        const img = document.createElement('img');
+        img.src = safePic;
+        img.alt = 'Foto profil';
+        img.referrerPolicy = 'no-referrer';
+        img.className = 'w-7 h-7 rounded-full object-cover border border-[#1d5b30]';
+        img.onerror = () => img.replaceWith(document.createTextNode('-'));
+        tdPic.appendChild(img);
+      } else {
+        tdPic.className += ' text-xs text-[#4f7f5f]';
+        tdPic.textContent = '-';
+      }
+      tr.appendChild(tdPic);
+      tbody.appendChild(tr);
+    }
+
+    const socket = io(backendUrl);
+    let isSocketConnected = false, isWhatsAppReady = false, isScanActive = false, isScanningPaused = false, activeScanType = null;
+    let isBulkSending = false, bulkSendTotal = 0, bulkSendDone = 0;
+    let massCounter = 0, instantCounter = 0;
+
+    function switchTab(tab) {
+      const showSend = tab === 'send';
+      byId('toolsSection').classList.toggle('hidden', showSend);
+      byId('sendSection').classList.toggle('hidden', !showSend);
+      byId('tabToolsBtn').className = showSend
+        ? 'px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap'
+        : 'px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#00ff66] text-[#031207] whitespace-nowrap';
+      byId('tabSendBtn').className = showSend
+        ? 'px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#00ff66] text-[#031207] whitespace-nowrap'
+        : 'px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap';
+    }
+    byId('tabToolsBtn').addEventListener('click', () => switchTab('tools'));
+    byId('tabSendBtn').addEventListener('click', () => switchTab('send'));
+
+    function getBulkNumbers() {
+      return byId('bulkSendNumbers').value.split('\n').map((l) => l.trim()).filter(Boolean);
+    }
+    function updateBulkSendUiState() {
+      const count = getBulkNumbers().length;
+      const msg = byId('bulkSendMessage').value;
+      const countLabel = byId('bulkSendCountLabel');
+      const countErr = byId('bulkSendCountError');
+      countLabel.textContent = `${count} / 10`;
+      if (count > 10) {
+        countLabel.className = 'font-semibold text-red-400 tabular-nums';
+        countErr.textContent = `Maksimal 10 nomor. Hapus ${count - 10} baris terlebih dahulu.`;
+        countErr.classList.remove('hidden');
+      } else {
+        countLabel.className = count > 0 ? 'font-semibold text-[#00ff66] tabular-nums' : 'font-semibold text-[#6ee7a0]/70 tabular-nums';
+        countErr.classList.add('hidden');
+      }
+      byId('bulkSendCharCount').textContent = `${msg.length} karakter`;
+      byId('startBulkSendButton').disabled = isBulkSending || !isSocketConnected || !isWhatsAppReady || count === 0 || count > 10 || !msg.trim();
+      byId('cancelBulkSendButton').disabled = !isBulkSending;
+      byId('clearBulkSendButton').disabled = isBulkSending;
+      byId('bulkSendNumbers').disabled = isBulkSending;
+      byId('bulkSendMessage').disabled = isBulkSending;
+    }
+
+    function cleanFormatNumberClient(rawNumber) {
+      const cleaned = String(rawNumber || '').replace(/[^0-9+]/g, '');
+      if (!cleaned) return '';
+      if (cleaned.startsWith('+')) return cleaned.slice(1).replace(/\+/g, '');
+      const digits = cleaned.replace(/\+/g, '');
+      if (digits.startsWith('00') && digits.length > 4) return digits.slice(2);
+      if (digits.startsWith('0') && digits.length >= 8) return `62${digits.slice(1)}`;
+      if (digits.startsWith('8') && digits.length >= 8) return `62${digits}`;
+      return digits;
+    }
+
+    function upsertBulkRow(indexNum, originalNumber, formattedDigits, status, detailText) {
+      const tbody = byId('bulkSendTableBody');
+      let tr = tbody.querySelector(`tr[data-seq="${indexNum}"]`);
+      if (!tr) {
+        tr = document.createElement('tr');
+        tr.dataset.seq = String(indexNum);
+        tr.className = 'hover:bg-[#0b2010]';
+        const tdNo = document.createElement('td');
+        tdNo.className = 'py-2 px-3 text-xs text-[#6ee7a0]/70 tabular-nums';
+        tdNo.textContent = String(indexNum);
+        const tdNum = document.createElement('td');
+        tdNum.className = 'py-2 px-3 text-xs tabular-nums';
+        tdNum.dataset.col = 'num';
+        const tdStatus = document.createElement('td');
+        tdStatus.className = 'py-2 px-3 text-xs font-semibold';
+        tdStatus.dataset.col = 'status';
+        const tdDetail = document.createElement('td');
+        tdDetail.className = 'py-2 px-3 text-xs text-[#a7f3d0]/80';
+        tdDetail.dataset.col = 'detail';
+        tr.appendChild(tdNo);
+        tr.appendChild(tdNum);
+        tr.appendChild(tdStatus);
+        tr.appendChild(tdDetail);
+        tbody.appendChild(tr);
+      }
+
+      const tdNum = tr.querySelector('[data-col="num"]');
+      tdNum.textContent = '';
+      const cleanDigits = String(formattedDigits || '').replace(/[^0-9]/g, '');
+      if (cleanDigits) {
+        const a = document.createElement('a');
+        a.href = `https://wa.me/${cleanDigits}`;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.className = 'text-[#00ff66] hover:underline';
+        a.textContent = originalNumber;
+        tdNum.appendChild(a);
+      } else {
+        tdNum.textContent = originalNumber;
+      }
+
+      const tdStatus = tr.querySelector('[data-col="status"]');
+      const labelMap = { pending: 'Menunggu', sending: 'Mengirim...', sent: 'Terkirim', failed: 'Gagal' };
+      const colorMap = { pending: 'text-[#6ee7a0]/70', sending: 'text-amber-300', sent: 'text-[#00ff66]', failed: 'text-red-400' };
+      tdStatus.textContent = labelMap[status] || 'Menunggu';
+      tdStatus.className = `py-2 px-3 text-xs font-semibold ${colorMap[status] || 'text-[#6ee7a0]/70'}`;
+
+      tr.querySelector('[data-col="detail"]').textContent = detailText || '';
+    }
+
+    function updateButtonStates() {
+      const canScan = isSocketConnected && isWhatsAppReady && !isScanActive;
+      byId('submitButton').disabled = !canScan;
+      byId('startInstantScanButton').disabled = !canScan;
+      byId('searchWhatsappButton').disabled = !isSocketConnected || !isWhatsAppReady;
+      byId('logoutWhatsappButton').disabled = !isSocketConnected || !isWhatsAppReady;
+      updateBulkSendUiState();
+      byId('destroySessionButton').disabled = !isSocketConnected;
+      byId('clearCacheButton').disabled = !isSocketConnected;
+      byId('refreshQrButton').disabled = !isSocketConnected;
+
+      const massActive = isScanActive && activeScanType === 'mass';
+      byId('pauseScanButton').disabled = !massActive || isScanningPaused;
+      byId('resumeScanButton').disabled = !massActive || !isScanningPaused;
+      byId('cancelScanButton').disabled = !massActive;
+
+      const instActive = isScanActive && activeScanType === 'instant';
+      byId('pauseInstantScanButton').disabled = !instActive || isScanningPaused;
+      byId('resumeInstantScanButton').disabled = !instActive || !isScanningPaused;
+      byId('cancelInstantScanButton').disabled = !instActive;
+
+      const hint = byId('instantScanButtonHint');
+      if (!isSocketConnected) {
+        hint.textContent = 'Menunggu koneksi ke server backend...';
+        hint.className = 'text-xs text-amber-400';
+      } else if (!isWhatsAppReady) {
+        hint.textContent = 'Pindai QR Code WhatsApp di atas untuk mengaktifkan pemeriksaan.';
+        hint.className = 'text-xs text-red-400';
+      } else if (isScanActive) {
+        hint.textContent = 'Pemindaian sedang berlangsung...';
+        hint.className = 'text-xs text-amber-400';
+      } else {
+        hint.textContent = 'Siap memeriksa nomor WhatsApp.';
+        hint.className = 'text-xs text-[#00ff66]';
+      }
+    }
+
+    function setConnectionDisplay(statusText, colorClass, qrUrl, placeholderText, instruction) {
+      const statusEl = byId('connectionStatus');
+      statusEl.textContent = statusText;
+      statusEl.className = `font-semibold ml-1.5 ${colorClass}`;
+      const qrImg = byId('whatsappQrCode');
+      const placeholder = byId('qrPlaceholder');
+      const safeQr = safeUrl(qrUrl, true);
+      if (safeQr) {
+        qrImg.src = safeQr;
+        qrImg.classList.remove('hidden');
+        placeholder.classList.add('hidden');
+      } else {
+        qrImg.classList.add('hidden');
+        placeholder.textContent = placeholderText;
+        placeholder.classList.remove('hidden');
+      }
+      byId('qrInstruction').textContent = instruction;
+    }
+
+    socket.on('connect', () => { isSocketConnected = true; updateButtonStates(); });
+    socket.on('disconnect', () => {
+      isSocketConnected = false; isWhatsAppReady = false; isScanActive = false; isScanningPaused = false; activeScanType = null; isBulkSending = false;
+      setConnectionDisplay('Terputus', 'text-red-400', null, 'Koneksi terputus', 'Pastikan server Node.js berjalan.');
+      updateButtonStates();
+    });
+    socket.on('client_count_update', (data) => { byId('onlineClientsCount').textContent = `Online: ${data.count}`; });
+    socket.on('qr_code', (data) => {
+      isWhatsAppReady = false;
+      setConnectionDisplay('Menunggu Pindai QR', 'text-amber-400', data.qrCodeUrl, 'QR belum tersedia', 'Buka WhatsApp di ponsel > Perangkat Tertaut lalu pindai QR Code.');
+      updateButtonStates();
+    });
+    socket.on('whatsapp_ready', () => {
+      isWhatsAppReady = true;
+      setConnectionDisplay('Terhubung', 'text-[#00ff66]', null, 'WhatsApp Terhubung', 'Sesi WhatsApp aktif dan siap digunakan.');
+      updateButtonStates();
+    });
+    socket.on('whatsapp_disconnected', (data) => {
+      isWhatsAppReady = false; isScanActive = false; isScanningPaused = false; activeScanType = null; isBulkSending = false;
+      setConnectionDisplay('Terputus', 'text-red-400', null, 'Menunggu inisialisasi...', data?.reason || 'Koneksi terputus.');
+      updateButtonStates();
+    });
+    socket.on('auth_failure', (data) => {
+      isWhatsAppReady = false; isScanActive = false; activeScanType = null;
+      setBoxMessage(byId('generalMessageBox'), `Autentikasi gagal: ${data?.message || 'Pindai ulang.'}`, 'error');
+      updateButtonStates();
+    });
+    socket.on('mass_scan_started', (data) => {
+      isScanActive = true; isScanningPaused = false; activeScanType = 'mass';
+      byId('scanProgressContainer').classList.remove('hidden');
+      byId('resultsContainer').classList.remove('hidden');
+      byId('scanProgressBar').style.width = '0%';
+      byId('scanProgressText').textContent = data?.message || 'Pemindaian dimulai...';
+      updateButtonStates();
+    });
+    socket.on('instant_scan_started', (data) => {
+      isScanActive = true; isScanningPaused = false; activeScanType = 'instant'; instantCounter = 0;
+      byId('instantResultsTableBody').textContent = '';
+      byId('instantResultsContainer').classList.remove('hidden');
+      byId('instantNumbersFound').value = '';
+      byId('instantNumbersNotFound').value = '';
+      setBoxMessage(byId('instantScanMessageBox'), data?.message || 'Pemeriksaan instan dimulai.', 'info');
+      updateButtonStates();
+    });
+    socket.on('scan_status', (data) => {
+      if (data.status === 'paused') {
+        isScanningPaused = true;
+        if (activeScanType === 'mass') byId('scanProgressText').textContent = data.message;
+        else setBoxMessage(byId('instantScanMessageBox'), data.message, 'info');
+      } else if (data.status === 'resumed') {
+        isScanningPaused = false;
+        if (activeScanType === 'mass') byId('scanProgressText').textContent = data.message;
+        else setBoxMessage(byId('instantScanMessageBox'), data.message, 'info');
+      } else if (data.status === 'cancelled') {
+        isScanActive = false; isScanningPaused = false;
+        if (data.type === 'mass') {
+          byId('scanProgressText').textContent = 'Pemindaian dibatalkan. Hasil tetap dipertahankan.';
+          setBoxMessage(byId('generalMessageBox'), 'Pemindaian dibatalkan. Hasil tetap dipertahankan.', 'info');
+        } else {
+          setBoxMessage(byId('instantScanMessageBox'), 'Pemindaian instan dibatalkan. Hasil tetap dipertahankan.', 'info');
+        }
+        activeScanType = null;
+      } else if (data.status === 'cache_cleared') {
+        setBoxMessage(byId('generalMessageBox'), data.message, 'success');
+      } else if (data.status === 'error') {
+        setBoxMessage(byId('generalMessageBox'), data.message, 'error');
+      }
+      updateButtonStates();
+    });
+    socket.on('scan_progress', (data) => {
+      isScanActive = true; activeScanType = 'mass';
+      byId('scanProgressContainer').classList.remove('hidden');
+      byId('resultsContainer').classList.remove('hidden');
+      byId('scanProgressBar').style.width = `${Math.min(100, Math.max(0, data.percentage || 0))}%`;
+      byId('scanProgressText').textContent = `${data.statusText || 'Memeriksa...'} (${(data.percentage || 0).toFixed(0)}%)`;
+      massCounter += 1;
+      appendResultRow(byId('resultsTableBody'), massCounter, data.currentNumber, data.formattedNumber, data.isRegistered, data.debug_info || 'OK', data.profilePicUrl);
+      (data.isRegistered ? byId('numbersFound') : byId('numbersNotFound')).value += `${data.currentNumber}\n`;
+    });
+    socket.on('single_whatsapp_number_result', (data) => {
+      isScanActive = true; activeScanType = 'instant';
+      byId('instantResultsContainer').classList.remove('hidden');
+      instantCounter += 1;
+      appendResultRow(byId('instantResultsTableBody'), instantCounter, data.originalNumber, data.formattedNumberForLink, data.isRegistered, undefined, data.profilePicUrl);
+      (data.isRegistered ? byId('instantNumbersFound') : byId('instantNumbersNotFound')).value += `${data.originalNumber}\n`;
+    });
+    socket.on('scan_complete', (data) => {
+      if (data?.type === 'mass' || activeScanType === 'mass') {
+        byId('scanProgressBar').style.width = '100%';
+        byId('scanProgressText').textContent = 'Pemindaian massal selesai.';
+        setBoxMessage(byId('generalMessageBox'), data?.message || 'Pemeriksaan massal selesai.', 'success');
+      } else {
+        setBoxMessage(byId('instantScanMessageBox'), data?.message || 'Pemeriksaan instan selesai.', 'success');
+      }
+      isScanActive = false; isScanningPaused = false; activeScanType = null;
+      updateButtonStates();
+    });
+    socket.on('scan_error', (data) => {
+      const msg = data?.message || 'Terjadi kesalahan pemindaian.';
+      if (data?.type === 'instant' || activeScanType === 'instant') setBoxMessage(byId('instantScanMessageBox'), msg, 'error');
+      else setBoxMessage(byId('generalMessageBox'), msg, 'error');
+      isScanActive = false; isScanningPaused = false; activeScanType = null;
+      updateButtonStates();
+    });
+    socket.on('whatsapp_profile_result', (data) => {
+      const msgEl = byId('searchMessageBox');
+      const display = byId('searchResultsDisplay');
+      if (data?.error) {
+        display.classList.add('hidden');
+        setBoxMessage(msgEl, data.error, 'error');
+        return;
+      }
+      setBoxMessage(msgEl, '', 'info');
+      display.classList.remove('hidden');
+      const regSpan = byId('searchRegisteredDisplay');
+      regSpan.textContent = data.isRegistered ? 'Terdaftar' : 'Tidak Terdaftar';
+      regSpan.className = `font-semibold ${data.isRegistered ? 'text-[#00ff66]' : 'text-red-400'}`;
+      const picEl = byId('searchProfilePic');
+      const fallback = byId('searchProfileFallback');
+      const safePic = safeUrl(data.profilePicUrl, false);
+      if (data.isRegistered && safePic) {
+        picEl.src = safePic;
+        picEl.classList.remove('hidden');
+        fallback.classList.add('hidden');
+        picEl.onerror = () => { picEl.classList.add('hidden'); fallback.classList.remove('hidden'); };
+      } else {
+        picEl.classList.add('hidden');
+        fallback.classList.remove('hidden');
+      }
+    });
+
+    byId('refreshQrButton').addEventListener('click', () => socket.emit('request_new_qr'));
+    byId('pauseScanButton').addEventListener('click', () => socket.emit('pause_scan'));
+    byId('resumeScanButton').addEventListener('click', () => socket.emit('resume_scan'));
+    byId('cancelScanButton').addEventListener('click', () => socket.emit('cancel_scan'));
+    byId('pauseInstantScanButton').addEventListener('click', () => socket.emit('pause_scan'));
+    byId('resumeInstantScanButton').addEventListener('click', () => socket.emit('resume_scan'));
+    byId('cancelInstantScanButton').addEventListener('click', () => socket.emit('cancel_scan'));
+    byId('logoutWhatsappButton').addEventListener('click', () => openConfirm('Logout Sesi WhatsApp', 'Anda perlu memindai ulang QR Code setelah logout.', () => socket.emit('logout_whatsapp')));
+    byId('destroySessionButton').addEventListener('click', () => openConfirm('Hancurkan Sesi & Cache', 'Semua sesi tersimpan akan dihapus dan QR baru akan dibuat.', () => socket.emit('destroy_session_and_clear_cache')));
+    byId('clearCacheButton').addEventListener('click', () => openConfirm('Bersihkan Cache Web', 'Hapus folder .wwebjs_cache tanpa mengakhiri sesi WhatsApp.', () => socket.emit('clear_cache')));
+
+    byId('searchPhoneNumber').addEventListener('input', (e) => { e.target.value = sanitizePrefix(e.target.value, true); });
+    byId('searchWhatsappButton').addEventListener('click', () => {
+      const errEl = byId('searchError');
+      errEl.classList.add('hidden');
+      const phoneNumber = byId('searchPhoneNumber').value.trim();
+      if (!/^\+[0-9]{5,18}$/.test(phoneNumber)) {
+        errEl.textContent = 'Masukkan nomor valid diawali kode negara, contoh: +6281234567890.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      setBoxMessage(byId('searchMessageBox'), 'Mencari info profil WhatsApp...', 'info');
+      byId('searchResultsDisplay').classList.add('hidden');
+      socket.emit('search_whatsapp_profile', { phoneNumber });
+    });
+
+    byId('startInstantScanButton').addEventListener('click', () => {
+      const numbers = byId('instantScanNumbersInput').value.split('\n').map((l) => l.trim()).filter(Boolean);
+      if (numbers.length === 0) {
+        setBoxMessage(byId('instantScanMessageBox'), 'Masukkan minimal satu nomor telepon.', 'info');
+        return;
+      }
+      socket.emit('start_instant_scan', { numbers });
+    });
+
+    byId('uploadForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      setBoxMessage(byId('generalMessageBox'), '', 'info');
+      const file = byId('phoneFile').files[0];
+      if (!file) { setBoxMessage(byId('generalMessageBox'), 'Pilih file .txt terlebih dahulu.', 'info'); return; }
+      const isTxt = file.type === 'text/plain' || file.name.toLowerCase().endsWith('.txt');
+      if (!isTxt) { setBoxMessage(byId('generalMessageBox'), 'Tipe file harus .txt.', 'error'); return; }
+      const text = await file.text();
+      const numbers = text.split('\n').map((l) => l.trim()).filter(Boolean);
+      if (numbers.length === 0) { setBoxMessage(byId('generalMessageBox'), 'File kosong.', 'info'); return; }
+
+      massCounter = 0;
+      byId('resultsTableBody').textContent = '';
+      byId('numbersFound').value = '';
+      byId('numbersNotFound').value = '';
+      byId('uploadProgressContainer').classList.remove('hidden');
+      byId('uploadProgressBar').style.width = '0%';
+      byId('uploadProgressText').textContent = 'Mengunggah data...';
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${backendUrl}/check-whatsapp-numbers`, true);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) {
+          const pct = (e.loaded / e.total) * 100;
+          byId('uploadProgressBar').style.width = `${pct}%`;
+          byId('uploadProgressText').textContent = `Mengunggah: ${pct.toFixed(0)}%`;
+        }
+      };
+      xhr.onload = () => {
+        if (xhr.status === 200) {
+          byId('uploadProgressBar').style.width = '100%';
+          byId('uploadProgressText').textContent = 'Data diterima server. Memulai pemindaian...';
+        } else {
+          let errText = `HTTP ${xhr.status}`;
+          try { errText = JSON.parse(xhr.responseText).error || errText; } catch {}
+          setBoxMessage(byId('generalMessageBox'), errText, 'error');
+          byId('uploadProgressContainer').classList.add('hidden');
+        }
+      };
+      xhr.onerror = () => {
+        setBoxMessage(byId('generalMessageBox'), 'Kesalahan jaringan saat menghubungi server.', 'error');
+        byId('uploadProgressContainer').classList.add('hidden');
+      };
+      xhr.send(JSON.stringify({ numbers, socketId: socket.id }));
+    });
+
+    socket.on('bulk_send_started', (data) => {
+      const nums = Array.isArray(data?.numbers) ? data.numbers : [];
+      isBulkSending = true;
+      bulkSendTotal = typeof data?.total === 'number' ? data.total : nums.length;
+      bulkSendDone = 0;
+      byId('bulkSendTableBody').textContent = '';
+      byId('bulkSendProgressContainer').classList.remove('hidden');
+      byId('bulkSendProgressBar').style.width = '0%';
+      byId('bulkSendProgressText').textContent = `0 / ${bulkSendTotal} (0%)`;
+      nums.forEach((n, idx) => upsertBulkRow(idx + 1, n, cleanFormatNumberClient(n), 'pending', 'Menunggu giliran...'));
+      setBoxMessage(byId('bulkSendMessageBox'), data?.message || 'Memulai pengiriman berurutan...', 'info');
+      updateBulkSendUiState();
+    });
+    socket.on('bulk_send_progress', (data) => {
+      const idx = Number(data?.index || 0);
+      upsertBulkRow(idx, data?.originalNumber || '', data?.formattedNumber || '', data?.status || 'pending', data?.detail || '');
+      if (data?.status === 'sent' || data?.status === 'failed') {
+        bulkSendDone = Math.max(bulkSendDone, idx);
+        const pct = bulkSendTotal > 0 ? Math.min(100, Math.round((bulkSendDone / bulkSendTotal) * 100)) : 0;
+        byId('bulkSendProgressBar').style.width = `${pct}%`;
+        byId('bulkSendProgressText').textContent = `${bulkSendDone} / ${bulkSendTotal} (${pct}%)`;
+      }
+    });
+    socket.on('bulk_send_complete', (data) => {
+      isBulkSending = false;
+      if (typeof data?.total === 'number') {
+        bulkSendDone = data.total;
+        byId('bulkSendProgressBar').style.width = '100%';
+        byId('bulkSendProgressText').textContent = `${data.total} / ${data.total} (100%)`;
+      }
+      const variant = (data?.failedCount || 0) > 0 && (data?.sentCount || 0) === 0 ? 'error' : 'success';
+      setBoxMessage(byId('bulkSendMessageBox'), data?.message || 'Pengiriman pesan selesai.', variant);
+      updateBulkSendUiState();
+    });
+    socket.on('bulk_send_cancelled', (data) => {
+      isBulkSending = false;
+      setBoxMessage(byId('bulkSendMessageBox'), data?.message || 'Pengiriman pesan dibatalkan.', 'info');
+      updateBulkSendUiState();
+    });
+    socket.on('bulk_send_error', (data) => {
+      isBulkSending = false;
+      setBoxMessage(byId('bulkSendMessageBox'), data?.message || 'Terjadi kesalahan pengiriman pesan.', 'error');
+      updateBulkSendUiState();
+    });
+
+    byId('bulkSendNumbers').addEventListener('input', updateBulkSendUiState);
+    byId('bulkSendMessage').addEventListener('input', updateBulkSendUiState);
+    byId('startBulkSendButton').addEventListener('click', () => {
+      const numbers = getBulkNumbers();
+      const message = byId('bulkSendMessage').value.trim();
+      if (numbers.length === 0) { setBoxMessage(byId('bulkSendMessageBox'), 'Masukkan minimal 1 nomor tujuan.', 'error'); return; }
+      if (numbers.length > 10) { setBoxMessage(byId('bulkSendMessageBox'), 'Maksimal 10 nomor tujuan per sekali kirim.', 'error'); return; }
+      if (!message) { setBoxMessage(byId('bulkSendMessageBox'), 'Isi pesan tidak boleh kosong.', 'error'); return; }
+      setBoxMessage(byId('bulkSendMessageBox'), '', 'info');
+      socket.emit('start_bulk_send', { numbers, message });
+    });
+    byId('cancelBulkSendButton').addEventListener('click', () => socket.emit('cancel_bulk_send'));
+    byId('clearBulkSendButton').addEventListener('click', () => {
+      byId('bulkSendNumbers').value = '';
+      byId('bulkSendMessage').value = '';
+      byId('bulkSendTableBody').textContent = '';
+      byId('bulkSendProgressContainer').classList.add('hidden');
+      bulkSendTotal = 0; bulkSendDone = 0;
+      setBoxMessage(byId('bulkSendMessageBox'), '', 'info');
+      updateBulkSendUiState();
+    });
+
+    renderProvinceBars();
+    renderCountryBars();
+    updateButtonStates();
+  </script>
+</body>
+</html>
