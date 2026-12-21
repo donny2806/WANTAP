@@ -244,11 +244,22 @@ export function cleanAndFormatNumber(rawNumber: unknown): string {
   if (!cleaned) return '';
 
   if (cleaned.startsWith('+')) {
-    return cleaned.slice(1).replace(/\+/g, '');
+    const plusDigits = cleaned.slice(1).replace(/\+/g, '');
+    if (/^620+/.test(plusDigits) && plusDigits.length >= 10) {
+      return `62${plusDigits.slice(2).replace(/^0+/, '')}`;
+    }
+    return plusDigits;
   }
   const digitsOnly = cleaned.replace(/\+/g, '');
   if (digitsOnly.startsWith('00') && digitsOnly.length > 4) {
-    return digitsOnly.slice(2);
+    const intl = digitsOnly.slice(2);
+    if (/^620+/.test(intl) && intl.length >= 10) {
+      return `62${intl.slice(2).replace(/^0+/, '')}`;
+    }
+    return intl;
+  }
+  if (/^620+/.test(digitsOnly) && digitsOnly.length >= 10) {
+    return `62${digitsOnly.slice(2).replace(/^0+/, '')}`;
   }
   if (digitsOnly.startsWith('0') && digitsOnly.length >= 8) {
     return `62${digitsOnly.slice(1)}`;

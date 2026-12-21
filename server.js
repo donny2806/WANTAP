@@ -18,11 +18,22 @@ function cleanAndFormatNumber(rawNumber) {
   const cleaned = input.replace(/[^0-9+]/g, "");
   if (!cleaned) return "";
   if (cleaned.startsWith("+")) {
-    return cleaned.slice(1).replace(/\+/g, "");
+    const plusDigits = cleaned.slice(1).replace(/\+/g, "");
+    if (/^620+/.test(plusDigits) && plusDigits.length >= 10) {
+      return `62${plusDigits.slice(2).replace(/^0+/, "")}`;
+    }
+    return plusDigits;
   }
   const digitsOnly = cleaned.replace(/\+/g, "");
   if (digitsOnly.startsWith("00") && digitsOnly.length > 4) {
-    return digitsOnly.slice(2);
+    const intl = digitsOnly.slice(2);
+    if (/^620+/.test(intl) && intl.length >= 10) {
+      return `62${intl.slice(2).replace(/^0+/, "")}`;
+    }
+    return intl;
+  }
+  if (/^620+/.test(digitsOnly) && digitsOnly.length >= 10) {
+    return `62${digitsOnly.slice(2).replace(/^0+/, "")}`;
   }
   if (digitsOnly.startsWith("0") && digitsOnly.length >= 8) {
     return `62${digitsOnly.slice(1)}`;
@@ -213,6 +224,96 @@ async function startServer() {
     }
     return "";
   }
+  function withTimeout(promise, ms, label = "operasi") {
+    let timer = null;
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(`Timeout setelah ${Math.round(ms / 1e3)}d saat ${label}`));
+      }, ms);
+    });
+    return Promise.race([promise, timeoutPromise]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
+  }
+  async function resolveWhatsAppJid(formattedNumber) {
+    if (!client || !isClientReady) {
+      return {
+        isRegistered: false,
+        resolvedJid: `${formattedNumber}@c.us`,
+        errorMessage: "Klien WhatsApp belum siap."
+      };
+    }
+    const fallbackJid = `${formattedNumber}@c.us`;
+    let firstError = null;
+    if (typeof client.getNumberId === "function") {
+      try {
+        const numberId = await withTimeout(client.getNumberId(formattedNumber), 1e4, "getNumberId");
+        if (numberId && numberId._serialized) {
+          return {
+            isRegistered: true,
+            resolvedJid: numberId._serialized,
+            errorMessage: null
+          };
+        }
+      } catch (err) {
+        firstError = err instanceof Error ? err.message : String(err);
+      }
+    }
+    const isTransient = Boolean(
+      firstError && /evaluation failed|timeout|protocol error|execution context|no lid/i.test(firstError)
+    );
+    if (isTransient) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    try {
+      const registered = await withTimeout(
+        client.isRegisteredUser(fallbackJid),
+        1e4,
+        "isRegisteredUser"
+      );
+      if (registered) {
+        return {
+          isRegistered: true,
+          resolvedJid: fallbackJid,
+          errorMessage: null
+        };
+      }
+      return {
+        isRegistered: false,
+        resolvedJid: fallbackJid,
+        errorMessage: null
+      };
+    } catch (fallbackErr) {
+      const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+      if (isTransient || /evaluation failed|timeout|protocol error|execution context/i.test(fallbackMsg)) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        try {
+          const retryRegistered = await withTimeout(
+            client.isRegisteredUser(fallbackJid),
+            1e4,
+            "retry isRegisteredUser"
+          );
+          return {
+            isRegistered: Boolean(retryRegistered),
+            resolvedJid: fallbackJid,
+            errorMessage: null
+          };
+        } catch (retryErr) {
+          const retryMsg = retryErr instanceof Error ? retryErr.message : String(retryErr);
+          return {
+            isRegistered: false,
+            resolvedJid: fallbackJid,
+            errorMessage: retryMsg || fallbackMsg || firstError
+          };
+        }
+      }
+      return {
+        isRegistered: false,
+        resolvedJid: fallbackJid,
+        errorMessage: firstError || fallbackMsg
+      };
+    }
+  }
   async function getCachedProfilePicUrl(targetJid) {
     if (!client || !isClientReady || !targetJid) return null;
     const now = Date.now();
@@ -223,21 +324,26 @@ async function startServer() {
     let resolvedUrl = null;
     try {
       if (typeof client.getProfilePicUrl === "function") {
-        const pic = await client.getProfilePicUrl(targetJid);
+        const pic = await withTimeout(client.getProfilePicUrl(targetJid), 5e3, "getProfilePicUrl");
         if (typeof pic === "string" && /^https?:\/\//i.test(pic)) {
           resolvedUrl = pic;
-        }
-      } else {
-        const contact = await client.getContactById(targetJid);
-        if (contact && typeof contact.getProfilePicUrl === "function") {
-          const pic = await contact.getProfilePicUrl();
-          if (typeof pic === "string" && /^https?:\/\//i.test(pic)) {
-            resolvedUrl = pic;
-          }
         }
       }
     } catch {
       resolvedUrl = null;
+    }
+    if (!resolvedUrl && typeof client.getContactById === "function") {
+      try {
+        const contact = await withTimeout(client.getContactById(targetJid), 5e3, "getContactById");
+        if (contact && typeof contact.getProfilePicUrl === "function") {
+          const pic = await withTimeout(contact.getProfilePicUrl(), 5e3, "contact.getProfilePicUrl");
+          if (typeof pic === "string" && /^https?:\/\//i.test(pic)) {
+            resolvedUrl = pic;
+          }
+        }
+      } catch {
+        resolvedUrl = null;
+      }
     }
     if (profilePicCache.size >= MAX_CACHE_ENTRIES) {
       const firstKey = profilePicCache.keys().next().value;
@@ -575,10 +681,45 @@ async function startServer() {
       try {
         const chatId = msg.fromMe ? String(msg.to || msg.id?.remote || "") : String(msg.from || msg.id?.remote || "");
         if (!chatId || chatId === "status@broadcast" || !isValidChatId(chatId)) return;
+        if (currentScan.isActive || currentSend.isActive) {
+          const isGroup = chatId.endsWith("@g.us");
+          const phoneDigits = extractPhoneDigitsFromChatId(chatId, isGroup);
+          const timestamp = Number(msg.timestamp || Math.floor(Date.now() / 1e3));
+          const type = String(msg.type || "chat");
+          const preview = getMessagePreviewText(msg);
+          io.emit("inbox_incoming_message", {
+            chat: {
+              id: chatId,
+              name: phoneDigits ? `+${phoneDigits}` : chatId.split("@")[0] || "Kontak WhatsApp",
+              phoneDigits,
+              isGroup,
+              profilePicUrl: profilePicCache.get(chatId)?.url || null,
+              unreadCount: msg.fromMe ? 0 : 1,
+              timestamp,
+              lastMessagePreview: preview,
+              lastMessageFromMe: Boolean(msg.fromMe)
+            },
+            message: {
+              id: String(msg.id?._serialized || `${timestamp}-${Math.random().toString(36).slice(2, 8)}`),
+              chatId,
+              body: typeof msg.body === "string" ? msg.body : "",
+              fromMe: Boolean(msg.fromMe),
+              timestamp,
+              type,
+              hasMedia: Boolean(msg.hasMedia || ["image", "video", "audio", "ptt", "sticker", "document"].includes(type)),
+              senderName: "",
+              senderPhone: phoneDigits,
+              quotedBody: null,
+              quotedId: null,
+              filename: typeof msg._data?.filename === "string" ? msg._data.filename : null
+            }
+          });
+          return;
+        }
         let chatObj = null;
         if (typeof msg.getChat === "function") {
           try {
-            chatObj = await msg.getChat();
+            chatObj = await withTimeout(msg.getChat(), 5e3, "msg.getChat");
           } catch {
             chatObj = null;
           }
@@ -655,31 +796,25 @@ async function startServer() {
     let profilePicUrl = null;
     let debugInfo = "OK";
     let isError = false;
-    try {
-      if (typeof client.getNumberId === "function") {
-        const numberId = await client.getNumberId(formattedNumber);
-        if (numberId && numberId._serialized) {
-          isRegistered = true;
-          resolvedJid = numberId._serialized;
-        }
-      } else {
-        isRegistered = await client.isRegisteredUser(resolvedJid);
-      }
+    const resolved = await resolveWhatsAppJid(formattedNumber);
+    if (resolved.errorMessage) {
+      isRegistered = false;
+      isError = true;
+      debugInfo = resolved.errorMessage.includes("Invalid number format") ? "Error: Format nomor tidak valid untuk WhatsApp." : `Error API: ${resolved.errorMessage.slice(0, 100)}`;
+      console.warn(`[SCAN] ${formattedNumber}: ${resolved.errorMessage}`);
+    } else {
+      isRegistered = resolved.isRegistered;
+      resolvedJid = resolved.resolvedJid;
       if (isRegistered) {
         try {
-          const contact = await client.getContactById(resolvedJid);
-          if (contact && typeof contact.getProfilePicUrl === "function") {
-            profilePicUrl = await contact.getProfilePicUrl() || null;
+          profilePicUrl = await getCachedProfilePicUrl(resolvedJid);
+          if (!profilePicUrl) {
+            debugInfo = "Terdaftar (foto profil tidak tersedia/disembunyikan)";
           }
         } catch {
           debugInfo = "Terdaftar (foto profil disembunyikan/gagal dimuat)";
         }
       }
-    } catch (error) {
-      isRegistered = false;
-      isError = true;
-      const msg = error instanceof Error ? error.message : String(error);
-      debugInfo = msg.includes("Invalid number format") ? "Error: Format nomor tidak valid untuk WhatsApp." : `Error API: ${msg.slice(0, 80)}`;
     }
     return {
       formattedNumber,
@@ -802,7 +937,7 @@ async function startServer() {
         }
         resetScanState();
       });
-    }, 150);
+    }, 350);
   }
   function emitCurrentStateToSocket(targetSocket) {
     if (!engineAvailable) {
@@ -1175,17 +1310,12 @@ async function startServer() {
             });
           } else {
             try {
-              let resolvedJid = `${formattedNumber}@c.us`;
-              let isRegistered = false;
-              if (typeof client.getNumberId === "function") {
-                const numberId = await client.getNumberId(formattedNumber);
-                if (numberId && numberId._serialized) {
-                  isRegistered = true;
-                  resolvedJid = numberId._serialized;
-                }
-              } else {
-                isRegistered = await client.isRegisteredUser(resolvedJid);
+              const resolved = await resolveWhatsAppJid(formattedNumber);
+              if (resolved.errorMessage) {
+                throw new Error(resolved.errorMessage);
               }
+              const isRegistered = resolved.isRegistered;
+              const resolvedJid = resolved.resolvedJid;
               if (!isRegistered) {
                 failedCount += 1;
                 owner.emit("bulk_send_progress", {
@@ -1290,7 +1420,7 @@ async function startServer() {
         return;
       }
       try {
-        const allChats = await client.getChats();
+        const allChats = await withTimeout(client.getChats(), 2e4, "getChats");
         const filtered = allChats.filter((c) => {
           const cid = String(c.id?._serialized || "");
           return cid && cid !== "status@broadcast" && isValidChatId(cid);
@@ -1299,12 +1429,34 @@ async function startServer() {
           const tb = Number(b.lastMessage?.timestamp || b.timestamp || 0);
           return tb - ta;
         }).slice(0, 60);
-        const serialized = await Promise.all(
-          filtered.map((chat, idx) => serializeChat(chat, idx < 30))
-        );
+        const serialized = [];
+        const batchSize = 5;
+        for (let i = 0; i < filtered.length; i += batchSize) {
+          const batch = filtered.slice(i, i + batchSize);
+          const chunk = await Promise.all(
+            batch.map(
+              (chat, offset) => withTimeout(serializeChat(chat, i + offset < 30), 8e3, "serializeChat").catch(() => ({
+                id: String(chat.id?._serialized || ""),
+                name: String(chat.name || chat.id?._serialized?.split("@")[0] || "Kontak WhatsApp"),
+                phoneDigits: extractPhoneDigitsFromChatId(
+                  String(chat.id?._serialized || ""),
+                  Boolean(chat.isGroup || String(chat.id?._serialized || "").endsWith("@g.us"))
+                ),
+                isGroup: Boolean(chat.isGroup || String(chat.id?._serialized || "").endsWith("@g.us")),
+                profilePicUrl: null,
+                unreadCount: Number(chat.unreadCount || 0),
+                timestamp: Number(chat.lastMessage?.timestamp || chat.timestamp || 0),
+                lastMessagePreview: getMessagePreviewText(chat.lastMessage || null),
+                lastMessageFromMe: Boolean(chat.lastMessage?.fromMe)
+              }))
+            )
+          );
+          serialized.push(...chunk.filter((item) => Boolean(item.id)));
+        }
         socket.emit("inbox_chats", { chats: serialized });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        console.warn("[INBOX] Gagal memuat daftar chat:", msg);
         socket.emit("inbox_chats", {
           chats: [],
           error: `Gagal memuat daftar chat: ${msg}`
@@ -1339,17 +1491,12 @@ async function startServer() {
         return;
       }
       try {
-        let resolvedJid = `${formattedDigits}@c.us`;
-        let isRegistered = false;
-        if (typeof client.getNumberId === "function") {
-          const numberId = await client.getNumberId(formattedDigits);
-          if (numberId && numberId._serialized) {
-            isRegistered = true;
-            resolvedJid = numberId._serialized;
-          }
-        } else {
-          isRegistered = await client.isRegisteredUser(resolvedJid);
+        const resolved = await resolveWhatsAppJid(formattedDigits);
+        if (resolved.errorMessage) {
+          throw new Error(resolved.errorMessage);
         }
+        const resolvedJid = resolved.resolvedJid;
+        const isRegistered = resolved.isRegistered;
         if (!isRegistered) {
           socket.emit("inbox_messages", {
             chatId: "",
