@@ -30,11 +30,57 @@ const ENGINE_UNAVAILABLE_MSG =
   'Paket whatsapp-web.js belum terpasang di server ini. Jalankan `npm run setup && npm start` di komputer Anda (Windows / Linux / macOS) untuk pemasangan & deteksi browser otomatis, ATAU jalankan `cd fixed-standalone && npm install && npm start` lalu buka http://localhost:3000.';
 
 interface WhatsAppContact {
+  id?: { _serialized?: string; user?: string };
+  name?: string;
+  pushname?: string;
+  number?: string;
   getProfilePicUrl?: () => Promise<string | undefined>;
 }
 
 interface WhatsAppNumberId {
   _serialized?: string;
+}
+
+interface WhatsAppMessageData {
+  filename?: string;
+  caption?: string;
+}
+
+interface WhatsAppMedia {
+  mimetype?: string;
+  data?: string;
+  filename?: string;
+}
+
+interface WhatsAppMessage {
+  id?: { _serialized?: string; remote?: string };
+  from?: string;
+  to?: string;
+  author?: string;
+  body?: string;
+  fromMe?: boolean;
+  timestamp?: number;
+  type?: string;
+  hasMedia?: boolean;
+  hasQuotedMsg?: boolean;
+  _data?: WhatsAppMessageData;
+  downloadMedia?: () => Promise<WhatsAppMedia | undefined>;
+  getContact?: () => Promise<WhatsAppContact | null>;
+  getChat?: () => Promise<WhatsAppChat | null>;
+  getQuotedMessage?: () => Promise<WhatsAppMessage | null>;
+}
+
+interface WhatsAppChat {
+  id?: { _serialized?: string; user?: string };
+  name?: string;
+  isGroup?: boolean;
+  unreadCount?: number;
+  timestamp?: number;
+  lastMessage?: WhatsAppMessage | null;
+  fetchMessages?: (options?: { limit?: number }) => Promise<WhatsAppMessage[]>;
+  sendMessage?: (content: string, options?: Record<string, unknown>) => Promise<WhatsAppMessage | unknown>;
+  sendSeen?: () => Promise<unknown>;
+  getContact?: () => Promise<WhatsAppContact | null>;
 }
 
 interface WhatsAppClientInstance {
@@ -45,7 +91,10 @@ interface WhatsAppClientInstance {
   getNumberId?: (number: string) => Promise<WhatsAppNumberId | null>;
   isRegisteredUser: (jid: string) => Promise<boolean>;
   getContactById: (jid: string) => Promise<WhatsAppContact | null>;
-  sendMessage: (jid: string, content: string) => Promise<unknown>;
+  getProfilePicUrl?: (jid: string) => Promise<string | undefined>;
+  getChats?: () => Promise<WhatsAppChat[]>;
+  getChatById?: (chatId: string) => Promise<WhatsAppChat | null>;
+  sendMessage: (jid: string, content: string, options?: Record<string, unknown>) => Promise<WhatsAppMessage | unknown>;
 }
 
 interface WhatsAppEngineModules {
@@ -249,6 +298,201 @@ async function startServer() {
     if (currentScan.isPaused && currentScan.resumePromiseResolve) {
       currentScan.resumePromiseResolve();
     }
+  }
+
+  // Cache foto profil sementara untuk daftar chat & pesan masuk (maks 300 entri, TTL 10 menit)
+  const profilePicCache = new Map<string, { url: string | null; expiresAt: number }>();
+  const PROFILE_PIC_TTL_MS = 10 * 60 * 1000;
+  const MAX_CACHE_ENTRIES = 300;
+
+  function isValidChatId(chatId: unknown): chatId is string {
+    return (
+      typeof chatId === 'string' &&
+      chatId.length >= 6 &&
+      chatId.length <= 128 &&
+      /^[0-9a-zA-Z._-]+@(c\.us|g\.us|lid|s\.whatsapp\.net|newsletter)$/.test(chatId)
+    );
+  }
+
+  function extractPhoneDigitsFromChatId(chatId: string, isGroup: boolean): string {
+    if (isGroup) return '';
+    if (chatId.endsWith('@c.us') || chatId.endsWith('@s.whatsapp.net')) {
+      const userPart = chatId.split('@')[0] || '';
+      const digits = userPart.replace(/[^0-9]/g, '');
+      return digits.length >= 5 ? digits : '';
+    }
+    return '';
+  }
+
+  async function getCachedProfilePicUrl(targetJid: string): Promise<string | null> {
+    if (!client || !isClientReady || !targetJid) return null;
+    const now = Date.now();
+    const cached = profilePicCache.get(targetJid);
+    if (cached && cached.expiresAt > now) {
+      return cached.url;
+    }
+
+    let resolvedUrl: string | null = null;
+    try {
+      if (typeof client.getProfilePicUrl === 'function') {
+        const pic = await client.getProfilePicUrl(targetJid);
+        if (typeof pic === 'string' && /^https?:\/\//i.test(pic)) {
+          resolvedUrl = pic;
+        }
+      } else {
+        const contact = await client.getContactById(targetJid);
+        if (contact && typeof contact.getProfilePicUrl === 'function') {
+          const pic = await contact.getProfilePicUrl();
+          if (typeof pic === 'string' && /^https?:\/\//i.test(pic)) {
+            resolvedUrl = pic;
+          }
+        }
+      }
+    } catch {
+      resolvedUrl = null;
+    }
+
+    if (profilePicCache.size >= MAX_CACHE_ENTRIES) {
+      const firstKey = profilePicCache.keys().next().value;
+      if (firstKey) profilePicCache.delete(firstKey);
+    }
+    profilePicCache.set(targetJid, { url: resolvedUrl, expiresAt: now + PROFILE_PIC_TTL_MS });
+    return resolvedUrl;
+  }
+
+  function getMessagePreviewText(msg?: WhatsAppMessage | null): string {
+    if (!msg) return '';
+    const body = typeof msg.body === 'string' ? msg.body.trim() : '';
+    const type = String(msg.type || 'chat');
+    if (type === 'image') return body ? `[Foto] ${body}` : '[Foto]';
+    if (type === 'video') return body ? `[Video] ${body}` : '[Video]';
+    if (type === 'audio' || type === 'ptt') return '[Pesan Suara]';
+    if (type === 'sticker') return '[Stiker]';
+    if (type === 'document') {
+      const fname = msg._data?.filename || body;
+      return fname ? `[Dokumen] ${fname}` : '[Dokumen]';
+    }
+    if (type === 'location') return '[Lokasi]';
+    if (type === 'vcard' || type === 'multi_vcard') return '[Kontak]';
+    if (type === 'revoked') return 'Pesan telah dihapus';
+    if (body) return body;
+    if (msg.hasMedia) return '[Media]';
+    return '';
+  }
+
+  async function serializeChat(chat: WhatsAppChat, fetchAvatar = true) {
+    const id = String(chat.id?._serialized || '');
+    const isGroup = Boolean(chat.isGroup || id.endsWith('@g.us'));
+    let phoneDigits = extractPhoneDigitsFromChatId(id, isGroup);
+
+    let displayName = typeof chat.name === 'string' ? chat.name.trim() : '';
+    if (!isGroup && (!phoneDigits || !displayName)) {
+      try {
+        if (typeof chat.getContact === 'function') {
+          const contact = await chat.getContact();
+          if (contact) {
+            if (!phoneDigits && typeof contact.number === 'string') {
+              const numDigits = contact.number.replace(/[^0-9]/g, '');
+              if (numDigits.length >= 5) phoneDigits = numDigits;
+            }
+            if (!displayName) {
+              displayName = (contact.name || contact.pushname || '').trim();
+            }
+          }
+        }
+      } catch {
+        // Gunakan fallback nama/ID
+      }
+    }
+    if (!displayName) {
+      displayName = phoneDigits ? `+${phoneDigits}` : id.split('@')[0] || 'Kontak WhatsApp';
+    }
+
+    const profilePicUrl = fetchAvatar && id ? await getCachedProfilePicUrl(id) : null;
+    const lastMsg = chat.lastMessage || null;
+    const timestamp = Number(lastMsg?.timestamp || chat.timestamp || 0);
+
+    return {
+      id,
+      name: displayName,
+      phoneDigits,
+      isGroup,
+      profilePicUrl,
+      unreadCount: Number(chat.unreadCount || 0),
+      timestamp,
+      lastMessagePreview: getMessagePreviewText(lastMsg),
+      lastMessageFromMe: Boolean(lastMsg?.fromMe),
+    };
+  }
+
+  async function serializeMessage(msg: WhatsAppMessage, chatId: string) {
+    const id = String(msg.id?._serialized || `${msg.timestamp || Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    const type = String(msg.type || 'chat');
+    const fromMe = Boolean(msg.fromMe);
+    let senderName = '';
+    let senderPhone = '';
+
+    if (!fromMe) {
+      const authorJid = String(msg.author || msg.from || '');
+      if (authorJid.endsWith('@c.us') || authorJid.endsWith('@s.whatsapp.net')) {
+        senderPhone = (authorJid.split('@')[0] || '').replace(/[^0-9]/g, '');
+      }
+      if (chatId.endsWith('@g.us') && typeof msg.getContact === 'function') {
+        try {
+          const contact = await msg.getContact();
+          if (contact) {
+            senderName = (contact.name || contact.pushname || '').trim();
+            if (!senderPhone && typeof contact.number === 'string') {
+              senderPhone = contact.number.replace(/[^0-9]/g, '');
+            }
+          }
+        } catch {
+          // Lewati error kontak
+        }
+      }
+    }
+
+    let quotedBody: string | null = null;
+    let quotedId: string | null = null;
+    if (msg.hasQuotedMsg && typeof msg.getQuotedMessage === 'function') {
+      try {
+        const quoted = await msg.getQuotedMessage();
+        if (quoted) {
+          quotedId = quoted.id?._serialized || null;
+          quotedBody = getMessagePreviewText(quoted) || null;
+        }
+      } catch {
+        quotedBody = null;
+      }
+    }
+
+    return {
+      id,
+      chatId,
+      body: typeof msg.body === 'string' ? msg.body : '',
+      fromMe,
+      timestamp: Number(msg.timestamp || Math.floor(Date.now() / 1000)),
+      type,
+      hasMedia: Boolean(msg.hasMedia || ['image', 'video', 'audio', 'ptt', 'sticker', 'document'].includes(type)),
+      senderName,
+      senderPhone,
+      quotedBody,
+      quotedId,
+      filename: typeof msg._data?.filename === 'string' ? msg._data.filename : null,
+    };
+  }
+
+  function isSafeMediaMime(mime: string): boolean {
+    const clean = mime.split(';')[0].trim().toLowerCase();
+    if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(clean)) return false;
+    if (clean === 'image/svg+xml' || clean === 'text/html') return false;
+    return (
+      clean.startsWith('image/') ||
+      clean.startsWith('video/') ||
+      clean.startsWith('audio/') ||
+      clean.startsWith('application/') ||
+      clean.startsWith('text/')
+    );
   }
 
   function cancelActiveSend(reasonMessage = 'Pengiriman pesan dibatalkan.') {
@@ -480,6 +724,7 @@ async function startServer() {
       console.log('Klien WhatsApp terputus:', reason);
       cancelActiveScan('Koneksi WhatsApp terputus.');
       cancelActiveSend('Koneksi WhatsApp terputus.');
+      profilePicCache.clear();
       isClientReady = false;
       isInitializingClient = false;
       latestQrDataUrl = null;
@@ -487,6 +732,59 @@ async function startServer() {
       io.emit('whatsapp_disconnected', { reason });
       await safeDestroyClient();
       scheduleReconnect(5000);
+    });
+
+    instance.on('message_create', async (rawMsg: unknown) => {
+      if (client !== instance || !isClientReady) return;
+      const msg = rawMsg as WhatsAppMessage;
+      try {
+        const chatId = msg.fromMe ? String(msg.to || msg.id?.remote || '') : String(msg.from || msg.id?.remote || '');
+        if (!chatId || chatId === 'status@broadcast' || !isValidChatId(chatId)) return;
+
+        let chatObj: WhatsAppChat | null = null;
+        if (typeof msg.getChat === 'function') {
+          try {
+            chatObj = await msg.getChat();
+          } catch {
+            chatObj = null;
+          }
+        }
+        const resolvedChatId = chatObj?.id?._serialized || chatId;
+        if (!isValidChatId(resolvedChatId)) return;
+
+        const serializedMsg = await serializeMessage(msg, resolvedChatId);
+        const serializedChat = chatObj
+          ? await serializeChat(chatObj, true)
+          : {
+              id: resolvedChatId,
+              name: extractPhoneDigitsFromChatId(resolvedChatId, resolvedChatId.endsWith('@g.us'))
+                ? `+${extractPhoneDigitsFromChatId(resolvedChatId, false)}`
+                : resolvedChatId.split('@')[0] || 'Kontak WhatsApp',
+              phoneDigits: extractPhoneDigitsFromChatId(resolvedChatId, resolvedChatId.endsWith('@g.us')),
+              isGroup: resolvedChatId.endsWith('@g.us'),
+              profilePicUrl: await getCachedProfilePicUrl(resolvedChatId),
+              unreadCount: msg.fromMe ? 0 : 1,
+              timestamp: serializedMsg.timestamp,
+              lastMessagePreview: getMessagePreviewText(msg),
+              lastMessageFromMe: Boolean(msg.fromMe),
+            };
+
+        if (!serializedChat.lastMessagePreview) {
+          serializedChat.lastMessagePreview = getMessagePreviewText(msg);
+          serializedChat.lastMessageFromMe = Boolean(msg.fromMe);
+        }
+        if (serializedMsg.timestamp >= serializedChat.timestamp) {
+          serializedChat.timestamp = serializedMsg.timestamp;
+        }
+
+        io.emit('inbox_incoming_message', {
+          chat: serializedChat,
+          message: serializedMsg,
+        });
+      } catch (err: unknown) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        console.warn('Peringatan saat memproses pesan masuk:', errMsg);
+      }
     });
 
     try {
@@ -1228,6 +1526,369 @@ async function startServer() {
         error: lookup.isError ? lookup.debugInfo : null,
       });
     });
+
+    socket.on('inbox_get_chats', async () => {
+      if (!engineAvailable) {
+        socket.emit('inbox_chats', { chats: [], error: ENGINE_UNAVAILABLE_MSG });
+        return;
+      }
+      if (!client || !isClientReady || typeof client.getChats !== 'function') {
+        socket.emit('inbox_chats', {
+          chats: [],
+          error: 'Klien WhatsApp belum siap. Pindai QR Code terlebih dahulu.',
+        });
+        return;
+      }
+      try {
+        const allChats = await client.getChats();
+        const filtered = allChats
+          .filter((c) => {
+            const cid = String(c.id?._serialized || '');
+            return cid && cid !== 'status@broadcast' && isValidChatId(cid);
+          })
+          .sort((a, b) => {
+            const ta = Number(a.lastMessage?.timestamp || a.timestamp || 0);
+            const tb = Number(b.lastMessage?.timestamp || b.timestamp || 0);
+            return tb - ta;
+          })
+          .slice(0, 60);
+
+        const serialized = await Promise.all(
+          filtered.map((chat, idx) => serializeChat(chat, idx < 30)),
+        );
+        socket.emit('inbox_chats', { chats: serialized });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        socket.emit('inbox_chats', {
+          chats: [],
+          error: `Gagal memuat daftar chat: ${msg}`,
+        });
+      }
+    });
+
+    socket.on('inbox_open_chat_by_phone', async (payload: { phoneNumber?: unknown } = {}) => {
+      if (!engineAvailable) {
+        socket.emit('inbox_messages', { chatId: '', messages: [], limit: 40, hasMore: false, error: ENGINE_UNAVAILABLE_MSG });
+        return;
+      }
+      if (!client || !isClientReady) {
+        socket.emit('inbox_messages', {
+          chatId: '',
+          messages: [],
+          limit: 40,
+          hasMore: false,
+          error: 'Klien WhatsApp belum siap. Pindai QR Code terlebih dahulu.',
+        });
+        return;
+      }
+      const rawPhone = typeof payload.phoneNumber === 'string' ? payload.phoneNumber.trim() : '';
+      const formattedDigits = cleanAndFormatNumber(rawPhone);
+      if (!formattedDigits || formattedDigits.length < 5 || !/^[0-9]+$/.test(formattedDigits)) {
+        socket.emit('inbox_messages', {
+          chatId: '',
+          messages: [],
+          limit: 40,
+          hasMore: false,
+          error: 'Format nomor HP tidak valid. Contoh: +6281234567890 atau 081234567890.',
+        });
+        return;
+      }
+      try {
+        let resolvedJid = `${formattedDigits}@c.us`;
+        let isRegistered = false;
+        if (typeof client.getNumberId === 'function') {
+          const numberId = await client.getNumberId(formattedDigits);
+          if (numberId && numberId._serialized) {
+            isRegistered = true;
+            resolvedJid = numberId._serialized;
+          }
+        } else {
+          isRegistered = await client.isRegisteredUser(resolvedJid);
+        }
+
+        if (!isRegistered) {
+          socket.emit('inbox_messages', {
+            chatId: '',
+            messages: [],
+            limit: 40,
+            hasMore: false,
+            error: `Nomor +${formattedDigits} tidak terdaftar di WhatsApp.`,
+          });
+          return;
+        }
+
+        let chatObj: WhatsAppChat | null = null;
+        if (typeof client.getChatById === 'function') {
+          try {
+            chatObj = await client.getChatById(resolvedJid);
+          } catch {
+            chatObj = null;
+          }
+        }
+
+        const profilePicUrl = await getCachedProfilePicUrl(resolvedJid);
+        const chatSummary = chatObj
+          ? await serializeChat(chatObj, true)
+          : {
+              id: resolvedJid,
+              name: `+${formattedDigits}`,
+              phoneDigits: formattedDigits,
+              isGroup: false,
+              profilePicUrl,
+              unreadCount: 0,
+              timestamp: Math.floor(Date.now() / 1000),
+              lastMessagePreview: '',
+              lastMessageFromMe: false,
+            };
+        if (!chatSummary.phoneDigits) chatSummary.phoneDigits = formattedDigits;
+        if (!chatSummary.profilePicUrl && profilePicUrl) chatSummary.profilePicUrl = profilePicUrl;
+
+        const limit = 40;
+        let rawMessages: WhatsAppMessage[] = [];
+        if (chatObj && typeof chatObj.fetchMessages === 'function') {
+          try {
+            rawMessages = await chatObj.fetchMessages({ limit });
+          } catch {
+            rawMessages = [];
+          }
+        }
+        rawMessages.sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
+        const messages = await Promise.all(rawMessages.map((m) => serializeMessage(m, resolvedJid)));
+        socket.emit('inbox_messages', {
+          chatId: resolvedJid,
+          chat: chatSummary,
+          messages,
+          limit,
+          hasMore: rawMessages.length >= limit,
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        socket.emit('inbox_messages', {
+          chatId: '',
+          messages: [],
+          limit: 40,
+          hasMore: false,
+          error: `Gagal membuka chat: ${msg}`,
+        });
+      }
+    });
+
+    socket.on('inbox_get_messages', async (payload: { chatId?: unknown; limit?: unknown } = {}) => {
+      if (!engineAvailable) {
+        socket.emit('inbox_messages', { chatId: '', messages: [], limit: 40, hasMore: false, error: ENGINE_UNAVAILABLE_MSG });
+        return;
+      }
+      if (!client || !isClientReady || typeof client.getChatById !== 'function') {
+        socket.emit('inbox_messages', {
+          chatId: String(payload.chatId || ''),
+          messages: [],
+          limit: 40,
+          hasMore: false,
+          error: 'Klien WhatsApp belum siap. Pindai QR Code terlebih dahulu.',
+        });
+        return;
+      }
+      const chatId = payload.chatId;
+      if (!isValidChatId(chatId)) {
+        socket.emit('inbox_messages', {
+          chatId: '',
+          messages: [],
+          limit: 40,
+          hasMore: false,
+          error: 'ID chat tidak valid.',
+        });
+        return;
+      }
+      const requestedLimit = Number(payload.limit);
+      const limit = Number.isFinite(requestedLimit)
+        ? Math.min(500, Math.max(20, Math.floor(requestedLimit)))
+        : 40;
+
+      try {
+        const chatObj = await client.getChatById(chatId);
+        if (!chatObj || typeof chatObj.fetchMessages !== 'function') {
+          socket.emit('inbox_messages', {
+            chatId,
+            messages: [],
+            limit,
+            hasMore: false,
+            error: 'Chat tidak ditemukan.',
+          });
+          return;
+        }
+
+        if (typeof chatObj.sendSeen === 'function') {
+          chatObj.sendSeen().catch(() => {});
+        }
+
+        const [chatSummary, rawMessages] = await Promise.all([
+          serializeChat(chatObj, true),
+          chatObj.fetchMessages({ limit }),
+        ]);
+
+        rawMessages.sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
+        const messages = await Promise.all(rawMessages.map((m) => serializeMessage(m, chatId)));
+
+        socket.emit('inbox_messages', {
+          chatId,
+          chat: chatSummary,
+          messages,
+          limit,
+          hasMore: rawMessages.length >= limit,
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        socket.emit('inbox_messages', {
+          chatId,
+          messages: [],
+          limit,
+          hasMore: false,
+          error: `Gagal memuat riwayat pesan: ${msg}`,
+        });
+      }
+    });
+
+    socket.on('inbox_get_media', async (payload: { chatId?: unknown; messageId?: unknown } = {}) => {
+      const chatId = typeof payload.chatId === 'string' ? payload.chatId : '';
+      const messageId = typeof payload.messageId === 'string' ? payload.messageId : '';
+      if (!engineAvailable || !client || !isClientReady || typeof client.getChatById !== 'function') {
+        socket.emit('inbox_media', { chatId, messageId, error: 'Klien WhatsApp belum siap.' });
+        return;
+      }
+      if (!isValidChatId(chatId) || !messageId) {
+        socket.emit('inbox_media', { chatId, messageId, error: 'Parameter media tidak valid.' });
+        return;
+      }
+      try {
+        const chatObj = await client.getChatById(chatId);
+        if (!chatObj || typeof chatObj.fetchMessages !== 'function') {
+          socket.emit('inbox_media', { chatId, messageId, error: 'Chat tidak ditemukan.' });
+          return;
+        }
+        const recent = await chatObj.fetchMessages({ limit: 150 });
+        const targetMsg = recent.find((m) => m.id?._serialized === messageId);
+        if (!targetMsg || typeof targetMsg.downloadMedia !== 'function') {
+          socket.emit('inbox_media', {
+            chatId,
+            messageId,
+            error: 'Media tidak ditemukan di riwayat chat terbaru.',
+          });
+          return;
+        }
+        const media = await targetMsg.downloadMedia();
+        if (!media || !media.data || !media.mimetype) {
+          socket.emit('inbox_media', {
+            chatId,
+            messageId,
+            error: 'Media sudah kedaluwarsa atau gagal diunduh dari WhatsApp.',
+          });
+          return;
+        }
+        if (!isSafeMediaMime(media.mimetype)) {
+          socket.emit('inbox_media', {
+            chatId,
+            messageId,
+            error: `Tipe media tidak didukung untuk pratinjau (${media.mimetype}).`,
+          });
+          return;
+        }
+
+        // Batasi ukuran base64 agar tidak membebani Socket.IO / memori browser
+        const cleanMime = media.mimetype.split(';')[0].trim().toLowerCase();
+        const maxBase64Chars = cleanMime.startsWith('video/') ? 20_000_000 : 12_000_000;
+        if (media.data.length > maxBase64Chars) {
+          socket.emit('inbox_media', {
+            chatId,
+            messageId,
+            error: 'Ukuran media terlalu besar untuk pratinjau langsung di browser.',
+          });
+          return;
+        }
+
+        socket.emit('inbox_media', {
+          chatId,
+          messageId,
+          mimetype: cleanMime,
+          dataUrl: `data:${cleanMime};base64,${media.data}`,
+          filename: media.filename || targetMsg._data?.filename || null,
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        socket.emit('inbox_media', {
+          chatId,
+          messageId,
+          error: `Gagal mengunduh media: ${msg}`,
+        });
+      }
+    });
+
+    socket.on(
+      'inbox_send_message',
+      async (payload: { chatId?: unknown; text?: unknown; quotedMessageId?: unknown } = {}) => {
+        const chatId = typeof payload.chatId === 'string' ? payload.chatId : '';
+        const text = typeof payload.text === 'string' ? payload.text.trim() : '';
+        const quotedMessageId =
+          typeof payload.quotedMessageId === 'string' && payload.quotedMessageId.trim()
+            ? payload.quotedMessageId.trim()
+            : undefined;
+
+        if (!engineAvailable) {
+          socket.emit('inbox_send_error', { chatId, message: ENGINE_UNAVAILABLE_MSG });
+          return;
+        }
+        if (!client || !isClientReady) {
+          socket.emit('inbox_send_error', {
+            chatId,
+            message: 'Klien WhatsApp belum siap. Pindai QR Code terlebih dahulu.',
+          });
+          return;
+        }
+        if (!isValidChatId(chatId)) {
+          socket.emit('inbox_send_error', { chatId, message: 'ID chat tujuan tidak valid.' });
+          return;
+        }
+        if (!text) {
+          socket.emit('inbox_send_error', { chatId, message: 'Isi balasan tidak boleh kosong.' });
+          return;
+        }
+
+        try {
+          const options: Record<string, unknown> = {};
+          if (quotedMessageId) {
+            options.quotedMessageId = quotedMessageId;
+          }
+          const sentRaw = await client.sendMessage(
+            chatId,
+            text,
+            Object.keys(options).length > 0 ? options : undefined,
+          );
+          const sentMsg =
+            sentRaw && typeof sentRaw === 'object'
+              ? await serializeMessage(sentRaw as WhatsAppMessage, chatId)
+              : {
+                  id: `local-${Date.now()}`,
+                  chatId,
+                  body: text,
+                  fromMe: true,
+                  timestamp: Math.floor(Date.now() / 1000),
+                  type: 'chat',
+                  hasMedia: false,
+                  senderName: '',
+                  senderPhone: '',
+                  quotedBody: null,
+                  quotedId: quotedMessageId || null,
+                  filename: null,
+                };
+          socket.emit('inbox_message_sent', { chatId, message: sentMsg });
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err);
+          socket.emit('inbox_send_error', {
+            chatId,
+            message: `Gagal mengirim balasan: ${msg}`,
+          });
+        }
+      },
+    );
 
     socket.on('logout_whatsapp', async () => {
       if (!engineAvailable) {
