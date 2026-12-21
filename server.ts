@@ -1274,6 +1274,7 @@ async function startServer() {
         middlewareMode: true,
         hmr: false,
         ws: false,
+        watch: null,
       },
       appType: 'spa',
     });
