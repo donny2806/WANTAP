@@ -1,0 +1,703 @@
+export type Lang = 'id' | 'en';
+
+export const LANG_STORAGE_KEY = 'wa_tool_lang';
+
+export function getInitialLang(): Lang {
+  if (typeof window === 'undefined') return 'id';
+  const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+  return saved === 'en' ? 'en' : 'id';
+}
+
+export interface TranslationDict {
+  brand: string;
+  navAria: string;
+  navTools: string;
+  navSend: string;
+  navInbox: string;
+  navFixes: string;
+  online: string;
+  installPc: string;
+  serverUrl: string;
+  qrAlt: string;
+  qrConnected: string;
+  qrNeedLocal: string;
+  qrWaiting: string;
+  waStatusLabel: string;
+  useLocalhost: string;
+  openFixes: string;
+  connectLocal: string;
+  refreshQr: string;
+  logout: string;
+  logoutTitle: string;
+  logoutDesc: string;
+  destroySession: string;
+  destroyTitle: string;
+  destroyDesc: string;
+  clearCache: string;
+  clearCacheTitle: string;
+  clearCacheDesc: string;
+  clearCacheBtn: string;
+  profileTitle: string;
+  profileSubtitle: string;
+  search: string;
+  noPhoto: string;
+  registered: string;
+  notRegistered: string;
+  openWaMe: string;
+  viewPhoto: string;
+  localGenTitle: string;
+  localGenSubtitle: string;
+  prefixLabel: string;
+  hlrLabel: string;
+  startFrom: string;
+  endAt: string;
+  prefixPreview: string;
+  hlrEstimate: string;
+  simulation: string;
+  generate: string;
+  copy: string;
+  copied: string;
+  clear: string;
+  output: string;
+  sendToChecker: string;
+  localOutputPlaceholder: string;
+  noNumbersToDownload: string;
+  hlrMapTitle: string;
+  searchProvince: string;
+  intGenTitle: string;
+  intGenSubtitle: string;
+  countryCode: string;
+  country: string;
+  other: string;
+  intOutputPlaceholder: string;
+  countryMapTitle: string;
+  searchCountry: string;
+  instantTitle: string;
+  instantSubtitle: string;
+  checkOnWa: string;
+  formatValidate: string;
+  pause: string;
+  resume: string;
+  continueBtn: string;
+  stop: string;
+  cancel: string;
+  formatResultTitle: string;
+  colNo: string;
+  colOriginal: string;
+  colValidation: string;
+  colLink: string;
+  colPhone: string;
+  colStatus: string;
+  colDetail: string;
+  colPhoto: string;
+  valid: string;
+  invalid: string;
+  found: string;
+  notFound: string;
+  download: string;
+  registeredPlaceholder: string;
+  notRegisteredPlaceholder: string;
+  statusExists: string;
+  statusNotExists: string;
+  massTitle: string;
+  massSubtitle: string;
+  pickTxtFile: string;
+  checkFile: string;
+  uploading: string;
+  sendTitle: string;
+  sendSubtitle: string;
+  sendEngineNote: string;
+  sendNumbersLabel: string;
+  sendNumbersPlaceholder: string;
+  sendExceeded: (extra: number) => string;
+  sendFormatNote: string;
+  sendMessageLabel: string;
+  sendChars: (n: number) => string;
+  sendMessagePlaceholder: string;
+  sendDelayNote: string;
+  sendBtn: string;
+  sendBtnCount: (n: number) => string;
+  sendProgressTitle: string;
+  colTargetNumber: string;
+  sendSent: string;
+  sendFailed: string;
+  sendSending: string;
+  sendPending: string;
+  inboxLoadingTitle: string;
+  inboxLoadingDefault: string;
+  inboxChatUnit: string;
+  inboxChatHeading: string;
+  inboxStartPhoneTitle: string;
+  inboxRefreshTitle: string;
+  inboxOpenWebTitle: string;
+  inboxPhonePlaceholder: string;
+  inboxOpenBtn: string;
+  inboxSearchPlaceholder: string;
+  inboxClearSearch: string;
+  inboxFilterAll: string;
+  inboxFilterUnread: string;
+  inboxFilterGroups: string;
+  inboxNeedQrPrefix: string;
+  inboxNeedQrSuffix: string;
+  inboxNoChats: string;
+  inboxNoMessages: string;
+  inboxWelcomeTitle: string;
+  inboxWelcomeDesc: string;
+  inboxOpenByPhone: string;
+  inboxOpenWaWeb: string;
+  inboxIframeNote: string;
+  inboxBackToList: string;
+  inboxGroup: string;
+  inboxContact: string;
+  inboxReloadMessages: string;
+  inboxLoadingOlder: string;
+  inboxLoadOlder: string;
+  inboxLoadingMessages: string;
+  inboxNoHistory: string;
+  inboxYou: string;
+  inboxChatPhoto: string;
+  inboxZoomPhoto: string;
+  inboxLoadingPhoto: string;
+  inboxReloadPhoto: string;
+  inboxLoadPhoto: string;
+  inboxDownloadVideo: string;
+  inboxDownloadingVideo: string;
+  inboxReloadVideo: string;
+  inboxLoadVideo: string;
+  inboxLoadingAudio: string;
+  inboxPlayAudio: string;
+  inboxDownloadDoc: string;
+  inboxDownloadingDoc: string;
+  inboxReply: string;
+  inboxReplyThis: string;
+  inboxReplyingTo: string;
+  inboxMessageWord: string;
+  inboxCancelQuote: string;
+  inboxTypeMessage: string;
+  inboxSendMessage: string;
+  inboxToday: string;
+  inboxYesterday: string;
+  fixesRunTitle: string;
+  fixesRunIntro: string;
+  fixesStandaloneIntro: string;
+  fixesFilesTitle: string;
+  fixesFilesSubtitle: string;
+  fixesCopyCode: string;
+  fixesDownload: string;
+  fixesLoadingCode: string;
+  fixesListTitle: (n: number) => string;
+  fixesListSubtitle: string;
+  fixesAll: string;
+  fixesProblem: string;
+  fixesFix: string;
+  close: string;
+  serverModalTitle: string;
+  serverModalDesc: string;
+  serverInputLabel: string;
+  useDefault: string;
+  saveConnect: string;
+  installIosTitle: string;
+  installDesktopTitle: string;
+  installIosStep1: string;
+  installIosStep2: string;
+  installDesktopIntro: string;
+  installDesktopStep1: string;
+  installDesktopStep2: string;
+  installDesktopStep3: string;
+  urlCopied: string;
+  copyAppUrl: string;
+  gotIt: string;
+  photoPreviewSub: string;
+  photoCloseTitle: string;
+  photoPrev: string;
+  photoNext: string;
+  photoLoadError: string;
+  openChat: string;
+  originalImage: string;
+  back: string;
+  next: string;
+  offlineNotice: string;
+}
+
+export const TRANSLATIONS: Record<Lang, TranslationDict> = {
+  id: {
+    brand: 'ALAT WHATSAPP',
+    navAria: 'Halaman utama',
+    navTools: 'Semua Alat',
+    navSend: 'Kirim Pesan',
+    navInbox: 'Pesan Masuk',
+    navFixes: 'Kode Perbaikan',
+    online: 'Online',
+    installPc: 'Install PC',
+    serverUrl: 'URL Server',
+    qrAlt: 'QR Code WhatsApp',
+    qrConnected: 'Terhubung',
+    qrNeedLocal: 'Butuh Engine Lokal',
+    qrWaiting: 'Menunggu QR',
+    waStatusLabel: 'Status WhatsApp:',
+    useLocalhost: 'Pakai localhost:3000',
+    openFixes: 'Buka Kode Perbaikan',
+    connectLocal: 'Hubungkan Server Lokal',
+    refreshQr: 'Segarkan QR',
+    logout: 'Logout',
+    logoutTitle: 'Logout Sesi WhatsApp',
+    logoutDesc: 'Sesi aktif akan ditutup dan Anda perlu memindai ulang QR Code.',
+    destroySession: 'Hancurkan Sesi',
+    destroyTitle: 'Hancurkan Sesi & Cache',
+    destroyDesc: 'Semua data sesi tersimpan akan dihapus dan pairing QR baru akan dimulai.',
+    clearCache: 'Bersihkan Cache',
+    clearCacheTitle: 'Bersihkan Cache Web',
+    clearCacheDesc: 'Hapus folder .wwebjs_cache tanpa memutus sesi WhatsApp Anda.',
+    clearCacheBtn: 'Bersihkan',
+    profileTitle: 'Pencarian Info Profil WhatsApp',
+    profileSubtitle: 'Masukkan nomor lengkap dengan kode negara (contoh: +6281234567890).',
+    search: 'Cari',
+    noPhoto: 'NO FOTO',
+    registered: 'Terdaftar di WhatsApp',
+    notRegistered: 'Tidak Terdaftar',
+    openWaMe: 'Buka wa.me',
+    viewPhoto: 'Lihat foto',
+    localGenTitle: 'Generator Nomor Lokal (ID)',
+    localGenSubtitle: 'Awalan 4–6 karakter (+ hanya di depan), kode HLR 2 digit, rentang BigInt.',
+    prefixLabel: 'Awalan (4–6 Karakter)',
+    hlrLabel: 'Kode Operator/HLR (2 Digit)',
+    startFrom: 'Mulai Dari',
+    endAt: 'Sampai Dengan',
+    prefixPreview: 'Awalan',
+    hlrEstimate: 'Estimasi HLR',
+    simulation: 'Simulasi',
+    generate: 'Generate',
+    copy: 'Salin',
+    copied: 'Tersalin',
+    clear: 'Hapus',
+    output: 'Output',
+    sendToChecker: 'Kirim ke Pemeriksa',
+    localOutputPlaceholder: 'Nomor lokal akan muncul di sini...',
+    noNumbersToDownload: 'Belum ada nomor untuk diunduh.',
+    hlrMapTitle: 'Peta HLR Provinsi (Simulasi)',
+    searchProvince: 'Cari provinsi...',
+    intGenTitle: 'Generator Nomor Internasional',
+    intGenSubtitle: 'Masukkan kode negara tanpa tanda + atau klik negara dari daftar.',
+    countryCode: 'Kode Negara',
+    country: 'Negara',
+    other: 'Lainnya',
+    intOutputPlaceholder: 'Nomor internasional akan muncul di sini...',
+    countryMapTitle: 'Peta Kode Negara (Simulasi)',
+    searchCountry: 'Cari negara/kode...',
+    instantTitle: 'Pemeriksa Nomor Instan',
+    instantSubtitle: 'Masukkan daftar nomor (satu per baris) untuk pemeriksaan WhatsApp real-time atau format & validasi tautan wa.me.',
+    checkOnWa: 'Periksa di WhatsApp',
+    formatValidate: 'Format & Validasi Cepat',
+    pause: 'Jeda',
+    resume: 'Lanjut',
+    continueBtn: 'Lanjutkan',
+    stop: 'Berhenti',
+    cancel: 'Batalkan',
+    formatResultTitle: 'Hasil Format & Tautan wa.me',
+    colNo: 'No.',
+    colOriginal: 'Asli',
+    colValidation: 'Validasi',
+    colLink: 'Tautan',
+    colPhone: 'Nomor Telepon',
+    colStatus: 'Status',
+    colDetail: 'Keterangan',
+    colPhoto: 'Foto',
+    valid: 'Valid',
+    invalid: 'Tidak Valid',
+    found: 'Ditemukan',
+    notFound: 'Tidak Ditemukan',
+    download: 'Unduh',
+    registeredPlaceholder: 'Nomor terdaftar...',
+    notRegisteredPlaceholder: 'Nomor tidak terdaftar...',
+    statusExists: 'Ada',
+    statusNotExists: 'Tidak Ada',
+    massTitle: 'Pemeriksa File Massal (.txt)',
+    massSubtitle: 'Unggah file .txt berisi satu nomor per baris untuk pemindaian massal otomatis.',
+    pickTxtFile: 'Pilih file daftar nomor (.txt)...',
+    checkFile: 'Periksa File',
+    uploading: 'Mengunggah',
+    sendTitle: 'Kirim Pesan Berurutan (Maks. 10 Nomor)',
+    sendSubtitle: 'Masukkan hingga 10 nomor tujuan (satu nomor per baris) dan isi pesan. Saat tombol Kirim ditekan, pesan dikirim berurutan dari nomor ke-1 hingga nomor terakhir.',
+    sendEngineNote: 'Pengiriman pesan asli membutuhkan server.js lokal dengan whatsapp-web.js & Chromium. Unduh file perbaikan di tab Kode Perbaikan atau arahkan URL Server ke server lokal Anda.',
+    sendNumbersLabel: 'Daftar Nomor Tujuan (1 nomor per baris)',
+    sendNumbersPlaceholder: '+6281234567890\n081234567891\n081234567892\n...maksimal 10 baris',
+    sendExceeded: (extra) => `Melebihi batas maksimal 10 nomor. Hapus ${extra} baris terlebih dahulu.`,
+    sendFormatNote: 'Format lokal (08...) atau internasional (+62...) otomatis diubah ke E.164 saat dikirim.',
+    sendMessageLabel: 'Isi Pesan',
+    sendChars: (n) => `${n} karakter`,
+    sendMessagePlaceholder: 'Tulis pesan yang ingin dikirim ke semua nomor di sebelah kiri...',
+    sendDelayNote: 'Pesan dikirim satu per satu dengan jeda singkat 0,8 detik antar nomor.',
+    sendBtn: 'Kirim',
+    sendBtnCount: (n) => `Kirim (${n} Nomor)`,
+    sendProgressTitle: 'Progres Pengiriman Berurutan',
+    colTargetNumber: 'Nomor Tujuan',
+    sendSent: 'Terkirim',
+    sendFailed: 'Gagal',
+    sendSending: 'Mengirim...',
+    sendPending: 'Menunggu',
+    inboxLoadingTitle: 'WhatsApp Web',
+    inboxLoadingDefault: 'Menghubungkan dan memuat data percakapan...',
+    inboxChatUnit: 'chat',
+    inboxChatHeading: 'Chat',
+    inboxStartPhoneTitle: 'Mulai chat via nomor HP',
+    inboxRefreshTitle: 'Segarkan daftar chat',
+    inboxOpenWebTitle: 'Buka web.whatsapp.com di tab baru (WhatsApp memblokir iframe)',
+    inboxPhonePlaceholder: 'Nomor HP: +62812...',
+    inboxOpenBtn: 'Buka',
+    inboxSearchPlaceholder: 'Cari atau mulai chat baru',
+    inboxClearSearch: 'Hapus pencarian',
+    inboxFilterAll: 'Semua',
+    inboxFilterUnread: 'Belum dibaca',
+    inboxFilterGroups: 'Grup',
+    inboxNeedQrPrefix: 'Pindai QR Code WhatsApp terlebih dahulu di tab',
+    inboxNeedQrSuffix: 'untuk membuka chat Anda.',
+    inboxNoChats: 'Tidak ada percakapan ditemukan.',
+    inboxNoMessages: 'Belum ada pesan',
+    inboxWelcomeTitle: 'WhatsApp Web Langsung',
+    inboxWelcomeDesc: 'Pilih percakapan di daftar kiri atau klik ikon tambah kontak untuk membuka nomor HP tertentu. Riwayat chat, foto, video, dan balasan terhubung langsung ke akun WhatsApp Anda.',
+    inboxOpenByPhone: 'Buka Chat via Nomor HP',
+    inboxOpenWaWeb: 'Buka web.whatsapp.com',
+    inboxIframeNote: 'Halaman resmi web.whatsapp.com memblokir iframe (X-Frame-Options: DENY), sehingga antarmuka ini menampilkan sesi WhatsApp Anda secara langsung.',
+    inboxBackToList: 'Kembali ke daftar chat',
+    inboxGroup: 'Grup WhatsApp',
+    inboxContact: 'Kontak WhatsApp',
+    inboxReloadMessages: 'Muat ulang pesan',
+    inboxLoadingOlder: 'Memuat riwayat...',
+    inboxLoadOlder: 'Muat riwayat lebih lama',
+    inboxLoadingMessages: 'Memuat riwayat pesan...',
+    inboxNoHistory: 'Belum ada riwayat pesan di percakapan ini.',
+    inboxYou: 'Anda',
+    inboxChatPhoto: 'Foto Chat',
+    inboxZoomPhoto: 'Klik untuk memperbesar foto',
+    inboxLoadingPhoto: 'Memuat foto...',
+    inboxReloadPhoto: 'Muat ulang foto',
+    inboxLoadPhoto: 'Muat Foto',
+    inboxDownloadVideo: 'Unduh Video',
+    inboxDownloadingVideo: 'Mengunduh video...',
+    inboxReloadVideo: 'Muat ulang Video',
+    inboxLoadVideo: 'Putar / Muat Video',
+    inboxLoadingAudio: 'Memuat audio...',
+    inboxPlayAudio: 'Putar Pesan Suara',
+    inboxDownloadDoc: 'Unduh Dokumen',
+    inboxDownloadingDoc: 'Mengunduh...',
+    inboxReply: 'Balas',
+    inboxReplyThis: 'Balas pesan ini',
+    inboxReplyingTo: 'Membalas:',
+    inboxMessageWord: 'Pesan',
+    inboxCancelQuote: 'Batalkan kutipan',
+    inboxTypeMessage: 'Ketik pesan',
+    inboxSendMessage: 'Kirim pesan',
+    inboxToday: 'Hari Ini',
+    inboxYesterday: 'Kemarin',
+    fixesRunTitle: 'Cara Menjalankan Otomatis (Windows / Linux / macOS)',
+    fixesRunIntro: 'Di proyek utama, cukup jalankan perintah berikut. Skrip otomatis mendeteksi OS dan browser bawaan (Chrome, Edge, Brave, atau Chromium), memasang modul WhatsApp jika belum ada, dan mengompilasi ulang seluruh kode:',
+    fixesStandaloneIntro: 'Jika Anda memakai 3 file terpisah di bawah ini (folder fixed-standalone), masuk dulu ke folder tersebut lalu jalankan npm install && npm start. Setelah berjalan, buka http://localhost:3000 langsung di browser komputer Anda, atau klik URL Server lalu pilih Pakai localhost:3000.',
+    fixesFilesTitle: 'File Kode Siap Pakai',
+    fixesFilesSubtitle: 'Tinjau, salin, atau unduh file perbaikan langsung.',
+    fixesCopyCode: 'Salin Kode',
+    fixesDownload: 'Unduh',
+    fixesLoadingCode: 'Memuat isi file...',
+    fixesListTitle: (n) => `Daftar Bug yang Diperbaiki (${n})`,
+    fixesListSubtitle: 'Perubahan pada server.js, index.html, dan package.json.',
+    fixesAll: 'Semua',
+    fixesProblem: 'Masalah:',
+    fixesFix: 'Perbaikan:',
+    close: 'Tutup',
+    serverModalTitle: 'Konfigurasi URL Server Backend',
+    serverModalDesc: 'Arahkan ke server lokal yang menjalankan server.js (contoh: http://localhost:3000).',
+    serverInputLabel: 'Alamat Server Socket.IO',
+    useDefault: 'Gunakan default',
+    saveConnect: 'Simpan & Sambungkan',
+    installIosTitle: 'Pasang di iPhone / iPad',
+    installDesktopTitle: 'Pasang sebagai Aplikasi Desktop PC',
+    installIosStep1: 'Ketuk tombol Bagikan di Safari.',
+    installIosStep2: 'Gulir ke bawah lalu pilih Tambahkan ke Layar Utama.',
+    installDesktopIntro: 'Browser ini sedang memblokir popup install otomatis (biasanya terjadi jika dibuka di dalam pratinjau). Untuk memasang langsung ke Desktop PC:',
+    installDesktopStep1: 'Salin URL aplikasi lalu buka di tab baru Google Chrome atau Microsoft Edge.',
+    installDesktopStep2: 'Klik tombol Install PC di kanan atas, atau klik ikon install di sisi kanan bilah alamat browser.',
+    installDesktopStep3: 'Klik Install — aplikasi akan muncul di Desktop / Start Menu dan berjalan di jendela terpisah.',
+    urlCopied: 'URL Tersalin',
+    copyAppUrl: 'Salin URL Aplikasi',
+    gotIt: 'Mengerti',
+    photoPreviewSub: 'Pratinjau Foto WhatsApp',
+    photoCloseTitle: 'Tutup (Esc)',
+    photoPrev: 'Foto sebelumnya',
+    photoNext: 'Foto berikutnya',
+    photoLoadError: 'Gambar tidak dapat ditampilkan.',
+    openChat: 'Buka Chat',
+    originalImage: 'Gambar Asli',
+    back: 'Back',
+    next: 'Next',
+    offlineNotice: 'Mode Offline — Antarmuka tersimpan tetap dapat dibuka.',
+  },
+  en: {
+    brand: 'WHATSAPP TOOL',
+    navAria: 'Main navigation',
+    navTools: 'All Tools',
+    navSend: 'Send Message',
+    navInbox: 'Inbox',
+    navFixes: 'Fix Code',
+    online: 'Online',
+    installPc: 'Install PC',
+    serverUrl: 'Server URL',
+    qrAlt: 'WhatsApp QR Code',
+    qrConnected: 'Connected',
+    qrNeedLocal: 'Local Engine Required',
+    qrWaiting: 'Waiting for QR',
+    waStatusLabel: 'WhatsApp Status:',
+    useLocalhost: 'Use localhost:3000',
+    openFixes: 'Open Fix Code',
+    connectLocal: 'Connect Local Server',
+    refreshQr: 'Refresh QR',
+    logout: 'Logout',
+    logoutTitle: 'Logout WhatsApp Session',
+    logoutDesc: 'The active session will be closed and you will need to scan the QR Code again.',
+    destroySession: 'Destroy Session',
+    destroyTitle: 'Destroy Session & Cache',
+    destroyDesc: 'All saved session data will be deleted and a new QR pairing will start.',
+    clearCache: 'Clear Cache',
+    clearCacheTitle: 'Clear Web Cache',
+    clearCacheDesc: 'Delete the .wwebjs_cache folder without disconnecting your WhatsApp session.',
+    clearCacheBtn: 'Clear',
+    profileTitle: 'WhatsApp Profile Info Lookup',
+    profileSubtitle: 'Enter a full phone number with country code (example: +6281234567890).',
+    search: 'Search',
+    noPhoto: 'NO PHOTO',
+    registered: 'Registered on WhatsApp',
+    notRegistered: 'Not Registered',
+    openWaMe: 'Open wa.me',
+    viewPhoto: 'View photo',
+    localGenTitle: 'Local Number Generator (ID)',
+    localGenSubtitle: '4–6 char prefix (+ only at start), 2-digit HLR code, BigInt range.',
+    prefixLabel: 'Prefix (4–6 Characters)',
+    hlrLabel: 'Operator/HLR Code (2 Digits)',
+    startFrom: 'Start From',
+    endAt: 'End At',
+    prefixPreview: 'Prefix',
+    hlrEstimate: 'HLR Estimate',
+    simulation: 'Simulated',
+    generate: 'Generate',
+    copy: 'Copy',
+    copied: 'Copied',
+    clear: 'Clear',
+    output: 'Output',
+    sendToChecker: 'Send to Checker',
+    localOutputPlaceholder: 'Generated local numbers will appear here...',
+    noNumbersToDownload: 'No numbers available to download.',
+    hlrMapTitle: 'Province HLR Map (Simulated)',
+    searchProvince: 'Search province...',
+    intGenTitle: 'International Number Generator',
+    intGenSubtitle: 'Enter a country code without + or click a country from the list.',
+    countryCode: 'Country Code',
+    country: 'Country',
+    other: 'Other',
+    intOutputPlaceholder: 'Generated international numbers will appear here...',
+    countryMapTitle: 'Country Code Map (Simulated)',
+    searchCountry: 'Search country/code...',
+    instantTitle: 'Instant Number Checker',
+    instantSubtitle: 'Enter phone numbers (one per line) for real-time WhatsApp checks or fast wa.me formatting & validation.',
+    checkOnWa: 'Check on WhatsApp',
+    formatValidate: 'Quick Format & Validate',
+    pause: 'Pause',
+    resume: 'Resume',
+    continueBtn: 'Continue',
+    stop: 'Stop',
+    cancel: 'Cancel',
+    formatResultTitle: 'Format & wa.me Link Results',
+    colNo: 'No.',
+    colOriginal: 'Original',
+    colValidation: 'Validation',
+    colLink: 'Link',
+    colPhone: 'Phone Number',
+    colStatus: 'Status',
+    colDetail: 'Details',
+    colPhoto: 'Photo',
+    valid: 'Valid',
+    invalid: 'Invalid',
+    found: 'Found',
+    notFound: 'Not Found',
+    download: 'Download',
+    registeredPlaceholder: 'Registered numbers...',
+    notRegisteredPlaceholder: 'Unregistered numbers...',
+    statusExists: 'Available',
+    statusNotExists: 'Not Found',
+    massTitle: 'Bulk File Checker (.txt)',
+    massSubtitle: 'Upload a .txt file with one phone number per line for automated bulk scanning.',
+    pickTxtFile: 'Choose number list file (.txt)...',
+    checkFile: 'Check File',
+    uploading: 'Uploading',
+    sendTitle: 'Sequential Message Sender (Max. 10 Numbers)',
+    sendSubtitle: 'Enter up to 10 recipient numbers (one per line) and a message. Messages are sent sequentially from the 1st number to the last.',
+    sendEngineNote: 'Sending real WhatsApp messages requires a local server.js with whatsapp-web.js & Chromium. Download the fix files in the Fix Code tab or point Server URL to your local server.',
+    sendNumbersLabel: 'Recipient Numbers (1 per line)',
+    sendNumbersPlaceholder: '+6281234567890\n081234567891\n081234567892\n...max 10 lines',
+    sendExceeded: (extra) => `Exceeds the 10-number limit. Remove ${extra} line(s) first.`,
+    sendFormatNote: 'Local (08...) or international (+62...) numbers are automatically normalized to E.164 when sent.',
+    sendMessageLabel: 'Message',
+    sendChars: (n) => `${n} characters`,
+    sendMessagePlaceholder: 'Write the message to send to all numbers on the left...',
+    sendDelayNote: 'Messages are sent one by one with a 0.8 second delay between numbers.',
+    sendBtn: 'Send',
+    sendBtnCount: (n) => `Send (${n} Numbers)`,
+    sendProgressTitle: 'Sequential Send Progress',
+    colTargetNumber: 'Recipient',
+    sendSent: 'Sent',
+    sendFailed: 'Failed',
+    sendSending: 'Sending...',
+    sendPending: 'Pending',
+    inboxLoadingTitle: 'WhatsApp Web',
+    inboxLoadingDefault: 'Connecting and loading conversations...',
+    inboxChatUnit: 'chats',
+    inboxChatHeading: 'Chats',
+    inboxStartPhoneTitle: 'Start chat by phone number',
+    inboxRefreshTitle: 'Refresh chat list',
+    inboxOpenWebTitle: 'Open web.whatsapp.com in a new tab (WhatsApp blocks iframes)',
+    inboxPhonePlaceholder: 'Phone: +62812...',
+    inboxOpenBtn: 'Open',
+    inboxSearchPlaceholder: 'Search or start new chat',
+    inboxClearSearch: 'Clear search',
+    inboxFilterAll: 'All',
+    inboxFilterUnread: 'Unread',
+    inboxFilterGroups: 'Groups',
+    inboxNeedQrPrefix: 'Scan the WhatsApp QR Code first in the',
+    inboxNeedQrSuffix: 'tab to open your chats.',
+    inboxNoChats: 'No conversations found.',
+    inboxNoMessages: 'No messages yet',
+    inboxWelcomeTitle: 'Live WhatsApp Web',
+    inboxWelcomeDesc: 'Pick a conversation on the left or click the add contact icon to open a specific phone number. Chat history, photos, videos, and replies connect directly to your WhatsApp account.',
+    inboxOpenByPhone: 'Open Chat by Phone',
+    inboxOpenWaWeb: 'Open web.whatsapp.com',
+    inboxIframeNote: 'The official web.whatsapp.com blocks iframes (X-Frame-Options: DENY), so this interface displays your WhatsApp session directly.',
+    inboxBackToList: 'Back to chat list',
+    inboxGroup: 'WhatsApp Group',
+    inboxContact: 'WhatsApp Contact',
+    inboxReloadMessages: 'Reload messages',
+    inboxLoadingOlder: 'Loading history...',
+    inboxLoadOlder: 'Load older messages',
+    inboxLoadingMessages: 'Loading message history...',
+    inboxNoHistory: 'No message history in this conversation yet.',
+    inboxYou: 'You',
+    inboxChatPhoto: 'Chat Photo',
+    inboxZoomPhoto: 'Click to enlarge photo',
+    inboxLoadingPhoto: 'Loading photo...',
+    inboxReloadPhoto: 'Reload photo',
+    inboxLoadPhoto: 'Load Photo',
+    inboxDownloadVideo: 'Download Video',
+    inboxDownloadingVideo: 'Downloading video...',
+    inboxReloadVideo: 'Reload Video',
+    inboxLoadVideo: 'Play / Load Video',
+    inboxLoadingAudio: 'Loading audio...',
+    inboxPlayAudio: 'Play Voice Message',
+    inboxDownloadDoc: 'Download Document',
+    inboxDownloadingDoc: 'Downloading...',
+    inboxReply: 'Reply',
+    inboxReplyThis: 'Reply to this message',
+    inboxReplyingTo: 'Replying to:',
+    inboxMessageWord: 'Message',
+    inboxCancelQuote: 'Cancel reply quote',
+    inboxTypeMessage: 'Type a message',
+    inboxSendMessage: 'Send message',
+    inboxToday: 'Today',
+    inboxYesterday: 'Yesterday',
+    fixesRunTitle: 'Quick Automatic Setup (Windows / Linux / macOS)',
+    fixesRunIntro: 'In the main project, simply run these commands. The script detects your OS and installed browser (Chrome, Edge, Brave, or Chromium), installs the WhatsApp module if missing, and rebuilds the app:',
+    fixesStandaloneIntro: 'If you use the 3 standalone files below (fixed-standalone folder), enter that folder and run npm install && npm start. Once running, open http://localhost:3000 directly or click Server URL and choose Use localhost:3000.',
+    fixesFilesTitle: 'Ready-to-Use Code Files',
+    fixesFilesSubtitle: 'Inspect, copy, or download the fixed files directly.',
+    fixesCopyCode: 'Copy Code',
+    fixesDownload: 'Download',
+    fixesLoadingCode: 'Loading file contents...',
+    fixesListTitle: (n) => `Fixed Bugs (${n})`,
+    fixesListSubtitle: 'Changes across server.js, index.html, and package.json.',
+    fixesAll: 'All',
+    fixesProblem: 'Problem:',
+    fixesFix: 'Fix:',
+    close: 'Close',
+    serverModalTitle: 'Backend Server URL Settings',
+    serverModalDesc: 'Point to the local server running server.js (example: http://localhost:3000).',
+    serverInputLabel: 'Socket.IO Server Address',
+    useDefault: 'Use default',
+    saveConnect: 'Save & Connect',
+    installIosTitle: 'Install on iPhone / iPad',
+    installDesktopTitle: 'Install as PC Desktop App',
+    installIosStep1: 'Tap the Share button in Safari.',
+    installIosStep2: 'Scroll down and choose Add to Home Screen.',
+    installDesktopIntro: 'This browser is blocking the automatic install prompt (common inside previews). To install directly on your PC:',
+    installDesktopStep1: 'Copy the app URL and open it in a new Google Chrome or Microsoft Edge tab.',
+    installDesktopStep2: 'Click Install PC at the top right, or click the install icon in the browser address bar.',
+    installDesktopStep3: 'Click Install — the app will appear on your Desktop / Start Menu in its own window.',
+    urlCopied: 'URL Copied',
+    copyAppUrl: 'Copy App URL',
+    gotIt: 'Got it',
+    photoPreviewSub: 'WhatsApp Photo Preview',
+    photoCloseTitle: 'Close (Esc)',
+    photoPrev: 'Previous photo',
+    photoNext: 'Next photo',
+    photoLoadError: 'Unable to display image.',
+    openChat: 'Open Chat',
+    originalImage: 'Original Image',
+    back: 'Back',
+    next: 'Next',
+    offlineNotice: 'Offline Mode — Saved interface remains available.',
+  },
+};
+
+export function translateServerStatus(text: string, lang: Lang): string {
+  if (lang === 'id' || !text) return text;
+  const exactMap: Record<string, string> = {
+    'Menghubungkan...': 'Connecting...',
+    'Menghubungkan ke server Socket.IO...': 'Connecting to Socket.IO server...',
+    'Engine Lokal Diperlukan': 'Local Engine Required',
+    'Terhubung': 'Connected',
+    'Siap': 'Ready',
+    'Siap digunakan': 'Ready to use',
+    'Menunggu QR': 'Waiting for QR',
+    'Menunggu QR Code': 'Waiting for QR Code',
+    'Menunggu pindai QR': 'Waiting for QR scan',
+    'Terputus': 'Disconnected',
+    'Inisialisasi': 'Initializing',
+    'WhatsApp Terhubung': 'WhatsApp Connected',
+    'WhatsApp client terhubung dan siap!': 'WhatsApp client connected and ready!',
+    'Sesi berakhir': 'Session ended',
+    'Memuat...': 'Loading...',
+    'Menyegarkan daftar percakapan dari WhatsApp...': 'Refreshing conversations from WhatsApp...',
+    'Memuat daftar percakapan dari WhatsApp...': 'Loading conversations from WhatsApp...',
+    'Mengambil daftar chat dari WhatsApp...': 'Fetching chat list from WhatsApp...',
+    'Daftar chat selesai dimuat.': 'Chat list loaded.',
+  };
+  if (exactMap[text]) return exactMap[text];
+  if (text.startsWith('Memproses chat')) {
+    return text.replace('Memproses chat', 'Processing chats').replace('dari', 'of');
+  }
+  if (text.startsWith('Paket whatsapp-web.js belum terpasang')) {
+    return 'whatsapp-web.js is not installed on this server. Run `npm run setup && npm start` on your computer (Windows / Linux / macOS) for automatic install & browser detection, OR run `cd fixed-standalone && npm install && npm start` and open http://localhost:3000.';
+  }
+  if (text.startsWith('Sedang menyiapkan koneksi WhatsApp')) {
+    return 'Preparing WhatsApp connection and waiting for QR Code...';
+  }
+  if (text.startsWith('LOGOUT — Sesi berakhir')) {
+    return 'LOGOUT — Session ended. Preparing a new QR Code...';
+  }
+  if (text.startsWith('Sesi browser WhatsApp terputus')) {
+    return 'WhatsApp browser session disconnected. Preparing to reconnect...';
+  }
+  if (text.startsWith('Logout berhasil oleh pengguna')) {
+    return 'Logged out successfully by user.';
+  }
+  if (text.startsWith('Sesi dan cache berhasil dihapus')) {
+    return 'Session and cache cleared. Preparing a new QR Code...';
+  }
+  if (text.startsWith('Koneksi terputus')) {
+    return text.replace('Koneksi terputus', 'Disconnected');
+  }
+  if (text.startsWith('Terdaftar via ')) {
+    return text.replace('Terdaftar via ', 'Registered via ');
+  }
+  if (text.startsWith('Tidak terdaftar (')) {
+    return text.replace('Tidak terdaftar (', 'Not registered (');
+  }
+  if (text.startsWith('Gagal menginisialisasi')) {
+    return text.replace('Gagal menginisialisasi klien WhatsApp', 'Failed to initialize WhatsApp client');
+  }
+  return text;
+}

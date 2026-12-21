@@ -43,6 +43,13 @@ import {
   sanitizePrefixInput,
   type BugFixItem,
 } from './data/phoneData';
+import {
+  LANG_STORAGE_KEY,
+  TRANSLATIONS,
+  getInitialLang,
+  translateServerStatus,
+  type Lang,
+} from './i18n';
 
 type PageView = 'tools' | 'send' | 'inbox' | 'fixes';
 type ScanType = 'mass' | 'instant' | null;
@@ -212,6 +219,19 @@ function noticeClasses(type: Notice['type']): string {
 }
 
 export default function App() {
+  const [lang, setLang] = useState<Lang>(getInitialLang);
+  const t = TRANSLATIONS[lang];
+  const switchLang = (next: Lang) => {
+    setLang(next);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(LANG_STORAGE_KEY, next);
+      document.documentElement.lang = next;
+    }
+  };
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
   const [activePage, setActivePage] = useState<PageView>('tools');
   const [backendUrl, setBackendUrl] = useState<string>(getInitialBackendUrl);
   const [serverDraft, setServerDraft] = useState<string>(getInitialBackendUrl);
@@ -1353,7 +1373,7 @@ export default function App() {
         return {
           url: r.profilePicUrl as string,
           label: r.originalNumber,
-          subtitle: r.isRegistered ? 'Terdaftar di WhatsApp' : 'Tidak Terdaftar',
+          subtitle: r.isRegistered ? t.registered : t.notRegistered,
           waLinkDigits: digits && /^[0-9]+$/.test(digits) ? digits : undefined,
         };
       });
@@ -1363,11 +1383,11 @@ export default function App() {
         <table className="w-full text-xs">
           <thead className="sticky top-0 border-b border-[#184a27] bg-[#091a0d]">
             <tr>
-              <th className="w-12 px-3 py-2 text-left font-semibold text-[#86efac]">No.</th>
-              <th className="px-3 py-2 text-left font-semibold text-[#86efac]">Nomor Telepon</th>
-              <th className="px-3 py-2 text-left font-semibold text-[#86efac]">Status</th>
-              {showDetail && <th className="px-3 py-2 text-left font-semibold text-[#86efac]">Keterangan</th>}
-              <th className="w-16 px-3 py-2 text-left font-semibold text-[#86efac]">Foto</th>
+              <th className="w-12 px-3 py-2 text-left font-semibold text-[#86efac]">{t.colNo}</th>
+              <th className="px-3 py-2 text-left font-semibold text-[#86efac]">{t.colPhone}</th>
+              <th className="px-3 py-2 text-left font-semibold text-[#86efac]">{t.colStatus}</th>
+              {showDetail && <th className="px-3 py-2 text-left font-semibold text-[#86efac]">{t.colDetail}</th>}
+              <th className="w-16 px-3 py-2 text-left font-semibold text-[#86efac]">{t.colPhoto}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#103019]">
@@ -1396,21 +1416,21 @@ export default function App() {
                     )}
                   </td>
                   <td className={`px-3 py-2 font-semibold ${row.isRegistered ? 'text-[#00ff66]' : 'text-red-400'}`}>
-                    {row.isRegistered ? 'Ada' : 'Tidak Ada'}
+                    {row.isRegistered ? t.statusExists : t.statusNotExists}
                   </td>
-                  {showDetail && <td className="px-3 py-2 text-[#a7f3d0]/80">{row.detail}</td>}
+                  {showDetail && <td className="px-3 py-2 text-[#a7f3d0]/80">{translateServerStatus(row.detail, lang)}</td>}
                   <td className="px-3 py-2">
                     {row.profilePicUrl && !brokenPics[picKey] ? (
                       <button
                         type="button"
                         onClick={() => openPhotoPreview(galleryItems, galleryIdx >= 0 ? galleryIdx : 0)}
-                        title="Lihat foto (bisa Next/Back)"
-                        aria-label={`Lihat foto profil ${row.originalNumber}`}
+                        title={t.viewPhoto}
+                        aria-label={`${t.viewPhoto} ${row.originalNumber}`}
                         className="group relative inline-flex cursor-zoom-in rounded-full focus:outline-none focus:ring-2 focus:ring-[#00ff66]"
                       >
                         <img
                           src={row.profilePicUrl}
-                          alt={`Profil WhatsApp ${row.originalNumber}`}
+                          alt={`WhatsApp ${row.originalNumber}`}
                           referrerPolicy="no-referrer"
                           onError={() => setBrokenPics((prev) => ({ ...prev, [picKey]: true }))}
                           className="h-7 w-7 rounded-full border border-[#1d5b30] object-cover transition group-hover:scale-110 group-hover:border-[#00ff66]"
@@ -1441,9 +1461,9 @@ export default function App() {
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const msgDayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
     const diffDays = Math.round((todayStart - msgDayStart) / 86400000);
-    if (diffDays === 0) return 'Hari Ini';
-    if (diffDays === 1) return 'Kemarin';
-    return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+    if (diffDays === 0) return t.inboxToday;
+    if (diffDays === 1) return t.inboxYesterday;
+    return d.toLocaleDateString(lang === 'en' ? 'en-US' : 'id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
   };
 
   const filteredInboxChats = useMemo(() => {
@@ -1555,10 +1575,10 @@ export default function App() {
         <header className="sticky top-0 z-30 border-b border-[#184a27] bg-[#040c06]/95 backdrop-blur">
           <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6">
             <span className="whitespace-nowrap text-base font-bold tracking-wider text-[#00ff66]">
-              ALAT WHATSAPP
+              {t.brand}
             </span>
 
-            <nav className="flex items-center gap-1 rounded-lg border border-[#184a27] bg-[#07150a] p-1" aria-label="Halaman utama">
+            <nav className="flex items-center gap-1 rounded-lg border border-[#184a27] bg-[#07150a] p-1" aria-label={t.navAria}>
               <button
                 type="button"
                 onClick={() => setActivePage('tools')}
@@ -1568,7 +1588,7 @@ export default function App() {
                     : 'text-[#86efac] hover:bg-[#0d2814] hover:text-[#ecfdf5]'
                 }`}
               >
-                Semua Alat
+                {t.navTools}
               </button>
               <button
                 type="button"
@@ -1579,7 +1599,7 @@ export default function App() {
                     : 'text-[#86efac] hover:bg-[#0d2814] hover:text-[#ecfdf5]'
                 }`}
               >
-                Kirim Pesan
+                {t.navSend}
               </button>
               <button
                 type="button"
@@ -1590,7 +1610,7 @@ export default function App() {
                     : 'text-[#86efac] hover:bg-[#0d2814] hover:text-[#ecfdf5]'
                 }`}
               >
-                {totalUnreadInbox > 0 ? `Pesan Masuk (${totalUnreadInbox})` : 'Pesan Masuk'}
+                {totalUnreadInbox > 0 ? `${t.navInbox} (${totalUnreadInbox})` : t.navInbox}
               </button>
               <button
                 type="button"
@@ -1601,13 +1621,37 @@ export default function App() {
                     : 'text-[#86efac] hover:bg-[#0d2814] hover:text-[#ecfdf5]'
                 }`}
               >
-                Kode Perbaikan
+                {t.navFixes}
               </button>
             </nav>
 
-            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+              <div
+                className="inline-flex items-center rounded-lg border border-[#1e5c31] bg-[#07150a] p-0.5 text-[11px] font-bold"
+                role="group"
+                aria-label="Language"
+              >
+                <button
+                  type="button"
+                  onClick={() => switchLang('id')}
+                  className={`rounded-md px-2 py-1 transition-colors ${
+                    lang === 'id' ? 'bg-[#00ff66] text-[#031207]' : 'text-[#86efac] hover:text-[#ecfdf5]'
+                  }`}
+                >
+                  ID
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchLang('en')}
+                  className={`rounded-md px-2 py-1 transition-colors ${
+                    lang === 'en' ? 'bg-[#00ff66] text-[#031207]' : 'text-[#86efac] hover:text-[#ecfdf5]'
+                  }`}
+                >
+                  EN
+                </button>
+              </div>
               <span className="hidden text-xs text-[#6ee7a0] tabular-nums sm:inline">
-                Online: {onlineCount}
+                {t.online}: {onlineCount}
               </span>
               {!isAppInstalled && (
                 <button
@@ -1616,7 +1660,7 @@ export default function App() {
                   className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#00ff66] px-3 py-1.5 text-xs font-bold text-[#031207] transition-colors hover:bg-[#34ff85]"
                 >
                   <MonitorDown className="h-3.5 w-3.5" />
-                  Install PC
+                  {t.installPc}
                 </button>
               )}
               <button
@@ -1629,7 +1673,7 @@ export default function App() {
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-medium text-[#86efac] transition-colors hover:border-[#00ff66] hover:text-[#00ff66]"
               >
                 <Server className="h-3.5 w-3.5" />
-                URL Server
+                {t.serverUrl}
               </button>
             </div>
           </div>
@@ -1645,7 +1689,7 @@ export default function App() {
                     {qrCodeUrl && !qrBroken ? (
                       <img
                         src={qrCodeUrl}
-                        alt="QR Code WhatsApp"
+                        alt={t.qrAlt}
                         referrerPolicy="no-referrer"
                         onError={() => setQrBroken(true)}
                         className="h-full w-full rounded bg-white p-1 object-contain"
@@ -1655,10 +1699,10 @@ export default function App() {
                         <QrCode className="h-9 w-9 text-[#00ff66]/70" />
                         <span className="text-[11px] leading-snug">
                           {isWhatsAppReady
-                            ? 'Terhubung'
+                            ? t.qrConnected
                             : engineAvailable === false
-                              ? 'Butuh Engine Lokal'
-                              : 'Menunggu QR'}
+                              ? t.qrNeedLocal
+                              : t.qrWaiting}
                         </span>
                       </div>
                     )}
@@ -1666,7 +1710,7 @@ export default function App() {
 
                   <div className="min-w-0 flex-1 space-y-2.5">
                     <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="text-[#86efac]/80">Status WhatsApp:</span>
+                      <span className="text-[#86efac]/80">{t.waStatusLabel}</span>
                       <span className="inline-flex items-center gap-1.5 font-semibold text-[#ecfdf5]">
                         <span
                           className={`h-2 w-2 rounded-full ${
@@ -1677,13 +1721,15 @@ export default function App() {
                                 : 'bg-red-500'
                           }`}
                         />
-                        {connectionLabel}
+                        {translateServerStatus(connectionLabel, lang)}
                       </span>
                       <span aria-hidden="true" className="text-[#215c34]">·</span>
                       <span className="truncate text-xs text-[#6ee7a0]/80">{backendUrl}</span>
                     </div>
 
-                    <p className="max-w-3xl text-xs leading-relaxed text-[#a7f3d0]/85">{statusMessage}</p>
+                    <p className="max-w-3xl text-xs leading-relaxed text-[#a7f3d0]/85">
+                      {translateServerStatus(statusMessage, lang)}
+                    </p>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       {engineAvailable === false ? (
@@ -1700,7 +1746,7 @@ export default function App() {
                               }}
                               className="whitespace-nowrap rounded-lg bg-[#00ff66] px-4 py-2 text-xs font-bold text-[#031207] transition-colors hover:bg-[#34ff85]"
                             >
-                              Pakai localhost:3000
+                              {t.useLocalhost}
                             </button>
                           )}
                           <button
@@ -1712,7 +1758,7 @@ export default function App() {
                                 : 'bg-[#00ff66] text-[#031207] hover:bg-[#34ff85]'
                             }`}
                           >
-                            Buka Kode Perbaikan
+                            {t.openFixes}
                           </button>
                           <button
                             type="button"
@@ -1723,7 +1769,7 @@ export default function App() {
                             }}
                             className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-2 text-xs font-medium text-[#86efac] transition-colors hover:border-[#00ff66] hover:text-[#00ff66]"
                           >
-                            Hubungkan Server Lokal
+                            {t.connectLocal}
                           </button>
                         </>
                       ) : (
@@ -1735,55 +1781,55 @@ export default function App() {
                             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-medium text-[#86efac] hover:border-[#00ff66] disabled:cursor-not-allowed disabled:opacity-45"
                           >
                             <RefreshCw className="h-3.5 w-3.5" />
-                            Segarkan QR
+                            {t.refreshQr}
                           </button>
                           <button
                             type="button"
                             disabled={!isSocketConnected || !isWhatsAppReady}
                             onClick={() =>
                               openConfirm(
-                                'Logout Sesi WhatsApp',
-                                'Sesi aktif akan ditutup dan Anda perlu memindai ulang QR Code.',
-                                'Logout',
+                                t.logoutTitle,
+                                t.logoutDesc,
+                                t.logout,
                                 () => socketRef.current?.emit('logout_whatsapp'),
                               )
                             }
                             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-500/50 bg-amber-950/60 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-900/70 disabled:cursor-not-allowed disabled:opacity-45"
                           >
                             <LogOut className="h-3.5 w-3.5" />
-                            Logout
+                            {t.logout}
                           </button>
                           <button
                             type="button"
                             disabled={!isSocketConnected}
                             onClick={() =>
                               openConfirm(
-                                'Hancurkan Sesi & Cache',
-                                'Semua data sesi tersimpan akan dihapus dan pairing QR baru akan dimulai.',
-                                'Hancurkan Sesi',
+                                t.destroyTitle,
+                                t.destroyDesc,
+                                t.destroySession,
                                 () => socketRef.current?.emit('destroy_session_and_clear_cache'),
                               )
                             }
                             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-500/50 bg-red-950/60 px-3 py-1.5 text-xs font-medium text-red-200 hover:bg-red-900/70 disabled:cursor-not-allowed disabled:opacity-45"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
-                            Hancurkan Sesi
+                            {t.destroySession}
                           </button>
                           <button
                             type="button"
                             disabled={!isSocketConnected}
                             onClick={() =>
                               openConfirm(
-                                'Bersihkan Cache Web',
-                                'Hapus folder .wwebjs_cache tanpa memutus sesi WhatsApp Anda.',
-                                'Bersihkan',
+                                t.clearCacheTitle,
+                                t.clearCacheDesc,
+                                t.clearCacheBtn,
                                 () => socketRef.current?.emit('clear_cache'),
                                 false,
                               )
                             }
                             className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-medium text-[#86efac] hover:border-[#00ff66] disabled:cursor-not-allowed disabled:opacity-45"
                           >
-                            Bersihkan Cache
+                            {t.clearCache}
                           </button>
                         </>
                       )}
@@ -1805,9 +1851,9 @@ export default function App() {
                   {/* Pencarian Info Profil WhatsApp */}
                   <section className="matrix-panel rounded-xl p-5 space-y-4">
                     <div>
-                      <h2 className="text-base font-bold text-[#00ff66]">Pencarian Info Profil WhatsApp</h2>
+                      <h2 className="text-base font-bold text-[#00ff66]">{t.profileTitle}</h2>
                       <p className="mt-1 text-xs text-[#6ee7a0]/75">
-                        Masukkan nomor lengkap dengan kode negara (contoh: +6281234567890).
+                        {t.profileSubtitle}
                       </p>
                     </div>
                     <div className="flex flex-col gap-2.5 sm:flex-row">
@@ -1825,7 +1871,7 @@ export default function App() {
                         className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#00ff66] px-4 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Search className="h-3.5 w-3.5" />
-                        Cari
+                        {t.search}
                       </button>
                     </div>
                     {searchError && <p className="text-xs text-red-400">{searchError}</p>}
@@ -1846,21 +1892,21 @@ export default function App() {
                                     url: profileResult.profilePicUrl as string,
                                     label: `+${profileResult.formattedNumber}`,
                                     subtitle: profileResult.isRegistered
-                                      ? 'Terdaftar di WhatsApp'
-                                      : 'Tidak Terdaftar',
+                                      ? t.registered
+                                      : t.notRegistered,
                                     waLinkDigits: profileResult.formattedNumber || undefined,
                                   },
                                 ],
                                 0,
                               )
                             }
-                            title="Lihat foto"
-                            aria-label={`Lihat foto profil +${profileResult.formattedNumber}`}
+                            title={t.viewPhoto}
+                            aria-label={`${t.viewPhoto} +${profileResult.formattedNumber}`}
                             className="group shrink-0 cursor-zoom-in rounded-full focus:outline-none focus:ring-2 focus:ring-[#00ff66]"
                           >
                             <img
                               src={profileResult.profilePicUrl}
-                              alt="Foto Profil WhatsApp"
+                              alt="WhatsApp"
                               referrerPolicy="no-referrer"
                               onError={() => setProfilePicBroken(true)}
                               className="h-14 w-14 rounded-full border border-[#00ff66]/40 object-cover transition group-hover:scale-105 group-hover:border-[#00ff66]"
@@ -1868,7 +1914,7 @@ export default function App() {
                           </button>
                         ) : (
                           <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-[#1d5b30] bg-[#0a1d0e] text-[10px] text-[#6ee7a0]">
-                            NO FOTO
+                            {t.noPhoto}
                           </div>
                         )}
                         <div className="min-w-0 space-y-1">
@@ -1876,7 +1922,7 @@ export default function App() {
                             +{profileResult.formattedNumber}
                           </p>
                           <p className={`text-xs font-semibold ${profileResult.isRegistered ? 'text-[#00ff66]' : 'text-red-400'}`}>
-                            {profileResult.isRegistered ? 'Terdaftar di WhatsApp' : 'Tidak Terdaftar'}
+                            {profileResult.isRegistered ? t.registered : t.notRegistered}
                           </p>
                           {profileResult.formattedNumber && (
                             <a
@@ -1885,7 +1931,7 @@ export default function App() {
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-xs text-[#4ade80] hover:underline"
                             >
-                              Buka wa.me
+                              {t.openWaMe}
                               <ExternalLink className="h-3 w-3" />
                             </a>
                           )}
@@ -1897,15 +1943,15 @@ export default function App() {
                   {/* Generator Nomor Lokal (Indonesia) */}
                   <section className="matrix-panel rounded-xl p-5 space-y-4">
                     <div>
-                      <h2 className="text-base font-bold text-[#00ff66]">Generator Nomor Lokal (ID)</h2>
+                      <h2 className="text-base font-bold text-[#00ff66]">{t.localGenTitle}</h2>
                       <p className="mt-1 text-xs text-[#6ee7a0]/75">
-                        Awalan 4–6 karakter (+ hanya di depan), kode HLR 2 digit, rentang BigInt.
+                        {t.localGenSubtitle}
                       </p>
                     </div>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
                         <label htmlFor="local-prefix" className="mb-1 block text-[11px] font-medium text-[#86efac]">
-                          Awalan (4–6 Karakter)
+                          {t.prefixLabel}
                         </label>
                         <input
                           id="local-prefix"
@@ -1919,7 +1965,7 @@ export default function App() {
                       </div>
                       <div>
                         <label htmlFor="local-hlr" className="mb-1 block text-[11px] font-medium text-[#86efac]">
-                          Kode Operator/HLR (2 Digit)
+                          {t.hlrLabel}
                         </label>
                         <input
                           id="local-hlr"
@@ -1934,7 +1980,7 @@ export default function App() {
                       </div>
                       <div>
                         <label htmlFor="local-start" className="mb-1 block text-[11px] font-medium text-[#86efac]">
-                          Mulai Dari
+                          {t.startFrom}
                         </label>
                         <input
                           id="local-start"
@@ -1948,7 +1994,7 @@ export default function App() {
                       </div>
                       <div>
                         <label htmlFor="local-end" className="mb-1 block text-[11px] font-medium text-[#86efac]">
-                          Sampai Dengan
+                          {t.endAt}
                         </label>
                         <input
                           id="local-end"
@@ -1963,11 +2009,11 @@ export default function App() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#6ee7a0]/80">
-                      <span>Awalan: {localPrefix || '—'}{hlrCode || '—'}</span>
+                      <span>{t.prefixPreview}: {localPrefix || '—'}{hlrCode || '—'}</span>
                       {highlightedProvinceName && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span>Estimasi HLR: {highlightedProvinceName} (Simulasi)</span>
+                          <span>{t.hlrEstimate}: {highlightedProvinceName} ({t.simulation})</span>
                         </>
                       )}
                     </div>
@@ -1984,13 +2030,13 @@ export default function App() {
                         onClick={handleGenerateLocal}
                         className="flex-1 whitespace-nowrap rounded-lg bg-[#00ff66] px-3.5 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85]"
                       >
-                        Generate
+                        {t.generate}
                       </button>
                       <button
                         type="button"
                         onClick={() => {
                           if (!localOutput.trim()) {
-                            setLocalNotice({ type: 'info', text: 'Belum ada nomor untuk diunduh.' });
+                            setLocalNotice({ type: 'info', text: t.noNumbersToDownload });
                             return;
                           }
                           downloadTextFile('nomor_telepon_lokal.txt', localOutput);
@@ -2006,7 +2052,7 @@ export default function App() {
                         className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-2 text-xs text-[#86efac] hover:border-[#00ff66]"
                       >
                         {copiedKey === 'local-out' ? <Check className="h-3.5 w-3.5 text-[#00ff66]" /> : <Copy className="h-3.5 w-3.5" />}
-                        Salin
+                        {copiedKey === 'local-out' ? t.copied : t.copy}
                       </button>
                       <button
                         type="button"
@@ -2017,14 +2063,14 @@ export default function App() {
                         }}
                         className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-2 text-xs text-[#86efac] hover:border-[#00ff66]"
                       >
-                        Hapus
+                        {t.clear}
                       </button>
                     </div>
 
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-[#86efac] tabular-nums">
-                          Output {localCount > 0 ? `(${localCount.toLocaleString('id-ID')})` : ''}
+                          {t.output} {localCount > 0 ? `(${localCount.toLocaleString(lang === 'en' ? 'en-US' : 'id-ID')})` : ''}
                         </span>
                         {localOutput.trim() && (
                           <button
@@ -2032,7 +2078,7 @@ export default function App() {
                             onClick={() => sendToInstantChecker(localOutput)}
                             className="inline-flex items-center gap-1 font-semibold text-[#00ff66] hover:underline"
                           >
-                            Kirim ke Pemeriksa
+                            {t.sendToChecker}
                             <ArrowRight className="h-3 w-3" />
                           </button>
                         )}
@@ -2041,19 +2087,19 @@ export default function App() {
                         rows={5}
                         readOnly
                         value={localOutput}
-                        placeholder="Nomor lokal akan muncul di sini..."
+                        placeholder={t.localOutputPlaceholder}
                         className="matrix-input w-full resize-y rounded-lg p-3 text-xs leading-relaxed tabular-nums"
                       />
                     </div>
 
                     <div className="space-y-2 border-t border-[#143d20] pt-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-[#86efac]">Peta HLR Provinsi (Simulasi)</span>
+                        <span className="text-[11px] font-semibold text-[#86efac]">{t.hlrMapTitle}</span>
                         <input
                           type="text"
                           value={provinceQuery}
                           onChange={(e) => setProvinceQuery(e.target.value)}
-                          placeholder="Cari provinsi..."
+                          placeholder={t.searchProvince}
                           className="matrix-input w-36 rounded px-2 py-1 text-[11px]"
                         />
                       </div>
@@ -2080,15 +2126,15 @@ export default function App() {
                   {/* Generator Nomor Internasional */}
                   <section className="matrix-panel rounded-xl p-5 space-y-4">
                     <div>
-                      <h2 className="text-base font-bold text-[#00ff66]">Generator Nomor Internasional</h2>
+                      <h2 className="text-base font-bold text-[#00ff66]">{t.intGenTitle}</h2>
                       <p className="mt-1 text-xs text-[#6ee7a0]/75">
-                        Masukkan kode negara tanpa tanda + atau klik negara dari daftar.
+                        {t.intGenSubtitle}
                       </p>
                     </div>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div>
                         <label htmlFor="int-code" className="mb-1 block text-[11px] font-medium text-[#86efac]">
-                          Kode Negara
+                          {t.countryCode}
                         </label>
                         <input
                           id="int-code"
@@ -2102,7 +2148,7 @@ export default function App() {
                       </div>
                       <div>
                         <label htmlFor="int-start" className="mb-1 block text-[11px] font-medium text-[#86efac]">
-                          Mulai Dari
+                          {t.startFrom}
                         </label>
                         <input
                           id="int-start"
@@ -2116,7 +2162,7 @@ export default function App() {
                       </div>
                       <div>
                         <label htmlFor="int-end" className="mb-1 block text-[11px] font-medium text-[#86efac]">
-                          Sampai Dengan
+                          {t.endAt}
                         </label>
                         <input
                           id="int-end"
@@ -2131,7 +2177,7 @@ export default function App() {
                     </div>
 
                     <div className="text-[11px] text-[#6ee7a0]/80">
-                      Negara: {matchedCountry ? `${matchedCountry.name} (+${matchedCountry.code})` : countryCode ? `+${countryCode} (Lainnya)` : '—'}
+                      {t.country}: {matchedCountry ? `${matchedCountry.name} (+${matchedCountry.code})` : countryCode ? `+${countryCode} (${t.other})` : '—'}
                     </div>
 
                     {intNotice && (
@@ -2146,13 +2192,13 @@ export default function App() {
                         onClick={handleGenerateInt}
                         className="flex-1 whitespace-nowrap rounded-lg bg-[#00ff66] px-3.5 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85]"
                       >
-                        Generate
+                        {t.generate}
                       </button>
                       <button
                         type="button"
                         onClick={() => {
                           if (!intOutput.trim()) {
-                            setIntNotice({ type: 'info', text: 'Belum ada nomor untuk diunduh.' });
+                            setIntNotice({ type: 'info', text: t.noNumbersToDownload });
                             return;
                           }
                           downloadTextFile('nomor_telepon_internasional.txt', intOutput);
@@ -2168,7 +2214,7 @@ export default function App() {
                         className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-2 text-xs text-[#86efac] hover:border-[#00ff66]"
                       >
                         {copiedKey === 'int-out' ? <Check className="h-3.5 w-3.5 text-[#00ff66]" /> : <Copy className="h-3.5 w-3.5" />}
-                        Salin
+                        {copiedKey === 'int-out' ? t.copied : t.copy}
                       </button>
                       <button
                         type="button"
@@ -2179,14 +2225,14 @@ export default function App() {
                         }}
                         className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-2 text-xs text-[#86efac] hover:border-[#00ff66]"
                       >
-                        Hapus
+                        {t.clear}
                       </button>
                     </div>
 
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-[#86efac] tabular-nums">
-                          Output {intCount > 0 ? `(${intCount.toLocaleString('id-ID')})` : ''}
+                          {t.output} {intCount > 0 ? `(${intCount.toLocaleString(lang === 'en' ? 'en-US' : 'id-ID')})` : ''}
                         </span>
                         {intOutput.trim() && (
                           <button
@@ -2194,7 +2240,7 @@ export default function App() {
                             onClick={() => sendToInstantChecker(intOutput)}
                             className="inline-flex items-center gap-1 font-semibold text-[#00ff66] hover:underline"
                           >
-                            Kirim ke Pemeriksa
+                            {t.sendToChecker}
                             <ArrowRight className="h-3 w-3" />
                           </button>
                         )}
@@ -2203,19 +2249,19 @@ export default function App() {
                         rows={5}
                         readOnly
                         value={intOutput}
-                        placeholder="Nomor internasional akan muncul di sini..."
+                        placeholder={t.intOutputPlaceholder}
                         className="matrix-input w-full resize-y rounded-lg p-3 text-xs leading-relaxed tabular-nums"
                       />
                     </div>
 
                     <div className="space-y-2 border-t border-[#143d20] pt-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-[#86efac]">Peta Kode Negara (Simulasi)</span>
+                        <span className="text-[11px] font-semibold text-[#86efac]">{t.countryMapTitle}</span>
                         <input
                           type="text"
                           value={countryQuery}
                           onChange={(e) => setCountryQuery(e.target.value)}
-                          placeholder="Cari negara/kode..."
+                          placeholder={t.searchCountry}
                           className="matrix-input w-36 rounded px-2 py-1 text-[11px]"
                         />
                       </div>
@@ -2250,9 +2296,9 @@ export default function App() {
                   {/* Pemeriksa Nomor Instan */}
                   <section ref={instantSectionRef} className="matrix-panel rounded-xl p-5 space-y-4">
                     <div>
-                      <h2 className="text-base font-bold text-[#00ff66]">Pemeriksa Nomor Instan</h2>
+                      <h2 className="text-base font-bold text-[#00ff66]">{t.instantTitle}</h2>
                       <p className="mt-1 text-xs text-[#6ee7a0]/75">
-                        Masukkan daftar nomor (satu per baris) untuk pemeriksaan WhatsApp real-time atau format & validasi tautan wa.me.
+                        {t.instantSubtitle}
                       </p>
                     </div>
 
@@ -2271,14 +2317,14 @@ export default function App() {
                         onClick={handleStartInstantScan}
                         className="whitespace-nowrap rounded-lg bg-[#00ff66] px-4 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        Periksa di WhatsApp
+                        {t.checkOnWa}
                       </button>
                       <button
                         type="button"
                         onClick={handleFormatPreview}
                         className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-2 text-xs font-medium text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66]"
                       >
-                        Format & Validasi Cepat
+                        {t.formatValidate}
                       </button>
                       <button
                         type="button"
@@ -2287,7 +2333,7 @@ export default function App() {
                         className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-500/50 bg-amber-950/60 px-3 py-2 text-xs font-medium text-amber-200 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Pause className="h-3.5 w-3.5" />
-                        Jeda
+                        {t.pause}
                       </button>
                       <button
                         type="button"
@@ -2296,7 +2342,7 @@ export default function App() {
                         className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#00ff66]/50 bg-[#052611] px-3 py-2 text-xs font-medium text-[#86efac] disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Play className="h-3.5 w-3.5" />
-                        Lanjut
+                        {t.resume}
                       </button>
                       <button
                         type="button"
@@ -2305,7 +2351,7 @@ export default function App() {
                         className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-red-500/50 bg-red-950/60 px-3 py-2 text-xs font-medium text-red-200 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Square className="h-3.5 w-3.5" />
-                        Berhenti
+                        {t.stop}
                       </button>
                     </div>
 
@@ -2318,16 +2364,16 @@ export default function App() {
                     {formattedPreview.length > 0 && (
                       <div className="space-y-2">
                         <h3 className="text-xs font-semibold text-[#86efac]">
-                          Hasil Format & Tautan wa.me ({formattedPreview.length})
+                          {t.formatResultTitle} ({formattedPreview.length})
                         </h3>
                         <div className="max-h-56 overflow-auto rounded-lg border border-[#184a27] bg-[#040c06]">
                           <table className="w-full text-xs">
                             <thead className="sticky top-0 border-b border-[#184a27] bg-[#091a0d]">
                               <tr>
-                                <th className="px-3 py-2 text-left font-semibold text-[#86efac]">Asli</th>
+                                <th className="px-3 py-2 text-left font-semibold text-[#86efac]">{t.colOriginal}</th>
                                 <th className="px-3 py-2 text-left font-semibold text-[#86efac]">E.164</th>
-                                <th className="px-3 py-2 text-left font-semibold text-[#86efac]">Validasi</th>
-                                <th className="px-3 py-2 text-left font-semibold text-[#86efac]">Tautan</th>
+                                <th className="px-3 py-2 text-left font-semibold text-[#86efac]">{t.colValidation}</th>
+                                <th className="px-3 py-2 text-left font-semibold text-[#86efac]">{t.colLink}</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[#103019]">
@@ -2336,7 +2382,7 @@ export default function App() {
                                   <td className="px-3 py-2 text-[#a7f3d0] tabular-nums">{item.original}</td>
                                   <td className="px-3 py-2 text-[#ecfdf5] tabular-nums">{item.formatted || '—'}</td>
                                   <td className={`px-3 py-2 font-semibold ${item.valid ? 'text-[#00ff66]' : 'text-red-400'}`}>
-                                    {item.valid ? 'Valid' : 'Tidak Valid'}
+                                    {item.valid ? t.valid : t.invalid}
                                   </td>
                                   <td className="px-3 py-2">
                                     {item.waLink ? (
@@ -2364,7 +2410,7 @@ export default function App() {
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-[#00ff66]">Ditemukan ({instantFound.length})</span>
+                          <span className="font-semibold text-[#00ff66]">{t.found} ({instantFound.length})</span>
                           <div className="flex items-center gap-2.5">
                             <button
                               type="button"
@@ -2372,7 +2418,7 @@ export default function App() {
                               className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
                             >
                               {copiedKey === 'inst-f' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                              Salin
+                              {copiedKey === 'inst-f' ? t.copied : t.copy}
                             </button>
                             <button
                               type="button"
@@ -2380,7 +2426,7 @@ export default function App() {
                               className="inline-flex items-center gap-1 text-[#00ff66] hover:underline"
                             >
                               <Download className="h-3 w-3" />
-                              Unduh
+                              {t.download}
                             </button>
                           </div>
                         </div>
@@ -2388,14 +2434,14 @@ export default function App() {
                           rows={5}
                           readOnly
                           value={instantFound.join('\n')}
-                          placeholder="Nomor terdaftar..."
+                          placeholder={t.registeredPlaceholder}
                           className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
                         />
                       </div>
 
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-red-400">Tidak Ditemukan ({instantNotFound.length})</span>
+                          <span className="font-semibold text-red-400">{t.notFound} ({instantNotFound.length})</span>
                           <div className="flex items-center gap-2.5">
                             <button
                               type="button"
@@ -2403,7 +2449,7 @@ export default function App() {
                               className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
                             >
                               {copiedKey === 'inst-nf' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                              Salin
+                              {copiedKey === 'inst-nf' ? t.copied : t.copy}
                             </button>
                             <button
                               type="button"
@@ -2411,7 +2457,7 @@ export default function App() {
                               className="inline-flex items-center gap-1 text-[#86efac] hover:underline"
                             >
                               <Download className="h-3 w-3" />
-                              Unduh
+                              {t.download}
                             </button>
                           </div>
                         </div>
@@ -2419,7 +2465,7 @@ export default function App() {
                           rows={5}
                           readOnly
                           value={instantNotFound.join('\n')}
-                          placeholder="Nomor tidak terdaftar..."
+                          placeholder={t.notRegisteredPlaceholder}
                           className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
                         />
                       </div>
@@ -2431,9 +2477,9 @@ export default function App() {
                   {/* Pemeriksa File Massal (.txt) */}
                   <section className="matrix-panel rounded-xl p-5 space-y-4">
                     <div>
-                      <h2 className="text-base font-bold text-[#00ff66]">Pemeriksa File Massal (.txt)</h2>
+                      <h2 className="text-base font-bold text-[#00ff66]">{t.massTitle}</h2>
                       <p className="mt-1 text-xs text-[#6ee7a0]/75">
-                        Unggah file .txt berisi satu nomor per baris untuk pemindaian massal otomatis.
+                        {t.massSubtitle}
                       </p>
                     </div>
 
@@ -2441,7 +2487,7 @@ export default function App() {
                       <label className="flex flex-1 cursor-pointer items-center gap-2.5 rounded-lg border border-[#1d5b30] bg-[#040c06] px-3.5 py-2.5 text-xs text-[#86efac] hover:border-[#00ff66]">
                         <Upload className="h-4 w-4 shrink-0 text-[#00ff66]" />
                         <span className="truncate">
-                          {selectedFile ? selectedFile.name : 'Pilih file daftar nomor (.txt)...'}
+                          {selectedFile ? selectedFile.name : t.pickTxtFile}
                         </span>
                         <input
                           type="file"
@@ -2455,7 +2501,7 @@ export default function App() {
                         disabled={!canStartScan}
                         className="whitespace-nowrap rounded-lg bg-[#00ff66] px-5 py-2.5 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        Periksa File
+                        {t.checkFile}
                       </button>
                     </form>
 
@@ -2464,7 +2510,7 @@ export default function App() {
                         <div className="h-2 w-full overflow-hidden rounded-full bg-[#0d2814]">
                           <div className="h-2 bg-[#00ff66] transition-all" style={{ width: `${uploadPct}%` }} />
                         </div>
-                        <p className="text-[11px] text-[#86efac] tabular-nums">Mengunggah: {uploadPct.toFixed(0)}%</p>
+                        <p className="text-[11px] text-[#86efac] tabular-nums">{t.uploading}: {uploadPct.toFixed(0)}%</p>
                       </div>
                     )}
 
@@ -2481,7 +2527,7 @@ export default function App() {
                             onClick={() => socketRef.current?.emit('pause_scan')}
                             className="whitespace-nowrap rounded-lg border border-amber-500/50 bg-amber-950/60 px-3 py-1.5 text-xs font-medium text-amber-200 disabled:cursor-not-allowed disabled:opacity-40"
                           >
-                            Jeda
+                            {t.pause}
                           </button>
                           <button
                             type="button"
@@ -2489,7 +2535,7 @@ export default function App() {
                             onClick={() => socketRef.current?.emit('resume_scan')}
                             className="whitespace-nowrap rounded-lg border border-[#00ff66]/50 bg-[#052611] px-3 py-1.5 text-xs font-medium text-[#86efac] disabled:cursor-not-allowed disabled:opacity-40"
                           >
-                            Lanjutkan
+                            {t.continueBtn}
                           </button>
                           <button
                             type="button"
@@ -2497,7 +2543,7 @@ export default function App() {
                             onClick={() => socketRef.current?.emit('cancel_scan')}
                             className="whitespace-nowrap rounded-lg border border-red-500/50 bg-red-950/60 px-3 py-1.5 text-xs font-medium text-red-200 disabled:cursor-not-allowed disabled:opacity-40"
                           >
-                            Batalkan
+                            {t.cancel}
                           </button>
                         </div>
                       </div>
@@ -2506,7 +2552,7 @@ export default function App() {
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-[#00ff66]">Ditemukan ({massFound.length})</span>
+                          <span className="font-semibold text-[#00ff66]">{t.found} ({massFound.length})</span>
                           <div className="flex items-center gap-2.5">
                             <button
                               type="button"
@@ -2514,14 +2560,14 @@ export default function App() {
                               className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
                             >
                               {copiedKey === 'mass-f' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                              Salin
+                              {copiedKey === 'mass-f' ? t.copied : t.copy}
                             </button>
                             <button
                               type="button"
                               onClick={() => massFound.length > 0 && downloadTextFile('wa_ditemukan_massal.txt', massFound.join('\n'))}
                               className="text-[#00ff66] hover:underline"
                             >
-                              Unduh
+                              {t.download}
                             </button>
                           </div>
                         </div>
@@ -2529,14 +2575,14 @@ export default function App() {
                           rows={5}
                           readOnly
                           value={massFound.join('\n')}
-                          placeholder="Nomor terdaftar..."
+                          placeholder={t.registeredPlaceholder}
                           className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
                         />
                       </div>
 
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-red-400">Tidak Ditemukan ({massNotFound.length})</span>
+                          <span className="font-semibold text-red-400">{t.notFound} ({massNotFound.length})</span>
                           <div className="flex items-center gap-2.5">
                             <button
                               type="button"
@@ -2544,14 +2590,14 @@ export default function App() {
                               className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
                             >
                               {copiedKey === 'mass-nf' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                              Salin
+                              {copiedKey === 'mass-nf' ? t.copied : t.copy}
                             </button>
                             <button
                               type="button"
                               onClick={() => massNotFound.length > 0 && downloadTextFile('wa_tidak_ditemukan_massal.txt', massNotFound.join('\n'))}
                               className="text-[#86efac] hover:underline"
                             >
-                              Unduh
+                              {t.download}
                             </button>
                           </div>
                         </div>
@@ -2559,7 +2605,7 @@ export default function App() {
                           rows={5}
                           readOnly
                           value={massNotFound.join('\n')}
-                          placeholder="Nomor tidak terdaftar..."
+                          placeholder={t.notRegisteredPlaceholder}
                           className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
                         />
                       </div>
@@ -2576,9 +2622,9 @@ export default function App() {
               <section className="matrix-panel rounded-xl p-5 sm:p-6 space-y-5">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <h2 className="text-lg font-bold text-[#00ff66]">Kirim Pesan Berurutan (Maks. 10 Nomor)</h2>
+                    <h2 className="text-lg font-bold text-[#00ff66]">{t.sendTitle}</h2>
                     <p className="mt-1 text-xs leading-relaxed text-[#6ee7a0]/80">
-                      Masukkan hingga 10 nomor tujuan (satu nomor per baris) dan isi pesan. Saat tombol Kirim ditekan, pesan dikirim berurutan dari nomor ke-1 hingga nomor terakhir.
+                      {t.sendSubtitle}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 text-xs">
@@ -2591,14 +2637,14 @@ export default function App() {
                             : 'bg-red-500'
                       }`}
                     />
-                    <span className="font-semibold text-[#ecfdf5] whitespace-nowrap">{connectionLabel}</span>
+                    <span className="font-semibold text-[#ecfdf5] whitespace-nowrap">{translateServerStatus(connectionLabel, lang)}</span>
                   </div>
                 </div>
 
                 {engineAvailable === false && (
                   <div className="flex flex-col gap-3 rounded-lg border border-amber-500/40 bg-amber-950/40 p-4 text-xs text-amber-200 sm:flex-row sm:items-center sm:justify-between">
                     <p className="leading-relaxed">
-                      Pengiriman pesan asli membutuhkan <span className="font-semibold">server.js</span> lokal dengan <span className="font-semibold">whatsapp-web.js</span> &amp; Chromium. Unduh file perbaikan di tab Kode Perbaikan atau arahkan URL Server ke server lokal Anda.
+                      {t.sendEngineNote}
                     </p>
                     <div className="flex shrink-0 flex-wrap gap-2">
                       <button
@@ -2606,7 +2652,7 @@ export default function App() {
                         onClick={() => setActivePage('fixes')}
                         className="whitespace-nowrap rounded-lg bg-[#00ff66] px-3 py-1.5 text-xs font-bold text-[#031207] hover:bg-[#34ff85]"
                       >
-                        Kode Perbaikan
+                        {t.navFixes}
                       </button>
                       <button
                         type="button"
@@ -2617,7 +2663,7 @@ export default function App() {
                         }}
                         className="whitespace-nowrap rounded-lg border border-amber-400/50 bg-[#081a0c] px-3 py-1.5 text-xs font-medium text-amber-200 hover:border-[#00ff66] hover:text-[#00ff66]"
                       >
-                        URL Server
+                        {t.serverUrl}
                       </button>
                     </div>
                   </div>
@@ -2627,7 +2673,7 @@ export default function App() {
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
                       <label htmlFor="bulk-send-numbers" className="font-semibold text-[#86efac]">
-                        Daftar Nomor Tujuan (1 nomor per baris)
+                        {t.sendNumbersLabel}
                       </label>
                       <span
                         className={`font-semibold tabular-nums ${
@@ -2643,18 +2689,18 @@ export default function App() {
                       value={sendNumbersInput}
                       disabled={isSending}
                       onChange={(e) => setSendNumbersInput(e.target.value)}
-                      placeholder={'+6281234567890\n081234567891\n081234567892\n...maksimal 10 baris'}
+                      placeholder={t.sendNumbersPlaceholder}
                       className={`matrix-input w-full resize-y rounded-lg p-3.5 text-xs leading-relaxed tabular-nums disabled:opacity-60 ${
                         isSendCountExceeded ? '!border-red-500' : ''
                       }`}
                     />
                     {isSendCountExceeded ? (
                       <p className="text-[11px] text-red-400">
-                        Melebihi batas maksimal 10 nomor. Hapus {sendCount - 10} baris terlebih dahulu.
+                        {t.sendExceeded(sendCount - 10)}
                       </p>
                     ) : (
                       <p className="text-[11px] text-[#6ee7a0]/70">
-                        Format lokal (08...) atau internasional (+62...) otomatis diubah ke E.164 saat dikirim.
+                        {t.sendFormatNote}
                       </p>
                     )}
                   </div>
@@ -2662,10 +2708,10 @@ export default function App() {
                   <div className="flex flex-col space-y-2">
                     <div className="flex items-center justify-between text-xs">
                       <label htmlFor="bulk-send-message" className="font-semibold text-[#86efac]">
-                        Isi Pesan
+                        {t.sendMessageLabel}
                       </label>
                       <span className="text-[#6ee7a0]/70 tabular-nums">
-                        {sendMessageText.length} karakter
+                        {t.sendChars(sendMessageText.length)}
                       </span>
                     </div>
                     <textarea
@@ -2674,11 +2720,11 @@ export default function App() {
                       value={sendMessageText}
                       disabled={isSending}
                       onChange={(e) => setSendMessageText(e.target.value)}
-                      placeholder="Tulis pesan yang ingin dikirim ke semua nomor di sebelah kiri..."
+                      placeholder={t.sendMessagePlaceholder}
                       className="matrix-input w-full flex-1 resize-y rounded-lg p-3.5 text-xs leading-relaxed disabled:opacity-60"
                     />
                     <p className="text-[11px] text-[#6ee7a0]/70">
-                      Pesan dikirim satu per satu dengan jeda singkat 0,8 detik antar nomor.
+                      {t.sendDelayNote}
                     </p>
                   </div>
                 </div>
@@ -2704,7 +2750,7 @@ export default function App() {
                     className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-[#00ff66] px-5 py-2.5 text-xs font-bold text-[#031207] transition-colors hover:bg-[#34ff85] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Send className="h-3.5 w-3.5" />
-                    Kirim{sendCount > 0 && !isSendCountExceeded ? ` (${sendCount} Nomor)` : ''}
+                    {sendCount > 0 && !isSendCountExceeded ? t.sendBtnCount(sendCount) : t.sendBtn}
                   </button>
                   <button
                     type="button"
@@ -2713,7 +2759,7 @@ export default function App() {
                     className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-500/50 bg-red-950/60 px-4 py-2.5 text-xs font-medium text-red-200 hover:bg-red-900/70 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Square className="h-3.5 w-3.5" />
-                    Hentikan
+                    {t.stop}
                   </button>
                   <button
                     type="button"
@@ -2728,7 +2774,7 @@ export default function App() {
                     }}
                     className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-2.5 text-xs font-medium text-[#86efac] hover:border-[#00ff66] disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    Bersihkan
+                    {t.clear}
                   </button>
                 </div>
 
@@ -2736,7 +2782,7 @@ export default function App() {
                   <div className="space-y-3 border-t border-[#184a27] pt-5">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-[#86efac]">
-                        Progres Pengiriman Berurutan
+                        {t.sendProgressTitle}
                       </span>
                       <span className="text-[#00ff66] font-semibold tabular-nums">
                         {sendDoneCount} / {sendTotal} ({sendProgressPct}%)
@@ -2753,10 +2799,10 @@ export default function App() {
                       <table className="w-full text-xs">
                         <thead className="sticky top-0 border-b border-[#184a27] bg-[#091a0d]">
                           <tr>
-                            <th className="w-12 px-3 py-2.5 text-left font-semibold text-[#86efac]">No.</th>
-                            <th className="px-3 py-2.5 text-left font-semibold text-[#86efac]">Nomor Tujuan</th>
-                            <th className="w-32 px-3 py-2.5 text-left font-semibold text-[#86efac]">Status</th>
-                            <th className="px-3 py-2.5 text-left font-semibold text-[#86efac]">Keterangan</th>
+                            <th className="w-12 px-3 py-2.5 text-left font-semibold text-[#86efac]">{t.colNo}</th>
+                            <th className="px-3 py-2.5 text-left font-semibold text-[#86efac]">{t.colTargetNumber}</th>
+                            <th className="w-32 px-3 py-2.5 text-left font-semibold text-[#86efac]">{t.colStatus}</th>
+                            <th className="px-3 py-2.5 text-left font-semibold text-[#86efac]">{t.colDetail}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#103019]">
@@ -2790,12 +2836,12 @@ export default function App() {
                                 }`}
                               >
                                 {row.status === 'sent'
-                                  ? 'Terkirim'
+                                  ? t.sendSent
                                   : row.status === 'failed'
-                                    ? 'Gagal'
+                                    ? t.sendFailed
                                     : row.status === 'sending'
-                                      ? 'Mengirim...'
-                                      : 'Menunggu'}
+                                      ? t.sendSending
+                                      : t.sendPending}
                               </td>
                               <td className="px-3 py-2 text-[#a7f3d0]/80">{row.detail}</td>
                             </tr>
@@ -2823,8 +2869,8 @@ export default function App() {
                     <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-[#202c33] text-[#00a884]">
                       <MessageSquare className="h-8 w-8" />
                     </div>
-                    <h2 className="text-lg font-medium text-[#e9edef]">WhatsApp Web</h2>
-                    <p className="mt-2 text-xs text-[#8696a0]">{inboxLoadProgress.message}</p>
+                    <h2 className="text-lg font-medium text-[#e9edef]">{t.inboxLoadingTitle}</h2>
+                    <p className="mt-2 text-xs text-[#8696a0]">{translateServerStatus(inboxLoadProgress.message, lang)}</p>
                     <div className="mt-5 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-[#233138]">
                       <div
                         className="h-full rounded-full bg-[#00a884] transition-all duration-300"
@@ -2834,7 +2880,7 @@ export default function App() {
                     <p className="mt-2.5 text-[11px] font-medium text-[#00a884] tabular-nums">
                       {Math.max(6, inboxLoadProgress.percent)}%
                       {inboxLoadProgress.total > 0
-                        ? ` · ${inboxLoadProgress.current}/${inboxLoadProgress.total} chat`
+                        ? ` · ${inboxLoadProgress.current}/${inboxLoadProgress.total} ${t.inboxChatUnit}`
                         : ''}
                     </p>
                   </div>
@@ -2853,13 +2899,13 @@ export default function App() {
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#00a884] text-[#111b21]">
                           <MessageSquare className="h-4.5 w-4.5" />
                         </div>
-                        <h2 className="truncate text-[16px] font-semibold text-[#e9edef]">Chat</h2>
+                        <h2 className="truncate text-[16px] font-semibold text-[#e9edef]">{t.inboxChatHeading}</h2>
                       </div>
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => setShowInboxNewChatBar((v) => !v)}
-                          title="Mulai chat via nomor HP"
+                          title={t.inboxStartPhoneTitle}
                           className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
                             showInboxNewChatBar
                               ? 'bg-[#2a3942] text-[#00a884]'
@@ -2872,7 +2918,7 @@ export default function App() {
                           type="button"
                           onClick={handleRefreshInboxChats}
                           disabled={!isSocketConnected || !isWhatsAppReady || inboxLoadingChats}
-                          title="Segarkan daftar chat"
+                          title={t.inboxRefreshTitle}
                           className="flex h-9 w-9 items-center justify-center rounded-full text-[#aebac1] transition hover:bg-[#2a3942] hover:text-[#e9edef] disabled:opacity-40"
                         >
                           <RefreshCw className={`h-[18px] w-[18px] ${inboxLoadingChats ? 'animate-spin' : ''}`} />
@@ -2881,7 +2927,7 @@ export default function App() {
                           href="https://web.whatsapp.com"
                           target="_blank"
                           rel="noopener noreferrer"
-                          title="Buka web.whatsapp.com di tab baru (WhatsApp memblokir iframe)"
+                          title={t.inboxOpenWebTitle}
                           className="flex h-9 w-9 items-center justify-center rounded-full text-[#aebac1] transition hover:bg-[#2a3942] hover:text-[#00a884]"
                         >
                           <ExternalLink className="h-[18px] w-[18px]" />
@@ -2903,7 +2949,7 @@ export default function App() {
                             type="text"
                             value={inboxOpenPhone}
                             onChange={(e) => setInboxOpenPhone(sanitizePrefixInput(e.target.value, true))}
-                            placeholder="Nomor HP: +62812..."
+                            placeholder={t.inboxPhonePlaceholder}
                             className="min-w-0 flex-1 rounded-lg bg-[#202c33] px-3 py-1.5 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none focus:ring-1 focus:ring-[#00a884] tabular-nums"
                           />
                           <button
@@ -2911,7 +2957,7 @@ export default function App() {
                             disabled={!isSocketConnected || !isWhatsAppReady || !inboxOpenPhone.trim()}
                             className="whitespace-nowrap rounded-lg bg-[#00a884] px-3 py-1.5 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c] disabled:opacity-40"
                           >
-                            Buka
+                            {t.inboxOpenBtn}
                           </button>
                         </form>
                       )}
@@ -2922,7 +2968,7 @@ export default function App() {
                           type="text"
                           value={inboxSearchQuery}
                           onChange={(e) => setInboxSearchQuery(e.target.value)}
-                          placeholder="Cari atau mulai chat baru"
+                          placeholder={t.inboxSearchPlaceholder}
                           className="w-full bg-transparent px-3 py-1.5 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none"
                         />
                         {inboxSearchQuery && (
@@ -2930,7 +2976,7 @@ export default function App() {
                             type="button"
                             onClick={() => setInboxSearchQuery('')}
                             className="mr-2 text-[#8696a0] hover:text-[#e9edef]"
-                            aria-label="Hapus pencarian"
+                            aria-label={t.inboxClearSearch}
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -2940,9 +2986,9 @@ export default function App() {
                       <div className="flex items-center gap-1.5 pb-0.5">
                         {(
                           [
-                            { id: 'all', label: 'Semua' },
-                            { id: 'unread', label: 'Belum dibaca' },
-                            { id: 'groups', label: 'Grup' },
+                            { id: 'all', label: t.inboxFilterAll },
+                            { id: 'unread', label: t.inboxFilterUnread },
+                            { id: 'groups', label: t.inboxFilterGroups },
                           ] as const
                         ).map((tab) => {
                           const active = inboxFilter === tab.id;
@@ -2970,13 +3016,13 @@ export default function App() {
                         <div className="flex flex-col items-center justify-center gap-2 p-8 text-center text-[13px] text-[#8696a0]">
                           <QrCode className="h-8 w-8 text-[#00a884]/70" />
                           <p>
-                            Pindai QR Code WhatsApp terlebih dahulu di tab{' '}
-                            <strong className="text-[#e9edef]">Semua Alat</strong> untuk membuka chat Anda.
+                            {t.inboxNeedQrPrefix}{' '}
+                            <strong className="text-[#e9edef]">{t.navTools}</strong> {t.inboxNeedQrSuffix}
                           </p>
                         </div>
                       ) : filteredInboxChats.length === 0 ? (
                         <div className="p-8 text-center text-[13px] text-[#8696a0]">
-                          Tidak ada percakapan ditemukan.
+                          {t.inboxNoChats}
                         </div>
                       ) : (
                         filteredInboxChats.map((chat) => {
@@ -3025,7 +3071,7 @@ export default function App() {
                                       <CheckCheck className="h-[15px] w-[15px] shrink-0 text-[#53bdeb]" />
                                     )}
                                     <span className="truncate">
-                                      {chat.lastMessagePreview || 'Belum ada pesan'}
+                                      {chat.lastMessagePreview || t.inboxNoMessages}
                                     </span>
                                   </p>
                                   {chat.unreadCount > 0 && (
@@ -3053,9 +3099,9 @@ export default function App() {
                         <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-full bg-[#111b21] text-[#00a884]">
                           <MessageSquare className="h-9 w-9" />
                         </div>
-                        <h3 className="text-[24px] font-light text-[#e9edef]">WhatsApp Web Langsung</h3>
+                        <h3 className="text-[24px] font-light text-[#e9edef]">{t.inboxWelcomeTitle}</h3>
                         <p className="mt-2.5 max-w-md text-[13px] leading-relaxed text-[#8696a0]">
-                          Pilih percakapan di daftar kiri atau klik ikon tambah kontak untuk membuka nomor HP tertentu. Riwayat chat, foto, video, dan balasan terhubung langsung ke akun WhatsApp Anda.
+                          {t.inboxWelcomeDesc}
                         </p>
                         <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
                           <button
@@ -3064,7 +3110,7 @@ export default function App() {
                             className="inline-flex items-center gap-1.5 rounded-full bg-[#00a884] px-4 py-2 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c]"
                           >
                             <UserPlus className="h-3.5 w-3.5" />
-                            Buka Chat via Nomor HP
+                            {t.inboxOpenByPhone}
                           </button>
                           <a
                             href="https://web.whatsapp.com"
@@ -3072,12 +3118,12 @@ export default function App() {
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1.5 rounded-full border border-[#3b4a54] bg-[#111b21] px-4 py-2 text-xs font-medium text-[#e9edef] hover:border-[#00a884] hover:text-[#00a884]"
                           >
-                            Buka web.whatsapp.com
+                            {t.inboxOpenWaWeb}
                             <ExternalLink className="h-3.5 w-3.5" />
                           </a>
                         </div>
                         <p className="mt-6 text-[11px] text-[#667781]">
-                          Halaman resmi web.whatsapp.com memblokir iframe (X-Frame-Options: DENY), sehingga antarmuka ini menampilkan sesi WhatsApp Anda secara langsung.
+                          {t.inboxIframeNote}
                         </p>
                       </div>
                     ) : (
@@ -3089,7 +3135,7 @@ export default function App() {
                               type="button"
                               onClick={() => setMobileShowChatPanel(false)}
                               className="rounded-full p-1.5 text-[#aebac1] hover:bg-[#2a3942] lg:hidden"
-                              aria-label="Kembali ke daftar chat"
+                              aria-label={t.inboxBackToList}
                             >
                               <ChevronLeft className="h-5 w-5" />
                             </button>
@@ -3105,15 +3151,15 @@ export default function App() {
                                         subtitle: activeChatInfo.phoneDigits
                                           ? `+${activeChatInfo.phoneDigits}`
                                           : activeChatInfo.isGroup
-                                            ? 'Grup WhatsApp'
-                                            : 'Kontak WhatsApp',
+                                            ? t.inboxGroup
+                                            : t.inboxContact,
                                         waLinkDigits: activeChatInfo.phoneDigits || undefined,
                                       },
                                     ],
                                     0,
                                   )
                                 }
-                                title="Lihat foto profil"
+                                title={t.viewPhoto}
                                 className="shrink-0 cursor-zoom-in rounded-full focus:outline-none focus:ring-2 focus:ring-[#00a884]"
                               >
                                 <img
@@ -3150,7 +3196,7 @@ export default function App() {
                                 </a>
                               ) : (
                                 <p className="text-[12px] text-[#8696a0]">
-                                  {activeChatInfo.isGroup ? 'Grup WhatsApp' : 'Kontak WhatsApp'}
+                                  {activeChatInfo.isGroup ? t.inboxGroup : t.inboxContact}
                                 </p>
                               )}
                             </div>
@@ -3169,7 +3215,7 @@ export default function App() {
                               }}
                               disabled={inboxLoadingMessages}
                               className="flex h-9 w-9 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef] disabled:opacity-40"
-                              title="Muat ulang pesan"
+                              title={t.inboxReloadMessages}
                             >
                               <RefreshCw className={`h-[18px] w-[18px] ${inboxLoadingMessages ? 'animate-spin' : ''}`} />
                             </button>
@@ -3187,8 +3233,8 @@ export default function App() {
                                 className="rounded-lg bg-[#182229] px-3.5 py-1.5 text-[12px] text-[#00a884] shadow hover:bg-[#202c33] disabled:opacity-50"
                               >
                                 {inboxLoadingMessages
-                                  ? 'Memuat riwayat...'
-                                  : 'Muat riwayat lebih lama'}
+                                  ? t.inboxLoadingOlder
+                                  : t.inboxLoadOlder}
                               </button>
                             </div>
                           )}
@@ -3196,12 +3242,12 @@ export default function App() {
                           {inboxLoadingMessages && inboxMessages.length === 0 ? (
                             <div className="flex h-full min-h-[260px] flex-col items-center justify-center gap-3 text-center">
                               <Loader2 className="h-8 w-8 animate-spin text-[#00a884]" />
-                              <p className="text-[13px] text-[#8696a0]">Memuat riwayat pesan...</p>
+                              <p className="text-[13px] text-[#8696a0]">{t.inboxLoadingMessages}</p>
                             </div>
                           ) : inboxMessages.length === 0 ? (
                             <div className="flex justify-center py-8">
                               <span className="rounded-lg bg-[#182229] px-3 py-1.5 text-[12px] text-[#8696a0]">
-                                Belum ada riwayat pesan di percakapan ini.
+                                {t.inboxNoHistory}
                               </span>
                             </div>
                           ) : (
@@ -3268,7 +3314,7 @@ export default function App() {
                                                         {
                                                           url: media.dataUrl as string,
                                                           label: msg.fromMe
-                                                            ? 'Anda'
+                                                            ? t.inboxYou
                                                             : msg.senderName || activeChatInfo.name,
                                                           subtitle: msg.body || formatMessageTime(msg.timestamp),
                                                           waLinkDigits:
@@ -3282,11 +3328,11 @@ export default function App() {
                                                 )
                                               }
                                               className="block cursor-zoom-in overflow-hidden rounded-md"
-                                              title="Klik untuk memperbesar foto"
+                                              title={t.inboxZoomPhoto}
                                             >
                                               <img
                                                 src={media.dataUrl}
-                                                alt={msg.body || 'Foto WhatsApp'}
+                                                alt={msg.body || t.inboxChatPhoto}
                                                 className={
                                                   msg.type === 'sticker'
                                                     ? 'h-32 w-32 object-contain'
@@ -3297,7 +3343,7 @@ export default function App() {
                                           ) : media?.loading ? (
                                             <div className="flex items-center gap-2 rounded-md bg-black/25 px-3 py-2 text-[12px] text-[#d1d7db]">
                                               <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00a884]" />
-                                              Memuat foto...
+                                              {t.inboxLoadingPhoto}
                                             </div>
                                           ) : (
                                             <button
@@ -3306,7 +3352,7 @@ export default function App() {
                                               className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-2 text-[12px] text-[#e9edef] hover:bg-black/35"
                                             >
                                               <ImageIcon className="h-3.5 w-3.5 text-[#00a884]" />
-                                              {media?.error ? 'Muat ulang foto' : 'Muat Foto'}
+                                              {media?.error ? t.inboxReloadPhoto : t.inboxLoadPhoto}
                                             </button>
                                           )}
                                           {media?.error && (
@@ -3332,13 +3378,13 @@ export default function App() {
                                                 className="inline-flex items-center gap-1 text-[11px] text-[#53bdeb] hover:underline"
                                               >
                                                 <Download className="h-3 w-3" />
-                                                Unduh Video
+                                                {t.inboxDownloadVideo}
                                               </a>
                                             </div>
                                           ) : media?.loading ? (
                                             <div className="flex items-center gap-2 rounded-md bg-black/25 px-3 py-2 text-[12px] text-[#d1d7db]">
                                               <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00a884]" />
-                                              Mengunduh video...
+                                              {t.inboxDownloadingVideo}
                                             </div>
                                           ) : (
                                             <button
@@ -3347,7 +3393,7 @@ export default function App() {
                                               className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-2 text-[12px] font-medium text-[#e9edef] hover:bg-black/35"
                                             >
                                               <Film className="h-3.5 w-3.5 text-[#00a884]" />
-                                              {media?.error ? 'Muat ulang Video' : 'Putar / Muat Video'}
+                                              {media?.error ? t.inboxReloadVideo : t.inboxLoadVideo}
                                             </button>
                                           )}
                                           {media?.error && (
@@ -3369,7 +3415,7 @@ export default function App() {
                                               className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-1.5 text-[12px] text-[#e9edef] hover:bg-black/35 disabled:opacity-50"
                                             >
                                               <Play className="h-3.5 w-3.5 text-[#00a884]" />
-                                              {media?.loading ? 'Memuat audio...' : 'Putar Pesan Suara'}
+                                              {media?.loading ? t.inboxLoadingAudio : t.inboxPlayAudio}
                                             </button>
                                           )}
                                           {media?.error && (
@@ -3384,11 +3430,11 @@ export default function App() {
                                           {media?.dataUrl ? (
                                             <a
                                               href={media.dataUrl}
-                                              download={media.filename || msg.filename || 'dokumen'}
+                                              download={media.filename || msg.filename || 'document'}
                                               className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-1.5 text-[12px] text-[#53bdeb] hover:bg-black/35"
                                             >
                                               <Download className="h-3.5 w-3.5" />
-                                              {media.filename || msg.filename || 'Unduh Dokumen'}
+                                              {media.filename || msg.filename || t.inboxDownloadDoc}
                                             </a>
                                           ) : (
                                             <button
@@ -3399,8 +3445,8 @@ export default function App() {
                                             >
                                               <Download className="h-3.5 w-3.5 text-[#00a884]" />
                                               {media?.loading
-                                                ? 'Mengunduh...'
-                                                : msg.filename || 'Unduh Dokumen'}
+                                                ? t.inboxDownloadingDoc
+                                                : msg.filename || t.inboxDownloadDoc}
                                             </button>
                                           )}
                                         </div>
@@ -3415,10 +3461,10 @@ export default function App() {
                                           type="button"
                                           onClick={() => setInboxReplyTarget(msg)}
                                           className="inline-flex items-center gap-0.5 text-[#ffffff99] opacity-0 transition group-hover:opacity-100 hover:text-[#e9edef] focus:opacity-100"
-                                          title="Balas pesan ini"
+                                          title={t.inboxReplyThis}
                                         >
                                           <Reply className="h-3 w-3" />
-                                          Balas
+                                          {t.inboxReply}
                                         </button>
                                         <span className="inline-flex items-center gap-0.5 tabular-nums">
                                           {formatMessageTime(msg.timestamp)}
@@ -3444,17 +3490,17 @@ export default function App() {
                           {inboxReplyTarget && (
                             <div className="flex items-center justify-between gap-2 rounded-lg border-l-4 border-[#00a884] bg-[#182229] px-3 py-1.5 text-[12px] text-[#d1d7db]">
                               <span className="truncate">
-                                Membalas:{' '}
+                                {t.inboxReplyingTo}{' '}
                                 <strong className="text-[#e9edef]">
                                   {inboxReplyTarget.body ||
-                                    (inboxReplyTarget.hasMedia ? `[${inboxReplyTarget.type}]` : 'Pesan')}
+                                    (inboxReplyTarget.hasMedia ? `[${inboxReplyTarget.type}]` : t.inboxMessageWord)}
                                 </strong>
                               </span>
                               <button
                                 type="button"
                                 onClick={() => setInboxReplyTarget(null)}
                                 className="shrink-0 text-[#8696a0] hover:text-[#e9edef]"
-                                aria-label="Batalkan kutipan"
+                                aria-label={t.inboxCancelQuote}
                               >
                                 <X className="h-4 w-4" />
                               </button>
@@ -3471,7 +3517,7 @@ export default function App() {
                                   handleSendInboxReply();
                                 }
                               }}
-                              placeholder="Ketik pesan"
+                              placeholder={t.inboxTypeMessage}
                               className="max-h-28 min-h-[42px] flex-1 resize-none rounded-lg bg-[#2a3942] px-3.5 py-2.5 text-[14px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none focus:ring-1 focus:ring-[#00a884]"
                             />
                             <button
@@ -3483,8 +3529,8 @@ export default function App() {
                                 !isWhatsAppReady
                               }
                               className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] transition hover:bg-[#06cf9c] disabled:opacity-40"
-                              title="Kirim pesan"
-                              aria-label="Kirim pesan"
+                              title={t.inboxSendMessage}
+                              aria-label={t.inboxSendMessage}
                             >
                               {inboxSendingReply ? (
                                 <Loader2 className="h-4.5 w-4.5 animate-spin" />
@@ -3504,24 +3550,24 @@ export default function App() {
             /* Halaman Terpisah: Kode Perbaikan */
             <div className="space-y-6">
               <section className="matrix-panel rounded-xl p-6">
-                <h2 className="text-lg font-bold text-[#00ff66]">Cara Menjalankan Otomatis (Windows / Linux / macOS)</h2>
+                <h2 className="text-lg font-bold text-[#00ff66]">{t.fixesRunTitle}</h2>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#a7f3d0]/85">
-                  Di proyek utama, cukup jalankan perintah berikut. Skrip otomatis mendeteksi OS dan browser bawaan (Chrome, Edge, Brave, atau Chromium), memasang modul WhatsApp jika belum ada, dan mengompilasi ulang seluruh kode:
+                  {t.fixesRunIntro}
                 </p>
                 <div className="mt-4 rounded-lg border border-[#1a522b] bg-[#040c06] p-4 text-xs leading-relaxed text-[#00ff66]">
                   <div>$ npm run setup</div>
                   <div>$ npm start</div>
                 </div>
                 <p className="mt-3 text-xs leading-relaxed text-[#6ee7a0]/85">
-                  Jika Anda memakai 3 file terpisah di bawah ini (folder <code className="text-[#00ff66]">fixed-standalone</code>), masuk dulu ke folder tersebut lalu jalankan <code className="text-[#00ff66]">npm install &amp;&amp; npm start</code>. Setelah berjalan, buka <strong>http://localhost:3000</strong> langsung di browser komputer Anda, atau klik <strong>URL Server</strong> lalu pilih <strong>Pakai localhost:3000</strong>.
+                  {t.fixesStandaloneIntro}
                 </p>
               </section>
 
               <section className="matrix-panel rounded-xl p-6 space-y-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <h2 className="text-base font-bold text-[#00ff66]">File Kode Siap Pakai</h2>
-                    <p className="mt-0.5 text-xs text-[#6ee7a0]/75">Tinjau, salin, atau unduh file perbaikan langsung.</p>
+                    <h2 className="text-base font-bold text-[#00ff66]">{t.fixesFilesTitle}</h2>
+                    <p className="mt-0.5 text-xs text-[#6ee7a0]/75">{t.fixesFilesSubtitle}</p>
                   </div>
                   <div className="flex flex-wrap gap-1 rounded-lg border border-[#184a27] bg-[#040c06] p-1">
                     {(['server.js', 'index.html', 'package.json'] as StandaloneName[]).map((name) => (
@@ -3557,21 +3603,21 @@ export default function App() {
                       className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-medium text-[#86efac] hover:border-[#00ff66]"
                     >
                       {copiedKey === 'code-view' ? <Check className="h-3.5 w-3.5 text-[#00ff66]" /> : <Copy className="h-3.5 w-3.5" />}
-                      {copiedKey === 'code-view' ? 'Tersalin' : 'Salin Kode'}
+                      {copiedKey === 'code-view' ? t.copied : t.fixesCopyCode}
                     </button>
                     <a
                       href={`/api/fixed-files/${encodeURIComponent(selectedFileCode)}?download=1`}
                       className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#00ff66] px-3 py-1.5 text-xs font-bold text-[#031207] hover:bg-[#34ff85]"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      Unduh {selectedFileCode}
+                      {t.fixesDownload} {selectedFileCode}
                     </a>
                   </div>
                 </div>
 
                 <div className="max-h-[420px] overflow-auto rounded-lg border border-[#184a27] bg-[#020603] p-4">
                   <pre className="text-xs leading-relaxed text-[#86efac]">
-                    {loadingCode ? 'Memuat isi file...' : codeContent}
+                    {loadingCode ? t.fixesLoadingCode : codeContent}
                   </pre>
                 </div>
               </section>
@@ -3579,8 +3625,8 @@ export default function App() {
               <section className="matrix-panel rounded-xl p-6 space-y-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <h2 className="text-base font-bold text-[#00ff66]">Daftar Bug yang Diperbaiki ({visibleFixes.length})</h2>
-                    <p className="mt-0.5 text-xs text-[#6ee7a0]/75">Perubahan pada server.js, index.html, dan package.json.</p>
+                    <h2 className="text-base font-bold text-[#00ff66]">{t.fixesListTitle(visibleFixes.length)}</h2>
+                    <p className="mt-0.5 text-xs text-[#6ee7a0]/75">{t.fixesListSubtitle}</p>
                   </div>
                   <div className="flex flex-wrap gap-1 rounded-lg border border-[#184a27] bg-[#040c06] p-1">
                     {(['semua', 'server.js', 'index.html', 'package.json'] as FileFilter[]).map((item) => (
@@ -3594,7 +3640,7 @@ export default function App() {
                             : 'text-[#86efac] hover:bg-[#0d2814]'
                         }`}
                       >
-                        {item === 'semua' ? 'Semua' : item}
+                        {item === 'semua' ? t.fixesAll : item}
                       </button>
                     ))}
                   </div>
@@ -3610,10 +3656,10 @@ export default function App() {
                       </div>
                       <h3 className="mt-1 text-sm font-semibold text-[#ecfdf5]">{bug.title}</h3>
                       <p className="mt-1.5 text-xs leading-relaxed text-[#a7f3d0]/80">
-                        <span className="font-semibold text-[#d1fae5]">Masalah:</span> {bug.problem}
+                        <span className="font-semibold text-[#d1fae5]">{t.fixesProblem}</span> {bug.problem}
                       </p>
                       <p className="mt-1 text-xs leading-relaxed text-[#a7f3d0]/90">
-                        <span className="font-semibold text-[#00ff66]">Perbaikan:</span> {bug.fix}
+                        <span className="font-semibold text-[#00ff66]">{t.fixesFix}</span> {bug.fix}
                       </p>
                     </article>
                   ))}
@@ -3641,7 +3687,7 @@ export default function App() {
                 type="button"
                 onClick={() => setConfirmState((prev) => ({ ...prev, open: false }))}
                 className="rounded p-1 text-[#86efac] hover:bg-[#0d2814]"
-                aria-label="Tutup"
+                aria-label={t.close}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -3653,7 +3699,7 @@ export default function App() {
                 onClick={() => setConfirmState((prev) => ({ ...prev, open: false }))}
                 className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-2 text-xs text-[#86efac] hover:border-[#00ff66]"
               >
-                Batal
+                {t.cancel}
               </button>
               <button
                 type="button"
@@ -3687,24 +3733,24 @@ export default function App() {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 id="server-modal-title" className="text-sm font-bold text-[#00ff66]">
-                  Konfigurasi URL Server Backend
+                  {t.serverModalTitle}
                 </h2>
                 <p className="mt-1 text-xs text-[#6ee7a0]/80">
-                  Arahkan ke server lokal yang menjalankan server.js (contoh: http://localhost:3000).
+                  {t.serverModalDesc}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setServerModalOpen(false)}
                 className="rounded p-1 text-[#86efac] hover:bg-[#0d2814]"
-                aria-label="Tutup"
+                aria-label={t.close}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div>
               <label htmlFor="backend-url-input" className="mb-1.5 block text-xs text-[#86efac]">
-                Alamat Server Socket.IO
+                {t.serverInputLabel}
               </label>
               <input
                 id="backend-url-input"
@@ -3730,14 +3776,14 @@ export default function App() {
                   }}
                   className="whitespace-nowrap text-xs font-semibold text-[#00ff66] hover:underline"
                 >
-                  Pakai localhost:3000
+                  {t.useLocalhost}
                 </button>
                 <button
                   type="button"
                   onClick={handleResetServerUrl}
                   className="whitespace-nowrap text-xs text-[#6ee7a0] hover:text-[#00ff66] hover:underline"
                 >
-                  Gunakan default
+                  {t.useDefault}
                 </button>
               </div>
               <div className="flex items-center gap-2">
@@ -3746,14 +3792,14 @@ export default function App() {
                   onClick={() => setServerModalOpen(false)}
                   className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-2 text-xs text-[#86efac]"
                 >
-                  Batal
+                  {t.cancel}
                 </button>
                 <button
                   type="button"
                   onClick={handleSaveServerUrl}
                   className="whitespace-nowrap rounded-lg bg-[#00ff66] px-4 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85]"
                 >
-                  Simpan & Sambungkan
+                  {t.saveConnect}
                 </button>
               </div>
             </div>
@@ -3772,31 +3818,29 @@ export default function App() {
           <div className="matrix-panel w-full max-w-md rounded-xl p-6 space-y-4">
             <div className="flex items-start justify-between gap-4">
               <h3 id="install-modal-title" className="text-sm font-bold text-[#00ff66]">
-                {isIOSDevice ? 'Pasang di iPhone / iPad' : 'Pasang sebagai Aplikasi Desktop PC'}
+                {isIOSDevice ? t.installIosTitle : t.installDesktopTitle}
               </h3>
               <button
                 type="button"
                 onClick={() => setInstallGuideOpen(false)}
                 className="rounded p-1 text-[#86efac] hover:bg-[#0d2814]"
-                aria-label="Tutup"
+                aria-label={t.close}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             {isIOSDevice ? (
               <ol className="list-decimal space-y-2 pl-5 text-xs leading-relaxed text-[#a7f3d0]">
-                <li>Ketuk tombol <strong>Bagikan</strong> di Safari.</li>
-                <li>Gulir ke bawah lalu pilih <strong>Tambahkan ke Layar Utama</strong>.</li>
+                <li>{t.installIosStep1}</li>
+                <li>{t.installIosStep2}</li>
               </ol>
             ) : (
               <div className="space-y-3 text-xs leading-relaxed text-[#a7f3d0]">
-                <p>
-                  Browser ini sedang memblokir popup install otomatis (biasanya terjadi jika dibuka di dalam pratinjau). Untuk memasang langsung ke Desktop PC:
-                </p>
+                <p>{t.installDesktopIntro}</p>
                 <ol className="list-decimal space-y-2 pl-5">
-                  <li>Salin URL aplikasi lalu buka di tab baru <strong>Google Chrome</strong> atau <strong>Microsoft Edge</strong>.</li>
-                  <li>Klik tombol <strong>Install PC</strong> di kanan atas, atau klik ikon install di sisi kanan bilah alamat browser.</li>
-                  <li>Klik <strong>Install</strong> — aplikasi akan muncul di Desktop / Start Menu dan berjalan di jendela terpisah.</li>
+                  <li>{t.installDesktopStep1}</li>
+                  <li>{t.installDesktopStep2}</li>
+                  <li>{t.installDesktopStep3}</li>
                 </ol>
               </div>
             )}
@@ -3812,7 +3856,7 @@ export default function App() {
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
-                  {copiedKey === 'install-url' ? 'URL Tersalin' : 'Salin URL Aplikasi'}
+                  {copiedKey === 'install-url' ? t.urlCopied : t.copyAppUrl}
                 </button>
               )}
               <button
@@ -3820,7 +3864,7 @@ export default function App() {
                 onClick={() => setInstallGuideOpen(false)}
                 className="ml-auto whitespace-nowrap rounded-lg bg-[#00ff66] px-4 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85]"
               >
-                Mengerti
+                {t.gotIt}
               </button>
             </div>
           </div>
@@ -3864,15 +3908,15 @@ export default function App() {
                     )}
                   </div>
                   <p className="truncate text-[11px] text-[#6ee7a0]/75">
-                    {currentPreviewItem.subtitle || 'Pratinjau Foto WhatsApp'}
+                    {currentPreviewItem.subtitle || t.photoPreviewSub}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setPreviewGallery(null)}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#1e5c31] bg-[#0a1d0e] text-[#86efac] transition hover:border-[#00ff66] hover:bg-[#0d2814] hover:text-[#ecfdf5]"
-                  aria-label="Tutup pratinjau foto"
-                  title="Tutup (Esc)"
+                  aria-label={t.close}
+                  title={t.photoCloseTitle}
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -3883,8 +3927,8 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => stepPhotoPreview(-1)}
-                    aria-label="Foto sebelumnya"
-                    title="Sebelumnya (Panah Kiri)"
+                    aria-label={t.photoPrev}
+                    title={t.photoPrev}
                     className="absolute left-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#1e5c31] bg-[#061409]/90 text-[#86efac] shadow-lg transition hover:border-[#00ff66] hover:bg-[#0d2814] hover:text-[#00ff66]"
                   >
                     <ChevronLeft className="h-5 w-5" />
@@ -3894,20 +3938,20 @@ export default function App() {
                 {safeSrc ? (
                   <img
                     src={safeSrc}
-                    alt={`Foto ${currentPreviewItem.label}`}
+                    alt={`${currentPreviewItem.label}`}
                     referrerPolicy="no-referrer"
                     className="max-h-[68vh] max-w-full rounded-lg border border-[#184a27] object-contain"
                   />
                 ) : (
-                  <p className="text-xs text-red-400">Gambar tidak dapat ditampilkan.</p>
+                  <p className="text-xs text-red-400">{t.photoLoadError}</p>
                 )}
 
                 {hasMultiple && (
                   <button
                     type="button"
                     onClick={() => stepPhotoPreview(1)}
-                    aria-label="Foto berikutnya"
-                    title="Berikutnya (Panah Kanan)"
+                    aria-label={t.photoNext}
+                    title={t.photoNext}
                     className="absolute right-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#1e5c31] bg-[#061409]/90 text-[#86efac] shadow-lg transition hover:border-[#00ff66] hover:bg-[#0d2814] hover:text-[#00ff66]"
                   >
                     <ChevronRight className="h-5 w-5" />
@@ -3938,7 +3982,7 @@ export default function App() {
                       className="inline-flex items-center gap-1.5 rounded-md border border-[#1e5c31] bg-[#081a0c] px-2.5 py-1 text-xs font-medium text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66]"
                     >
                       <MessageSquare className="h-3.5 w-3.5" />
-                      Buka Chat
+                      {t.openChat}
                     </button>
                   )}
                   {safeSrc && /^https?:\/\//i.test(safeSrc) && (
@@ -3948,7 +3992,7 @@ export default function App() {
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 text-xs text-[#6ee7a0] hover:text-[#00ff66] hover:underline"
                     >
-                      Gambar Asli
+                      {t.originalImage}
                       <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   )}
@@ -3963,14 +4007,14 @@ export default function App() {
                         className="inline-flex items-center gap-1 rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-semibold text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66]"
                       >
                         <ChevronLeft className="h-3.5 w-3.5" />
-                        Back
+                        {t.back}
                       </button>
                       <button
                         type="button"
                         onClick={() => stepPhotoPreview(1)}
                         className="inline-flex items-center gap-1 rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-semibold text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66]"
                       >
-                        Next
+                        {t.next}
                         <ChevronRight className="h-3.5 w-3.5" />
                       </button>
                     </>
@@ -3980,7 +4024,7 @@ export default function App() {
                     onClick={() => setPreviewGallery(null)}
                     className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3.5 py-1.5 text-xs font-semibold text-[#86efac] hover:border-[#00ff66] hover:text-[#ecfdf5]"
                   >
-                    Tutup
+                    {t.close}
                   </button>
                 </div>
               </div>
@@ -3993,7 +4037,7 @@ export default function App() {
       {!isOnline && (
         <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-lg border border-amber-500/60 bg-amber-950/95 px-3.5 py-2 text-xs font-medium text-amber-200 shadow-lg">
           <span className="h-2 w-2 rounded-full bg-amber-400" />
-          Mode Offline — Antarmuka tersimpan tetap dapat dibuka.
+          {t.offlineNotice}
         </div>
       )}
     </div>

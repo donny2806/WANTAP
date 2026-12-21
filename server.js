@@ -142,6 +142,70 @@ async function startServer() {
     ownerSocketId: null,
     cancelRequested: false
   };
+  function isTransientPuppeteerError(err) {
+    const msg = err instanceof Error ? err.message : String(err ?? "");
+    return /detached Frame|Execution context was destroyed|Target closed|Session closed|Protocol error|browser has disconnected|page has been closed|frame was detached/i.test(
+      msg
+    );
+  }
+  async function removeDirSafely(targetDir, retries = 3) {
+    for (let attempt = 1; attempt <= retries; attempt++) {
+      try {
+        if (fs.existsSync(targetDir)) {
+          fs.rmSync(targetDir, { recursive: true, force: true });
+        }
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (attempt < retries) {
+          await new Promise((r) => setTimeout(r, 700));
+        } else {
+          console.warn(`[WARN] Gagal menghapus folder ${path.basename(targetDir)}: ${msg}`);
+        }
+      }
+    }
+    return false;
+  }
+  let isRecoveringFromCrash = false;
+  function handleTransientPuppeteerCrash(source, err) {
+    const msg = err instanceof Error ? err.message : String(err ?? "");
+    console.warn(`[WARN] Gangguan frame Puppeteer (${source}) ditangani tanpa mematikan server: ${msg}`);
+    if (isRecoveringFromCrash || !engineAvailable) return;
+    isRecoveringFromCrash = true;
+    cancelActiveScan("Koneksi browser WhatsApp terputus sementara.");
+    cancelActiveSend("Koneksi browser WhatsApp terputus sementara.");
+    profilePicCache.clear();
+    isClientReady = false;
+    isInitializingClient = false;
+    latestQrDataUrl = null;
+    if (connectionState !== "disconnected") {
+      connectionState = "disconnected";
+      io.emit("whatsapp_disconnected", {
+        reason: "Sesi browser WhatsApp terputus. Menyiapkan koneksi ulang..."
+      });
+    }
+    safeDestroyClient().catch(() => {
+    }).finally(() => {
+      isRecoveringFromCrash = false;
+      scheduleReconnect(3e3);
+    });
+  }
+  process.on("unhandledRejection", (reason) => {
+    if (isTransientPuppeteerError(reason)) {
+      handleTransientPuppeteerCrash("unhandledRejection", reason);
+      return;
+    }
+    const msg = reason instanceof Error ? reason.message : String(reason);
+    console.error("[ERROR] Unhandled promise rejection:", msg);
+  });
+  process.on("uncaughtException", (err) => {
+    if (isTransientPuppeteerError(err)) {
+      handleTransientPuppeteerCrash("uncaughtException", err);
+      return;
+    }
+    console.error("[FATAL] Uncaught exception:", err);
+    process.exit(1);
+  });
   function clearReconnectTimer() {
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);
@@ -647,11 +711,24 @@ async function startServer() {
     if (!client) return;
     const instance = client;
     client = null;
-    try {
-      await instance.destroy();
-    } catch (err) {
+    const destroyTask = Promise.resolve().then(() => instance.destroy()).catch((err) => {
       const msg = err instanceof Error ? err.message : String(err);
-      console.warn("Peringatan saat menghancurkan klien WhatsApp:", msg);
+      if (!isTransientPuppeteerError(err)) {
+        console.warn("Peringatan saat menghancurkan klien WhatsApp:", msg);
+      }
+    });
+    const timeoutTask = new Promise((resolve) => setTimeout(resolve, 6e3));
+    await Promise.race([destroyTask, timeoutTask]);
+    try {
+      const browser = instance.pupBrowser;
+      if (browser && typeof browser.close === "function") {
+        await Promise.race([
+          browser.close().catch(() => {
+          }),
+          new Promise((resolve) => setTimeout(resolve, 2500))
+        ]);
+      }
+    } catch {
     }
   }
   async function initializeWhatsAppClient({ forceRestart = false } = {}) {
@@ -829,6 +906,7 @@ async function startServer() {
     instance.on("disconnected", async (rawReason) => {
       if (client !== instance) return;
       const reason = String(rawReason || "Terputus");
+      const isLogout = /LOGOUT/i.test(reason);
       console.log("Klien WhatsApp terputus:", reason);
       cancelActiveScan("Koneksi WhatsApp terputus.");
       cancelActiveSend("Koneksi WhatsApp terputus.");
@@ -837,9 +915,15 @@ async function startServer() {
       isInitializingClient = false;
       latestQrDataUrl = null;
       connectionState = "disconnected";
-      io.emit("whatsapp_disconnected", { reason });
+      io.emit("whatsapp_disconnected", {
+        reason: isLogout ? "LOGOUT \u2014 Sesi berakhir. Menyiapkan QR Code baru..." : reason
+      });
       await safeDestroyClient();
-      scheduleReconnect(5e3);
+      if (isLogout) {
+        await new Promise((r) => setTimeout(r, 900));
+        await removeDirSafely(SESSION_DIR);
+      }
+      scheduleReconnect(isLogout ? 2e3 : 5e3);
     });
     instance.on("message_create", async (rawMsg) => {
       if (client !== instance || !isClientReady) return;
@@ -1966,11 +2050,22 @@ async function startServer() {
         cancelActiveScan("Dihentikan karena logout WhatsApp.");
         cancelActiveSend("Dihentikan karena logout WhatsApp.");
         if (client && isClientReady) {
-          await client.logout();
+          try {
+            await withTimeout(client.logout(), 8e3, "client.logout");
+          } catch (logoutErr) {
+            if (!isTransientPuppeteerError(logoutErr)) {
+              throw logoutErr;
+            }
+          }
           isClientReady = false;
+          isInitializingClient = false;
           latestQrDataUrl = null;
           connectionState = "disconnected";
           io.emit("whatsapp_disconnected", { reason: "Logout berhasil oleh pengguna." });
+          await safeDestroyClient();
+          await new Promise((r) => setTimeout(r, 900));
+          await removeDirSafely(SESSION_DIR);
+          scheduleReconnect(2e3);
         } else {
           socket.emit("whatsapp_disconnected", {
             reason: "Klien belum terhubung atau sudah logout."

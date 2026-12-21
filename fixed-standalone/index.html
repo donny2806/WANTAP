@@ -76,7 +76,13 @@
           <button id="tabSendBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap">Kirim Pesan</button>
           <button id="tabInboxBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap">Pesan Masuk</button>
         </nav>
-        <span id="onlineClientsCount" class="text-xs text-[#6ee7a0] tabular-nums whitespace-nowrap">Online: 0</span>
+        <div class="flex items-center gap-3 shrink-0">
+          <div class="inline-flex items-center rounded-lg border border-[#1e5c31] bg-[#07150a] p-0.5 text-[11px] font-bold" role="group" aria-label="Language">
+            <button id="langIdBtn" type="button" class="rounded-md px-2 py-1 bg-[#00ff66] text-[#031207]">ID</button>
+            <button id="langEnBtn" type="button" class="rounded-md px-2 py-1 text-[#86efac] hover:text-[#ecfdf5]">EN</button>
+          </div>
+          <span id="onlineClientsCount" class="text-xs text-[#6ee7a0] tabular-nums whitespace-nowrap">Online: 0</span>
+        </div>
       </div>
     </header>
 
@@ -1490,7 +1496,8 @@
         return (c.name || '').toLowerCase().includes(q) || (c.phoneDigits || '').includes(q) || (c.lastMessagePreview || '').toLowerCase().includes(q);
       });
       const totalUnread = inboxChats.reduce((s, c) => s + (c.unreadCount > 0 ? c.unreadCount : 0), 0);
-      byId('tabInboxBtn').textContent = totalUnread > 0 ? `Pesan Masuk (${totalUnread})` : 'Pesan Masuk';
+      const inboxLabel = typeof currentLang !== 'undefined' && currentLang === 'en' ? 'Inbox' : 'Pesan Masuk';
+      byId('tabInboxBtn').textContent = totalUnread > 0 ? `${inboxLabel} (${totalUnread})` : inboxLabel;
 
       if (visible.length === 0) {
         const p = document.createElement('p');
@@ -1890,6 +1897,69 @@
         byId('inboxReplyForm').dispatchEvent(new Event('submit', { cancelable: true }));
       }
     });
+
+    // --- Bilingual Toggle (ID | EN) ---
+    let currentLang = localStorage.getItem('wa_tool_lang') === 'en' ? 'en' : 'id';
+    const STANDALONE_I18N = {
+      id: {
+        tabToolsBtn: 'Semua Alat',
+        tabSendBtn: 'Kirim Pesan',
+        tabInboxBtn: 'Pesan Masuk',
+        refreshQrButton: 'Segarkan QR',
+        logoutWhatsappButton: 'Logout Sesi',
+        destroySessionButton: 'Hancurkan Sesi',
+        clearCacheButton: 'Bersihkan Cache',
+        qrInstruction: 'Buka WhatsApp di ponsel Anda, pilih Perangkat Tertaut lalu pindai QR Code.',
+        inboxSearchPh: 'Cari atau mulai chat baru',
+        inboxOpenPhonePh: 'Nomor HP: +62812...',
+        inboxReplyPh: 'Ketik pesan',
+        inboxLoadMoreBtn: 'Muat riwayat lebih lama',
+      },
+      en: {
+        tabToolsBtn: 'All Tools',
+        tabSendBtn: 'Send Message',
+        tabInboxBtn: 'Inbox',
+        refreshQrButton: 'Refresh QR',
+        logoutWhatsappButton: 'Logout Session',
+        destroySessionButton: 'Destroy Session',
+        clearCacheButton: 'Clear Cache',
+        qrInstruction: 'Open WhatsApp on your phone, go to Linked Devices, and scan the QR Code.',
+        inboxSearchPh: 'Search or start new chat',
+        inboxOpenPhonePh: 'Phone: +62812...',
+        inboxReplyPh: 'Type a message',
+        inboxLoadMoreBtn: 'Load older messages',
+      },
+    };
+    function applyStandaloneLang(lang) {
+      currentLang = lang === 'en' ? 'en' : 'id';
+      localStorage.setItem('wa_tool_lang', currentLang);
+      document.documentElement.lang = currentLang;
+      const dict = STANDALONE_I18N[currentLang];
+      const idBtn = byId('langIdBtn');
+      const enBtn = byId('langEnBtn');
+      if (idBtn && enBtn) {
+        idBtn.className = currentLang === 'id'
+          ? 'rounded-md px-2 py-1 bg-[#00ff66] text-[#031207]'
+          : 'rounded-md px-2 py-1 text-[#86efac] hover:text-[#ecfdf5]';
+        enBtn.className = currentLang === 'en'
+          ? 'rounded-md px-2 py-1 bg-[#00ff66] text-[#031207]'
+          : 'rounded-md px-2 py-1 text-[#86efac] hover:text-[#ecfdf5]';
+      }
+      ['tabToolsBtn', 'tabSendBtn', 'tabInboxBtn', 'refreshQrButton', 'logoutWhatsappButton', 'destroySessionButton', 'clearCacheButton', 'qrInstruction', 'inboxLoadMoreBtn'].forEach((id) => {
+        const el = byId(id);
+        if (el && dict[id]) el.textContent = dict[id];
+      });
+      const sInput = byId('inboxSearchInput');
+      if (sInput) sInput.placeholder = dict.inboxSearchPh;
+      const pInput = byId('inboxOpenPhoneInput');
+      if (pInput) pInput.placeholder = dict.inboxOpenPhonePh;
+      const rInput = byId('inboxReplyInput');
+      if (rInput) rInput.placeholder = dict.inboxReplyPh;
+      renderInboxChatList();
+    }
+    byId('langIdBtn').addEventListener('click', () => applyStandaloneLang('id'));
+    byId('langEnBtn').addEventListener('click', () => applyStandaloneLang('en'));
+    applyStandaloneLang(currentLang);
 
     renderProvinceBars();
     renderCountryBars();
