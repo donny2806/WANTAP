@@ -2200,14 +2200,14 @@ export default function App() {
               <section className="matrix-panel rounded-xl p-6">
                 <h2 className="text-lg font-bold text-[#00ff66]">Cara Menjalankan File Perbaikan Secara Lokal</h2>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#a7f3d0]/85">
-                  Unduh ketiga file di bawah ke satu folder di komputer Anda (yang mendukung Chromium/Puppeteer), lalu jalankan:
+                  Unduh ketiga file di bawah ke satu folder baru di komputer Anda (yang mendukung Chromium/Puppeteer), lalu jalankan di folder tersebut:
                 </p>
                 <div className="mt-4 rounded-lg border border-[#1a522b] bg-[#040c06] p-4 text-xs leading-relaxed text-[#00ff66]">
                   <div>$ npm install</div>
                   <div>$ npm start</div>
                 </div>
-                <p className="mt-3 text-xs text-[#6ee7a0]/80">
-                  Buka http://localhost:3000 untuk langsung memakai versi standalone, atau masukkan URL tersebut di tombol URL Server pada halaman Semua Alat.
+                <p className="mt-3 text-xs leading-relaxed text-[#6ee7a0]/85">
+                  Jika Anda mengunduh proyek lengkap ini, masuk dulu ke folder <code className="text-[#00ff66]">fixed-standalone</code> (<code className="text-[#00ff66]">cd fixed-standalone</code>) sebelum menjalankan <code className="text-[#00ff66]">npm install &amp;&amp; npm start</code>. Setelah berjalan, buka <strong>http://localhost:3000</strong> langsung di browser PC Anda (jangan tetap memakai URL pratinjau cloud ini), atau klik <strong>URL Server</strong> lalu pilih <strong>Pakai localhost:3000</strong>.
                 </p>
               </section>
 
@@ -2411,13 +2411,29 @@ export default function App() {
               {serverError && <p className="mt-1.5 text-xs text-red-400">{serverError}</p>}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-              <button
-                type="button"
-                onClick={handleResetServerUrl}
-                className="whitespace-nowrap text-xs text-[#6ee7a0] hover:text-[#00ff66] hover:underline"
-              >
-                Gunakan default
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const localUrl = 'http://localhost:3000';
+                    setServerDraft(localUrl);
+                    setBackendUrl(localUrl);
+                    window.localStorage.setItem('wa_tool_backend_url', localUrl);
+                    setServerError('');
+                    setServerModalOpen(false);
+                  }}
+                  className="whitespace-nowrap text-xs font-semibold text-[#00ff66] hover:underline"
+                >
+                  Pakai localhost:3000
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetServerUrl}
+                  className="whitespace-nowrap text-xs text-[#6ee7a0] hover:text-[#00ff66] hover:underline"
+                >
+                  Gunakan default
+                </button>
+              </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
