@@ -1116,10 +1116,29 @@ export default function App() {
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       {engineAvailable === false ? (
                         <>
+                          {backendUrl !== 'http://localhost:3000' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const localUrl = 'http://localhost:3000';
+                                setServerDraft(localUrl);
+                                setBackendUrl(localUrl);
+                                window.localStorage.setItem('wa_tool_backend_url', localUrl);
+                                setServerError('');
+                              }}
+                              className="whitespace-nowrap rounded-lg bg-[#00ff66] px-4 py-2 text-xs font-bold text-[#031207] transition-colors hover:bg-[#34ff85]"
+                            >
+                              Pakai localhost:3000
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setActivePage('fixes')}
-                            className="whitespace-nowrap rounded-lg bg-[#00ff66] px-4 py-2 text-xs font-bold text-[#031207] transition-colors hover:bg-[#34ff85]"
+                            className={`whitespace-nowrap rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
+                              backendUrl !== 'http://localhost:3000'
+                                ? 'border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66]'
+                                : 'bg-[#00ff66] text-[#031207] hover:bg-[#34ff85]'
+                            }`}
                           >
                             Buka Kode Perbaikan
                           </button>

@@ -53,60 +53,58 @@ interface WhatsAppEngineModules {
 }
 
 function tryLoadWhatsAppEngine(): WhatsAppEngineModules | null {
-  const candidateRequireRoots = [
-    path.join(__dirname, 'package.json'),
-    path.join(STANDALONE_DIR, 'package.json'),
-  ];
+  const candidateRequireRoots = Array.from(
+    new Set([
+      path.join(__dirname, 'package.json'),
+      path.join(process.cwd(), 'package.json'),
+      path.join(STANDALONE_DIR, 'package.json'),
+    ]),
+  );
 
-  for (const pkgPath of candidateRequireRoots) {
-    if (!fs.existsSync(pkgPath)) continue;
+  const tryFromLoader = (
+    label: string,
+    loader: NodeRequire,
+  ): WhatsAppEngineModules | null => {
     try {
-      const localReq = createRequire(pkgPath);
-      const wweb = localReq('whatsapp-web.js') as {
+      const wweb = loader('whatsapp-web.js') as {
         Client?: WhatsAppEngineModules['Client'];
         LocalAuth?: WhatsAppEngineModules['LocalAuth'];
       };
       if (wweb?.Client && wweb?.LocalAuth) {
         let qrcodeTerminal: WhatsAppEngineModules['qrcodeTerminal'] = null;
         try {
-          qrcodeTerminal = localReq('qrcode-terminal') as WhatsAppEngineModules['qrcodeTerminal'];
+          qrcodeTerminal = loader('qrcode-terminal') as WhatsAppEngineModules['qrcodeTerminal'];
         } catch {
           qrcodeTerminal = null;
         }
+        console.log(`[OK] whatsapp-web.js berhasil dimuat dari: ${label}`);
         return {
           Client: wweb.Client,
           LocalAuth: wweb.LocalAuth,
           qrcodeTerminal,
         };
       }
-    } catch {
-      // Coba lokasi node_modules berikutnya
-    }
-  }
-
-  try {
-    const wweb = requireFromHere('whatsapp-web.js') as {
-      Client?: WhatsAppEngineModules['Client'];
-      LocalAuth?: WhatsAppEngineModules['LocalAuth'];
-    };
-    if (wweb?.Client && wweb?.LocalAuth) {
-      let qrcodeTerminal: WhatsAppEngineModules['qrcodeTerminal'] = null;
-      try {
-        qrcodeTerminal = requireFromHere('qrcode-terminal') as WhatsAppEngineModules['qrcodeTerminal'];
-      } catch {
-        qrcodeTerminal = null;
+      console.warn(`[WARN] Modul whatsapp-web.js di ${label} tidak mengekspor Client/LocalAuth.`);
+    } catch (err: unknown) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      if (code !== 'MODULE_NOT_FOUND') {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`[ERROR] Gagal memuat whatsapp-web.js dari ${label}: ${msg}`);
       }
-      return {
-        Client: wweb.Client,
-        LocalAuth: wweb.LocalAuth,
-        qrcodeTerminal,
-      };
     }
-  } catch {
-    // Tidak terpasang (mis. di lingkungan pratinjau cloud tanpa Chromium)
+    return null;
+  };
+
+  for (const pkgPath of candidateRequireRoots) {
+    if (!fs.existsSync(pkgPath)) continue;
+    const loaded = tryFromLoader(path.dirname(pkgPath), createRequire(pkgPath));
+    if (loaded) return loaded;
   }
 
-  return null;
+  return tryFromLoader('module resolution default', requireFromHere);
 }
 
 async function startServer() {
