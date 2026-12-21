@@ -223,7 +223,15 @@ function cancelActiveSend(reasonMessage = 'Pengiriman pesan dibatalkan.') {
 
 const profilePicCache = new Map();
 const PROFILE_PIC_TTL_MS = 10 * 60 * 1000;
+const PROFILE_PIC_MISS_TTL_MS = 30 * 1000;
 const MAX_CACHE_ENTRIES = 300;
+const IGNORED_INBOX_MSG_TYPES = new Set([
+  'e2e_notification',
+  'notification_template',
+  'protocol',
+  'gp2',
+  'broadcast_notification',
+]);
 
 function isValidChatId(chatId) {
   return (
@@ -232,6 +240,24 @@ function isValidChatId(chatId) {
     chatId.length <= 128 &&
     /^[0-9a-zA-Z._-]+@(c\.us|g\.us|lid|s\.whatsapp\.net|newsletter)$/.test(chatId)
   );
+}
+
+function isInboxChatId(chatId) {
+  if (!isValidChatId(chatId)) return false;
+  return chatId !== 'status@broadcast' && !chatId.endsWith('@broadcast') && !chatId.endsWith('@newsletter');
+}
+
+function hasRealChatActivity(chat) {
+  const cid = String((chat && chat.id && chat.id._serialized) || '');
+  if (!isInboxChatId(cid)) return false;
+  if (Number(chat.unreadCount || 0) > 0) return true;
+  const lastMsg = chat.lastMessage;
+  if (!lastMsg) return false;
+  const lastTs = Number(lastMsg.timestamp || 0);
+  if (lastTs <= 0) return false;
+  const lastType = String(lastMsg.type || '');
+  if (IGNORED_INBOX_MSG_TYPES.has(lastType)) return false;
+  return true;
 }
 
 function extractPhoneDigitsFromChatId(chatId, isGroup) {
@@ -443,39 +469,121 @@ async function resolveWhatsAppJid(formattedNumber) {
   return { isRegistered: false, resolvedJid: fallbackJid, errorMessage: null, method: 'not_found', diag: diagParts.join(' | ') };
 }
 
-async function getCachedProfilePicUrl(targetJid) {
+async function getCachedProfilePicUrl(targetJid, fallbackDigits) {
   if (!client || !isClientReady || !targetJid) return null;
   const now = Date.now();
   const cached = profilePicCache.get(targetJid);
   if (cached && cached.expiresAt > now) return cached.url;
 
-  let resolvedUrl = null;
-  try {
-    if (typeof client.getProfilePicUrl === 'function') {
-      const pic = await withTimeout(client.getProfilePicUrl(targetJid), 5000, 'getProfilePicUrl');
-      if (typeof pic === 'string' && /^https?:\/\//i.test(pic)) resolvedUrl = pic;
+  const cleanFallback = fallbackDigits ? String(fallbackDigits).replace(/[^0-9]/g, '') : '';
+  const candidateJids = Array.from(
+    new Set([targetJid, ...(cleanFallback.length >= 5 ? [`${cleanFallback}@c.us`] : [])].filter(Boolean)),
+  );
+
+  const setCacheEntry = (key, url) => {
+    if (profilePicCache.size >= MAX_CACHE_ENTRIES) {
+      const firstKey = profilePicCache.keys().next().value;
+      if (firstKey) profilePicCache.delete(firstKey);
     }
-  } catch {
-    resolvedUrl = null;
+    profilePicCache.set(key, {
+      url,
+      expiresAt: now + (url ? PROFILE_PIC_TTL_MS : PROFILE_PIC_MISS_TTL_MS),
+    });
+  };
+
+  let resolvedUrl = null;
+
+  if (typeof client.getProfilePicUrl === 'function') {
+    for (const jid of candidateJids) {
+      try {
+        const pic = await withTimeout(client.getProfilePicUrl(jid), 5000, 'getProfilePicUrl');
+        if (typeof pic === 'string' && /^https?:\/\//i.test(pic)) {
+          resolvedUrl = pic;
+          break;
+        }
+      } catch {
+        // lanjut kandidat berikutnya
+      }
+    }
   }
 
   if (!resolvedUrl && typeof client.getContactById === 'function') {
-    try {
-      const contact = await withTimeout(client.getContactById(targetJid), 5000, 'getContactById');
-      if (contact && typeof contact.getProfilePicUrl === 'function') {
-        const pic = await withTimeout(contact.getProfilePicUrl(), 5000, 'contact.getProfilePicUrl');
-        if (typeof pic === 'string' && /^https?:\/\//i.test(pic)) resolvedUrl = pic;
+    for (const jid of candidateJids) {
+      try {
+        const contact = await withTimeout(client.getContactById(jid), 5000, 'getContactById');
+        if (contact && typeof contact.getProfilePicUrl === 'function') {
+          const pic = await withTimeout(contact.getProfilePicUrl(), 5000, 'contact.getProfilePicUrl');
+          if (typeof pic === 'string' && /^https?:\/\//i.test(pic)) {
+            resolvedUrl = pic;
+            break;
+          }
+        }
+      } catch {
+        // lanjut kandidat berikutnya
       }
-    } catch {
-      resolvedUrl = null;
     }
   }
 
-  if (profilePicCache.size >= MAX_CACHE_ENTRIES) {
-    const firstKey = profilePicCache.keys().next().value;
-    if (firstKey) profilePicCache.delete(firstKey);
+  if (!resolvedUrl && client.pupPage) {
+    try {
+      const thumbUrl = await withTimeout(
+        client.pupPage.evaluate(async (jids) => {
+          const safeReq = (mod) => {
+            try {
+              if (typeof window.require === 'function') return window.require(mod) || null;
+            } catch {
+              return null;
+            }
+            return null;
+          };
+          const widFactory = safeReq('WAWebWidFactory') || (window.Store && window.Store.WidFactory) || null;
+          const thumbBridge = safeReq('WAWebContactProfilePicThumbBridge') || null;
+          const thumbStore =
+            (window.Store && window.Store.ProfilePicThumb) ||
+            (safeReq('WAWebProfilePicThumbCollection') && safeReq('WAWebProfilePicThumbCollection').ProfilePicThumbCollection) ||
+            null;
+
+          for (const jid of jids) {
+            try {
+              let wid = jid;
+              if (widFactory && typeof widFactory.createWid === 'function') {
+                wid = widFactory.createWid(jid);
+              }
+              if (thumbBridge && typeof thumbBridge.requestProfilePicFromServer === 'function') {
+                const res = await thumbBridge.requestProfilePicFromServer(wid);
+                const u = res && (res.eurl || res.imgFull || res.img);
+                if (typeof u === 'string' && /^https?:\/\//i.test(u)) return u;
+              }
+              if (thumbStore) {
+                let entry = null;
+                if (typeof thumbStore.find === 'function') entry = await thumbStore.find(wid);
+                else if (typeof thumbStore.get === 'function') entry = thumbStore.get(wid);
+                if (entry) {
+                  const u = entry.eurl || entry.imgFull || entry.img;
+                  if (typeof u === 'string' && /^https?:\/\//i.test(u)) return u;
+                }
+              }
+            } catch {
+              // lanjut kandidat JID berikutnya
+            }
+          }
+          return null;
+        }, candidateJids),
+        5000,
+        'pupPage.profilePicThumb',
+      );
+      if (typeof thumbUrl === 'string' && /^https?:\/\//i.test(thumbUrl)) {
+        resolvedUrl = thumbUrl;
+      }
+    } catch {
+      // abaikan jika modul internal berbeda versi
+    }
   }
-  profilePicCache.set(targetJid, { url: resolvedUrl, expiresAt: now + PROFILE_PIC_TTL_MS });
+
+  setCacheEntry(targetJid, resolvedUrl);
+  if (resolvedUrl && cleanFallback.length >= 5) {
+    setCacheEntry(`${cleanFallback}@c.us`, resolvedUrl);
+  }
   return resolvedUrl;
 }
 
@@ -527,7 +635,7 @@ async function serializeChat(chat, fetchAvatar = true) {
     displayName = phoneDigits ? `+${phoneDigits}` : id.split('@')[0] || 'Kontak WhatsApp';
   }
 
-  const profilePicUrl = fetchAvatar && id ? await getCachedProfilePicUrl(id) : null;
+  const profilePicUrl = fetchAvatar && id ? await getCachedProfilePicUrl(id, phoneDigits) : null;
   const lastMsg = chat.lastMessage || null;
   const timestamp = Number((lastMsg && lastMsg.timestamp) || chat.timestamp || 0);
 
@@ -886,7 +994,8 @@ async function initializeWhatsAppClient({ forceRestart = false } = {}) {
       const chatId = msg.fromMe
         ? String(msg.to || (msg.id && msg.id.remote) || '')
         : String(msg.from || (msg.id && msg.id.remote) || '');
-      if (!chatId || chatId === 'status@broadcast' || !isValidChatId(chatId)) return;
+      const msgType = String(msg.type || 'chat');
+      if (!chatId || !isInboxChatId(chatId) || IGNORED_INBOX_MSG_TYPES.has(msgType)) return;
 
       // Hindari membanjiri thread Puppeteer saat pemindaian nomor atau kirim massal aktif
       if (currentScan.isActive || currentSend.isActive) {
@@ -934,7 +1043,7 @@ async function initializeWhatsAppClient({ forceRestart = false } = {}) {
         }
       }
       const resolvedChatId = (chatObj && chatObj.id && chatObj.id._serialized) || chatId;
-      if (!isValidChatId(resolvedChatId)) return;
+      if (!isInboxChatId(resolvedChatId)) return;
 
       const serializedMsg = await serializeMessage(msg, resolvedChatId);
       const serializedChat = chatObj
@@ -1047,7 +1156,7 @@ async function lookupWhatsAppNumber(rawNumber) {
     if (isRegistered) {
       debugInfo = `Terdaftar (via ${resolved.method})`;
       try {
-        profilePicUrl = await getCachedProfilePicUrl(resolvedJid);
+        profilePicUrl = await getCachedProfilePicUrl(resolvedJid, formattedNumber);
         if (!profilePicUrl) {
           debugInfo = `Terdaftar via ${resolved.method} (foto profil disembunyikan/kosong)`;
         }
@@ -1607,10 +1716,7 @@ io.on('connection', (socket) => {
 
       const allChats = await withTimeout(client.getChats(), 25000, 'getChats');
       const filtered = allChats
-        .filter((c) => {
-          const cid = String((c.id && c.id._serialized) || '');
-          return cid && cid !== 'status@broadcast' && isValidChatId(cid);
-        })
+        .filter((c) => hasRealChatActivity(c))
         .sort((a, b) => {
           const ta = Number((a.lastMessage && a.lastMessage.timestamp) || a.timestamp || 0);
           const tb = Number((b.lastMessage && b.lastMessage.timestamp) || b.timestamp || 0);
@@ -1697,7 +1803,7 @@ io.on('connection', (socket) => {
       if (typeof client.getChatById === 'function') {
         try { chatObj = await client.getChatById(resolvedJid); } catch { chatObj = null; }
       }
-      const profilePicUrl = await getCachedProfilePicUrl(resolvedJid);
+      const profilePicUrl = await getCachedProfilePicUrl(resolvedJid, formattedDigits);
       const chatSummary = chatObj
         ? await serializeChat(chatObj, true)
         : {

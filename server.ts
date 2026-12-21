@@ -383,10 +383,18 @@ async function startServer() {
     }
   }
 
-  // Cache foto profil sementara untuk daftar chat & pesan masuk (maks 300 entri, TTL 10 menit)
+  // Cache foto profil sementara untuk daftar chat & pesan masuk (maks 300 entri, TTL 10 menit / 30 detik jika kosong)
   const profilePicCache = new Map<string, { url: string | null; expiresAt: number }>();
   const PROFILE_PIC_TTL_MS = 10 * 60 * 1000;
+  const PROFILE_PIC_MISS_TTL_MS = 30 * 1000;
   const MAX_CACHE_ENTRIES = 300;
+  const IGNORED_INBOX_MSG_TYPES = new Set([
+    'e2e_notification',
+    'notification_template',
+    'protocol',
+    'gp2',
+    'broadcast_notification',
+  ]);
 
   function isValidChatId(chatId: unknown): chatId is string {
     return (
@@ -395,6 +403,24 @@ async function startServer() {
       chatId.length <= 128 &&
       /^[0-9a-zA-Z._-]+@(c\.us|g\.us|lid|s\.whatsapp\.net|newsletter)$/.test(chatId)
     );
+  }
+
+  function isInboxChatId(chatId: unknown): chatId is string {
+    if (!isValidChatId(chatId)) return false;
+    return chatId !== 'status@broadcast' && !chatId.endsWith('@broadcast') && !chatId.endsWith('@newsletter');
+  }
+
+  function hasRealChatActivity(chat: WhatsAppChat): boolean {
+    const cid = String(chat.id?._serialized || '');
+    if (!isInboxChatId(cid)) return false;
+    if (Number(chat.unreadCount || 0) > 0) return true;
+    const lastMsg = chat.lastMessage;
+    if (!lastMsg) return false;
+    const lastTs = Number(lastMsg.timestamp || 0);
+    if (lastTs <= 0) return false;
+    const lastType = String(lastMsg.type || '');
+    if (IGNORED_INBOX_MSG_TYPES.has(lastType)) return false;
+    return true;
   }
 
   function extractPhoneDigitsFromChatId(chatId: string, isGroup: boolean): string {
@@ -703,7 +729,7 @@ async function startServer() {
     };
   }
 
-  async function getCachedProfilePicUrl(targetJid: string): Promise<string | null> {
+  async function getCachedProfilePicUrl(targetJid: string, fallbackDigits?: string): Promise<string | null> {
     if (!client || !isClientReady || !targetJid) return null;
     const now = Date.now();
     const cached = profilePicCache.get(targetJid);
@@ -711,37 +737,133 @@ async function startServer() {
       return cached.url;
     }
 
-    let resolvedUrl: string | null = null;
-    try {
-      if (typeof client.getProfilePicUrl === 'function') {
-        const pic = await withTimeout(client.getProfilePicUrl(targetJid), 5000, 'getProfilePicUrl');
-        if (typeof pic === 'string' && /^https?:\/\//i.test(pic)) {
-          resolvedUrl = pic;
-        }
-      }
-    } catch {
-      resolvedUrl = null;
-    }
+    const cleanFallback = fallbackDigits ? fallbackDigits.replace(/[^0-9]/g, '') : '';
+    const candidateJids = Array.from(
+      new Set([
+        targetJid,
+        ...(cleanFallback.length >= 5 ? [`${cleanFallback}@c.us`] : []),
+      ].filter(Boolean)),
+    );
 
-    if (!resolvedUrl && typeof client.getContactById === 'function') {
-      try {
-        const contact = await withTimeout(client.getContactById(targetJid), 5000, 'getContactById');
-        if (contact && typeof contact.getProfilePicUrl === 'function') {
-          const pic = await withTimeout(contact.getProfilePicUrl(), 5000, 'contact.getProfilePicUrl');
+    const setCacheEntry = (key: string, url: string | null) => {
+      if (profilePicCache.size >= MAX_CACHE_ENTRIES) {
+        const firstKey = profilePicCache.keys().next().value;
+        if (firstKey) profilePicCache.delete(firstKey);
+      }
+      profilePicCache.set(key, {
+        url,
+        expiresAt: now + (url ? PROFILE_PIC_TTL_MS : PROFILE_PIC_MISS_TTL_MS),
+      });
+    };
+
+    let resolvedUrl: string | null = null;
+
+    // 1. Coba client.getProfilePicUrl untuk semua kandidat JID (termasuk @c.us jika LID gagal)
+    if (typeof client.getProfilePicUrl === 'function') {
+      for (const jid of candidateJids) {
+        try {
+          const pic = await withTimeout(client.getProfilePicUrl(jid), 5000, 'getProfilePicUrl');
           if (typeof pic === 'string' && /^https?:\/\//i.test(pic)) {
             resolvedUrl = pic;
+            break;
           }
+        } catch {
+          // lanjut kandidat berikutnya
         }
-      } catch {
-        resolvedUrl = null;
       }
     }
 
-    if (profilePicCache.size >= MAX_CACHE_ENTRIES) {
-      const firstKey = profilePicCache.keys().next().value;
-      if (firstKey) profilePicCache.delete(firstKey);
+    // 2. Fallback via getContactById(jid).getProfilePicUrl()
+    if (!resolvedUrl && typeof client.getContactById === 'function') {
+      for (const jid of candidateJids) {
+        try {
+          const contact = await withTimeout(client.getContactById(jid), 5000, 'getContactById');
+          if (contact && typeof contact.getProfilePicUrl === 'function') {
+            const pic = await withTimeout(contact.getProfilePicUrl(), 5000, 'contact.getProfilePicUrl');
+            if (typeof pic === 'string' && /^https?:\/\//i.test(pic)) {
+              resolvedUrl = pic;
+              break;
+            }
+          }
+        } catch {
+          // lanjut kandidat berikutnya
+        }
+      }
     }
-    profilePicCache.set(targetJid, { url: resolvedUrl, expiresAt: now + PROFILE_PIC_TTL_MS });
+
+    // 3. Fallback langsung ke internal WhatsApp Web (ProfilePicThumb / Bridge)
+    if (!resolvedUrl && client.pupPage) {
+      try {
+        const thumbUrl = await withTimeout(
+          client.pupPage.evaluate(async (jids: string[]) => {
+            const win = window as unknown as {
+              require?: (name: string) => Record<string, unknown> | undefined;
+              Store?: Record<string, Record<string, unknown> | undefined>;
+            };
+            const safeReq = (mod: string): Record<string, unknown> | null => {
+              try {
+                if (typeof win.require === 'function') {
+                  return (win.require(mod) as Record<string, unknown>) || null;
+                }
+              } catch {
+                return null;
+              }
+              return null;
+            };
+            const widFactory = safeReq('WAWebWidFactory') || win.Store?.WidFactory || null;
+            const thumbBridge = safeReq('WAWebContactProfilePicThumbBridge') || null;
+            const thumbStore =
+              win.Store?.ProfilePicThumb ||
+              safeReq('WAWebProfilePicThumbCollection')?.ProfilePicThumbCollection ||
+              null;
+
+            for (const jid of jids) {
+              try {
+                let wid: unknown = jid;
+                if (widFactory && typeof widFactory.createWid === 'function') {
+                  wid = (widFactory.createWid as (id: string) => unknown)(jid);
+                }
+                if (thumbBridge && typeof thumbBridge.requestProfilePicFromServer === 'function') {
+                  const res = (await (
+                    thumbBridge.requestProfilePicFromServer as (w: unknown) => Promise<Record<string, unknown> | null>
+                  )(wid)) as Record<string, unknown> | null;
+                  const u = res && (res.eurl || res.imgFull || res.img);
+                  if (typeof u === 'string' && /^https?:\/\//i.test(u)) return u;
+                }
+                const storeObj = thumbStore as Record<string, unknown> | null;
+                if (storeObj) {
+                  let entry: Record<string, unknown> | null = null;
+                  if (typeof storeObj.find === 'function') {
+                    entry = (await (storeObj.find as (w: unknown) => Promise<Record<string, unknown> | null>)(wid)) || null;
+                  } else if (typeof storeObj.get === 'function') {
+                    entry = ((storeObj.get as (w: unknown) => Record<string, unknown> | null)(wid)) || null;
+                  }
+                  if (entry) {
+                    const u = entry.eurl || entry.imgFull || entry.img;
+                    if (typeof u === 'string' && /^https?:\/\//i.test(u)) return u;
+                  }
+                }
+              } catch {
+                // lanjut kandidat JID berikutnya
+              }
+            }
+            return null;
+          }, candidateJids),
+          5000,
+          'pupPage.profilePicThumb',
+        );
+        if (typeof thumbUrl === 'string' && /^https?:\/\//i.test(thumbUrl)) {
+          resolvedUrl = thumbUrl;
+        }
+      } catch {
+        // abaikan jika modul internal berbeda versi
+      }
+    }
+
+    setCacheEntry(targetJid, resolvedUrl);
+    if (resolvedUrl && cleanFallback.length >= 5) {
+      setCacheEntry(`${cleanFallback}@c.us`, resolvedUrl);
+    }
     return resolvedUrl;
   }
 
@@ -793,7 +915,7 @@ async function startServer() {
       displayName = phoneDigits ? `+${phoneDigits}` : id.split('@')[0] || 'Kontak WhatsApp';
     }
 
-    const profilePicUrl = fetchAvatar && id ? await getCachedProfilePicUrl(id) : null;
+    const profilePicUrl = fetchAvatar && id ? await getCachedProfilePicUrl(id, phoneDigits) : null;
     const lastMsg = chat.lastMessage || null;
     const timestamp = Number(lastMsg?.timestamp || chat.timestamp || 0);
 
@@ -1148,7 +1270,8 @@ async function startServer() {
       const msg = rawMsg as WhatsAppMessage;
       try {
         const chatId = msg.fromMe ? String(msg.to || msg.id?.remote || '') : String(msg.from || msg.id?.remote || '');
-        if (!chatId || chatId === 'status@broadcast' || !isValidChatId(chatId)) return;
+        const msgType = String(msg.type || 'chat');
+        if (!chatId || !isInboxChatId(chatId) || IGNORED_INBOX_MSG_TYPES.has(msgType)) return;
 
         // Hindari membanjiri thread Puppeteer saat pemindaian nomor atau kirim massal aktif
         if (currentScan.isActive || currentSend.isActive) {
@@ -1196,7 +1319,7 @@ async function startServer() {
           }
         }
         const resolvedChatId = chatObj?.id?._serialized || chatId;
-        if (!isValidChatId(resolvedChatId)) return;
+        if (!isInboxChatId(resolvedChatId)) return;
 
         const serializedMsg = await serializeMessage(msg, resolvedChatId);
         const serializedChat = chatObj
@@ -1293,7 +1416,7 @@ async function startServer() {
       if (isRegistered) {
         debugInfo = `Terdaftar (via ${resolved.method})`;
         try {
-          profilePicUrl = await getCachedProfilePicUrl(resolvedJid);
+          profilePicUrl = await getCachedProfilePicUrl(resolvedJid, formattedNumber);
           if (!profilePicUrl) {
             debugInfo = `Terdaftar via ${resolved.method} (foto profil disembunyikan/kosong)`;
           }
@@ -1989,10 +2112,7 @@ async function startServer() {
 
         const allChats = await withTimeout(client.getChats(), 25000, 'getChats');
         const filtered = allChats
-          .filter((c) => {
-            const cid = String(c.id?._serialized || '');
-            return cid && cid !== 'status@broadcast' && isValidChatId(cid);
-          })
+          .filter((c) => hasRealChatActivity(c))
           .sort((a, b) => {
             const ta = Number(a.lastMessage?.timestamp || a.timestamp || 0);
             const tb = Number(b.lastMessage?.timestamp || b.timestamp || 0);
@@ -2118,7 +2238,7 @@ async function startServer() {
           }
         }
 
-        const profilePicUrl = await getCachedProfilePicUrl(resolvedJid);
+        const profilePicUrl = await getCachedProfilePicUrl(resolvedJid, formattedDigits);
         const chatSummary = chatObj
           ? await serializeChat(chatObj, true)
           : {

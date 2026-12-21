@@ -1381,13 +1381,13 @@ export default function App() {
     return (
       <div className="max-h-72 overflow-auto rounded-lg border border-[#184a27] bg-[#040c06]">
         <table className="w-full text-xs">
-          <thead className="sticky top-0 border-b border-[#184a27] bg-[#091a0d]">
+          <thead className="sticky top-0 z-10 border-b border-[#184a27] bg-[#091a0d]">
             <tr>
-              <th className="w-12 px-3 py-2 text-left font-semibold text-[#86efac]">{t.colNo}</th>
-              <th className="px-3 py-2 text-left font-semibold text-[#86efac]">{t.colPhone}</th>
-              <th className="px-3 py-2 text-left font-semibold text-[#86efac]">{t.colStatus}</th>
-              {showDetail && <th className="px-3 py-2 text-left font-semibold text-[#86efac]">{t.colDetail}</th>}
-              <th className="w-16 px-3 py-2 text-left font-semibold text-[#86efac]">{t.colPhoto}</th>
+              <th className="w-12 whitespace-nowrap px-3 py-2 text-left font-semibold text-[#86efac]">{t.colNo}</th>
+              <th className="w-14 whitespace-nowrap px-3 py-2 text-left font-semibold text-[#86efac]">{t.colPhoto}</th>
+              <th className="whitespace-nowrap px-3 py-2 text-left font-semibold text-[#86efac]">{t.colPhone}</th>
+              <th className="whitespace-nowrap px-3 py-2 text-left font-semibold text-[#86efac]">{t.colStatus}</th>
+              {showDetail && <th className="whitespace-nowrap px-3 py-2 text-left font-semibold text-[#86efac]">{t.colDetail}</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-[#103019]">
@@ -1397,10 +1397,37 @@ export default function App() {
               const galleryIdx = galleryItems.findIndex(
                 (item) => item.url === row.profilePicUrl && item.label === row.originalNumber,
               );
+              const translatedDetail = showDetail ? translateServerStatus(row.detail, lang) : '';
               return (
                 <tr key={picKey} className="hover:bg-[#0b2010]">
-                  <td className="px-3 py-2 text-[#6ee7a0]/70 tabular-nums">{row.index}</td>
-                  <td className="px-3 py-2 tabular-nums">
+                  <td className="whitespace-nowrap px-3 py-2 text-[#6ee7a0]/70 tabular-nums">{row.index}</td>
+                  <td className="whitespace-nowrap px-3 py-2">
+                    {row.profilePicUrl && !brokenPics[picKey] ? (
+                      <button
+                        type="button"
+                        onClick={() => openPhotoPreview(galleryItems, galleryIdx >= 0 ? galleryIdx : 0)}
+                        title={t.viewPhoto}
+                        aria-label={`${t.viewPhoto} ${row.originalNumber}`}
+                        className="group relative inline-flex cursor-zoom-in rounded-full focus:outline-none focus:ring-2 focus:ring-[#00ff66]"
+                      >
+                        <img
+                          src={row.profilePicUrl}
+                          alt={`WhatsApp ${row.originalNumber}`}
+                          referrerPolicy="no-referrer"
+                          onError={() => setBrokenPics((prev) => ({ ...prev, [picKey]: true }))}
+                          className="h-8 w-8 rounded-full border border-[#1d5b30] object-cover transition group-hover:scale-110 group-hover:border-[#00ff66]"
+                        />
+                      </button>
+                    ) : (
+                      <div
+                        className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-[#1d5b30]/80 bg-[#08190d] text-[10px] text-[#4f7f5f]"
+                        aria-hidden="true"
+                      >
+                        -
+                      </div>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                     {formattedDigits && /^[0-9]+$/.test(formattedDigits) ? (
                       <a
                         href={`https://wa.me/${formattedDigits}`}
@@ -1415,31 +1442,17 @@ export default function App() {
                       row.originalNumber
                     )}
                   </td>
-                  <td className={`px-3 py-2 font-semibold ${row.isRegistered ? 'text-[#00ff66]' : 'text-red-400'}`}>
+                  <td className={`whitespace-nowrap px-3 py-2 font-semibold ${row.isRegistered ? 'text-[#00ff66]' : 'text-red-400'}`}>
                     {row.isRegistered ? t.statusExists : t.statusNotExists}
                   </td>
-                  {showDetail && <td className="px-3 py-2 text-[#a7f3d0]/80">{translateServerStatus(row.detail, lang)}</td>}
-                  <td className="px-3 py-2">
-                    {row.profilePicUrl && !brokenPics[picKey] ? (
-                      <button
-                        type="button"
-                        onClick={() => openPhotoPreview(galleryItems, galleryIdx >= 0 ? galleryIdx : 0)}
-                        title={t.viewPhoto}
-                        aria-label={`${t.viewPhoto} ${row.originalNumber}`}
-                        className="group relative inline-flex cursor-zoom-in rounded-full focus:outline-none focus:ring-2 focus:ring-[#00ff66]"
-                      >
-                        <img
-                          src={row.profilePicUrl}
-                          alt={`WhatsApp ${row.originalNumber}`}
-                          referrerPolicy="no-referrer"
-                          onError={() => setBrokenPics((prev) => ({ ...prev, [picKey]: true }))}
-                          className="h-7 w-7 rounded-full border border-[#1d5b30] object-cover transition group-hover:scale-110 group-hover:border-[#00ff66]"
-                        />
-                      </button>
-                    ) : (
-                      <span className="text-[#4f7f5f]">-</span>
-                    )}
-                  </td>
+                  {showDetail && (
+                    <td
+                      className="max-w-[220px] truncate px-3 py-2 text-[#a7f3d0]/80"
+                      title={translatedDetail}
+                    >
+                      {translatedDetail}
+                    </td>
+                  )}
                 </tr>
               );
             })}
@@ -2862,7 +2875,7 @@ export default function App() {
                 </div>
               )}
 
-              <div className="wa-web-shell relative overflow-hidden rounded-xl border border-[#222e35] shadow-2xl lg:h-[calc(100vh-7rem)] lg:min-h-[600px]">
+              <div className="wa-web-shell relative h-[calc(100vh-8rem)] min-h-[520px] max-h-[calc(100vh-7.5rem)] overflow-hidden rounded-xl border border-[#222e35] shadow-2xl lg:h-[calc(100vh-7rem)] lg:min-h-[580px] lg:max-h-[calc(100vh-7rem)]">
                 {/* Full WhatsApp Web Loading Screen sampai semua data selesai diproses */}
                 {isWhatsAppReady && inboxLoadingChats && (
                   <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#111b21] px-6 text-center">
@@ -2886,12 +2899,12 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="grid h-full grid-cols-1 lg:grid-cols-[360px_1fr]">
+                <div className="grid h-full min-h-0 grid-cols-1 overflow-hidden lg:grid-cols-[360px_1fr]">
                   {/* Sidebar Kiri Ala WhatsApp Web */}
                   <aside
                     className={`${
                       mobileShowChatPanel ? 'hidden lg:flex' : 'flex'
-                    } min-h-[520px] flex-col border-b border-[#222e35] bg-[#111b21] lg:min-h-0 lg:border-b-0 lg:border-r`}
+                    } h-full min-h-0 flex-col overflow-hidden border-b border-[#222e35] bg-[#111b21] lg:border-b-0 lg:border-r`}
                   >
                     {/* Header Sidebar (#202c33) */}
                     <div className="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#202c33] px-4">
@@ -3011,7 +3024,7 @@ export default function App() {
                     </div>
 
                     {/* Daftar Percakapan */}
-                    <div className="wa-scroll max-h-[420px] flex-1 overflow-y-auto bg-[#111b21] lg:max-h-none">
+                    <div className="wa-scroll min-h-0 flex-1 overflow-y-auto bg-[#111b21]">
                       {!isWhatsAppReady ? (
                         <div className="flex flex-col items-center justify-center gap-2 p-8 text-center text-[13px] text-[#8696a0]">
                           <QrCode className="h-8 w-8 text-[#00a884]/70" />
@@ -3092,7 +3105,7 @@ export default function App() {
                   <section
                     className={`${
                       mobileShowChatPanel ? 'flex' : 'hidden lg:flex'
-                    } min-h-[520px] flex-col bg-[#222e35] lg:min-h-0`}
+                    } h-full min-h-0 flex-col overflow-hidden bg-[#222e35]`}
                   >
                     {!activeChatId || !activeChatInfo ? (
                       <div className="flex flex-1 flex-col items-center justify-center border-b-[6px] border-[#00a884] bg-[#222e35] p-8 text-center">
@@ -3223,7 +3236,7 @@ export default function App() {
                         </div>
 
                         {/* Area Riwayat Pesan dengan Wallpaper Gelap WhatsApp Web */}
-                        <div className="wa-chat-wallpaper wa-scroll relative flex-1 space-y-1.5 overflow-y-auto px-4 py-4 sm:px-10">
+                        <div className="wa-chat-wallpaper wa-scroll relative min-h-0 flex-1 space-y-1.5 overflow-y-auto px-4 py-4 sm:px-10">
                           {inboxHasMore && (
                             <div className="flex justify-center pb-2">
                               <button

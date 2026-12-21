@@ -285,10 +285,10 @@
               <table class="w-full text-xs">
                 <thead class="bg-[#091a0d] sticky top-0 border-b border-[#184a27]">
                   <tr>
-                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] w-12">No.</th>
-                    <th class="py-2 px-3 text-left font-semibold text-[#86efac]">Nomor Telepon</th>
-                    <th class="py-2 px-3 text-left font-semibold text-[#86efac]">Status</th>
-                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] w-16">Foto</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] w-12 whitespace-nowrap">No.</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] w-14 whitespace-nowrap">Foto</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] whitespace-nowrap">Nomor Telepon</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] whitespace-nowrap">Status</th>
                   </tr>
                 </thead>
                 <tbody id="instantResultsTableBody" class="divide-y divide-[#103019]"></tbody>
@@ -347,11 +347,11 @@
               <table class="w-full text-xs">
                 <thead class="bg-[#091a0d] sticky top-0 border-b border-[#184a27]">
                   <tr>
-                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] w-12">No.</th>
-                    <th class="py-2 px-3 text-left font-semibold text-[#86efac]">Nomor Asli</th>
-                    <th class="py-2 px-3 text-left font-semibold text-[#86efac]">Status</th>
-                    <th class="py-2 px-3 text-left font-semibold text-[#86efac]">Keterangan</th>
-                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] w-16">Foto</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] w-12 whitespace-nowrap">No.</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] w-14 whitespace-nowrap">Foto</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] whitespace-nowrap">Nomor Asli</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] whitespace-nowrap">Status</th>
+                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] whitespace-nowrap">Keterangan</th>
                   </tr>
                 </thead>
                 <tbody id="resultsTableBody" class="divide-y divide-[#103019]"></tbody>
@@ -434,7 +434,7 @@
       <!-- Tab: Pesan Masuk (Autentik WhatsApp Web Dark Mode) -->
       <section id="inboxSection" class="hidden space-y-2.5">
         <div id="inboxErrorBox" class="hidden rounded-lg border border-red-500/40 bg-[#2c1518] px-4 py-2.5 text-xs text-red-200"></div>
-        <div class="wa-web-shell relative rounded-xl overflow-hidden border border-[#222e35] shadow-2xl lg:h-[78vh] lg:min-h-[600px]">
+        <div class="wa-web-shell relative rounded-xl overflow-hidden border border-[#222e35] shadow-2xl h-[calc(100vh-8rem)] min-h-[540px] max-h-[780px] lg:h-[78vh] lg:min-h-[580px]">
           <div id="inboxLoadingOverlay" class="hidden absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#111b21] px-6 text-center">
             <div class="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#202c33] text-[#00a884] text-2xl font-bold">WA</div>
             <h2 class="text-lg font-medium text-[#e9edef]">WhatsApp Web</h2>
@@ -444,8 +444,8 @@
             </div>
             <p id="inboxLoadingPct" class="mt-2.5 text-[11px] font-medium text-[#00a884] tabular-nums">10%</p>
           </div>
-          <div class="grid h-full grid-cols-1 lg:grid-cols-[360px_1fr]">
-            <aside class="flex flex-col border-b lg:border-b-0 lg:border-r border-[#222e35] bg-[#111b21]">
+          <div class="grid h-full min-h-0 overflow-hidden grid-cols-1 lg:grid-cols-[360px_1fr]">
+            <aside class="flex h-full min-h-0 overflow-hidden flex-col border-b lg:border-b-0 lg:border-r border-[#222e35] bg-[#111b21]">
               <div class="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#202c33] px-4">
                 <h2 class="text-[16px] font-semibold text-[#e9edef]">Chat</h2>
                 <div class="flex items-center gap-1.5">
@@ -465,11 +465,11 @@
                   <button type="button" data-inbox-filter="groups" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Grup</button>
                 </div>
               </div>
-              <div id="inboxChatList" class="flex-1 overflow-y-auto bg-[#111b21] max-h-[380px] lg:max-h-none">
+              <div id="inboxChatList" class="min-h-0 flex-1 overflow-y-auto bg-[#111b21]">
                 <p class="p-6 text-center text-[13px] text-[#8696a0]">Pindai QR Code WhatsApp untuk memuat daftar chat.</p>
               </div>
             </aside>
-            <div class="flex flex-col bg-[#222e35] min-h-[460px]">
+            <div class="flex h-full min-h-0 overflow-hidden flex-col bg-[#222e35]">
               <div id="inboxChatHeader" class="hidden flex h-[59px] shrink-0 items-center justify-between gap-3 bg-[#202c33] px-4">
                 <div class="flex items-center gap-3 min-w-0">
                   <img id="inboxHeaderPic" alt="Foto profil" referrerpolicy="no-referrer" class="hidden w-10 h-10 rounded-full object-cover cursor-zoom-in shrink-0" />
@@ -481,7 +481,7 @@
                 </div>
                 <button id="inboxLoadMoreBtn" type="button" class="hidden px-3 py-1 text-xs rounded-full bg-[#2a3942] text-[#e9edef] hover:bg-[#374248]">Riwayat Lama</button>
               </div>
-              <div id="inboxMessagesBox" class="wa-chat-wallpaper flex-1 overflow-y-auto p-4 sm:px-10 space-y-2">
+              <div id="inboxMessagesBox" class="wa-chat-wallpaper min-h-0 flex-1 overflow-y-auto p-4 sm:px-10 space-y-2">
                 <div class="py-16 text-center space-y-2">
                   <p class="text-xl font-light text-[#e9edef]">WhatsApp Web Langsung</p>
                   <p class="text-xs text-[#8696a0] max-w-md mx-auto">Pilih percakapan di kiri atau masukkan nomor HP. Halaman resmi web.whatsapp.com memblokir iframe (X-Frame-Options: DENY).</p>
@@ -833,40 +833,11 @@
       tr.className = 'hover:bg-[#0b2010]';
 
       const tdNo = document.createElement('td');
-      tdNo.className = 'py-2 px-3 text-xs text-[#6ee7a0]/70 tabular-nums';
+      tdNo.className = 'py-2 px-3 text-xs text-[#6ee7a0]/70 tabular-nums whitespace-nowrap';
       tdNo.textContent = String(indexNum);
 
-      const tdNum = document.createElement('td');
-      tdNum.className = 'py-2 px-3 text-xs tabular-nums';
-      if (waLinkDigits && /^[0-9]+$/.test(waLinkDigits)) {
-        const a = document.createElement('a');
-        a.href = `https://wa.me/${waLinkDigits}`;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.className = 'text-[#00ff66] hover:underline';
-        a.textContent = originalNumber;
-        tdNum.appendChild(a);
-      } else {
-        tdNum.textContent = originalNumber;
-      }
-
-      const tdStatus = document.createElement('td');
-      tdStatus.className = `py-2 px-3 text-xs font-semibold ${isRegistered ? 'text-[#00ff66]' : 'text-red-400'}`;
-      tdStatus.textContent = isRegistered ? 'Ada' : 'Tidak Ada';
-
-      tr.appendChild(tdNo);
-      tr.appendChild(tdNum);
-      tr.appendChild(tdStatus);
-
-      if (detailText !== undefined) {
-        const tdDetail = document.createElement('td');
-        tdDetail.className = 'py-2 px-3 text-xs text-[#a7f3d0]/80 break-all';
-        tdDetail.textContent = detailText;
-        tr.appendChild(tdDetail);
-      }
-
       const tdPic = document.createElement('td');
-      tdPic.className = 'py-2 px-3';
+      tdPic.className = 'py-2 px-3 whitespace-nowrap';
       const safePic = safeUrl(profilePicUrl, false);
       if (safePic) {
         const btn = document.createElement('button');
@@ -881,8 +852,13 @@
         img.dataset.photoUrl = safePic;
         img.dataset.photoLabel = originalNumber;
         img.dataset.photoDigits = (waLinkDigits && /^[0-9]+$/.test(waLinkDigits)) ? waLinkDigits : cleanFormatNumberClient(originalNumber);
-        img.className = 'w-7 h-7 rounded-full object-cover border border-[#1d5b30] transition hover:scale-110 hover:border-[#00ff66]';
-        img.onerror = () => btn.replaceWith(document.createTextNode('-'));
+        img.className = 'w-8 h-8 rounded-full object-cover border border-[#1d5b30] transition hover:scale-110 hover:border-[#00ff66]';
+        img.onerror = () => {
+          const ph = document.createElement('div');
+          ph.className = 'flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-[#1d5b30]/80 bg-[#08190d] text-[10px] text-[#4f7f5f]';
+          ph.textContent = '-';
+          btn.replaceWith(ph);
+        };
         btn.addEventListener('click', () => {
           const imgs = Array.from(tbody.querySelectorAll('img[data-photo-url]'));
           const items = imgs.map((el) => ({
@@ -897,10 +873,43 @@
         btn.appendChild(img);
         tdPic.appendChild(btn);
       } else {
-        tdPic.className += ' text-xs text-[#4f7f5f]';
-        tdPic.textContent = '-';
+        const ph = document.createElement('div');
+        ph.className = 'flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-[#1d5b30]/80 bg-[#08190d] text-[10px] text-[#4f7f5f]';
+        ph.textContent = '-';
+        tdPic.appendChild(ph);
       }
+
+      const tdNum = document.createElement('td');
+      tdNum.className = 'py-2 px-3 text-xs tabular-nums whitespace-nowrap';
+      if (waLinkDigits && /^[0-9]+$/.test(waLinkDigits)) {
+        const a = document.createElement('a');
+        a.href = `https://wa.me/${waLinkDigits}`;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.className = 'text-[#00ff66] hover:underline';
+        a.textContent = originalNumber;
+        tdNum.appendChild(a);
+      } else {
+        tdNum.textContent = originalNumber;
+      }
+
+      const tdStatus = document.createElement('td');
+      tdStatus.className = `py-2 px-3 text-xs font-semibold whitespace-nowrap ${isRegistered ? 'text-[#00ff66]' : 'text-red-400'}`;
+      tdStatus.textContent = isRegistered ? 'Ada' : 'Tidak Ada';
+
+      tr.appendChild(tdNo);
       tr.appendChild(tdPic);
+      tr.appendChild(tdNum);
+      tr.appendChild(tdStatus);
+
+      if (detailText !== undefined) {
+        const tdDetail = document.createElement('td');
+        tdDetail.className = 'py-2 px-3 text-xs text-[#a7f3d0]/80 max-w-[220px] truncate';
+        tdDetail.title = detailText;
+        tdDetail.textContent = detailText;
+        tr.appendChild(tdDetail);
+      }
+
       tbody.appendChild(tr);
     }
 

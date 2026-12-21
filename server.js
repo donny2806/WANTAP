@@ -275,9 +275,33 @@ async function startServer() {
   }
   const profilePicCache = /* @__PURE__ */ new Map();
   const PROFILE_PIC_TTL_MS = 10 * 60 * 1e3;
+  const PROFILE_PIC_MISS_TTL_MS = 30 * 1e3;
   const MAX_CACHE_ENTRIES = 300;
+  const IGNORED_INBOX_MSG_TYPES = /* @__PURE__ */ new Set([
+    "e2e_notification",
+    "notification_template",
+    "protocol",
+    "gp2",
+    "broadcast_notification"
+  ]);
   function isValidChatId(chatId) {
     return typeof chatId === "string" && chatId.length >= 6 && chatId.length <= 128 && /^[0-9a-zA-Z._-]+@(c\.us|g\.us|lid|s\.whatsapp\.net|newsletter)$/.test(chatId);
+  }
+  function isInboxChatId(chatId) {
+    if (!isValidChatId(chatId)) return false;
+    return chatId !== "status@broadcast" && !chatId.endsWith("@broadcast") && !chatId.endsWith("@newsletter");
+  }
+  function hasRealChatActivity(chat) {
+    const cid = String(chat.id?._serialized || "");
+    if (!isInboxChatId(cid)) return false;
+    if (Number(chat.unreadCount || 0) > 0) return true;
+    const lastMsg = chat.lastMessage;
+    if (!lastMsg) return false;
+    const lastTs = Number(lastMsg.timestamp || 0);
+    if (lastTs <= 0) return false;
+    const lastType = String(lastMsg.type || "");
+    if (IGNORED_INBOX_MSG_TYPES.has(lastType)) return false;
+    return true;
   }
   function extractPhoneDigitsFromChatId(chatId, isGroup) {
     if (isGroup) return "";
@@ -544,42 +568,118 @@ async function startServer() {
       diag: diagParts.join(" | ")
     };
   }
-  async function getCachedProfilePicUrl(targetJid) {
+  async function getCachedProfilePicUrl(targetJid, fallbackDigits) {
     if (!client || !isClientReady || !targetJid) return null;
     const now = Date.now();
     const cached = profilePicCache.get(targetJid);
     if (cached && cached.expiresAt > now) {
       return cached.url;
     }
-    let resolvedUrl = null;
-    try {
-      if (typeof client.getProfilePicUrl === "function") {
-        const pic = await withTimeout(client.getProfilePicUrl(targetJid), 5e3, "getProfilePicUrl");
-        if (typeof pic === "string" && /^https?:\/\//i.test(pic)) {
-          resolvedUrl = pic;
-        }
+    const cleanFallback = fallbackDigits ? fallbackDigits.replace(/[^0-9]/g, "") : "";
+    const candidateJids = Array.from(
+      new Set([
+        targetJid,
+        ...cleanFallback.length >= 5 ? [`${cleanFallback}@c.us`] : []
+      ].filter(Boolean))
+    );
+    const setCacheEntry = (key, url) => {
+      if (profilePicCache.size >= MAX_CACHE_ENTRIES) {
+        const firstKey = profilePicCache.keys().next().value;
+        if (firstKey) profilePicCache.delete(firstKey);
       }
-    } catch {
-      resolvedUrl = null;
-    }
-    if (!resolvedUrl && typeof client.getContactById === "function") {
-      try {
-        const contact = await withTimeout(client.getContactById(targetJid), 5e3, "getContactById");
-        if (contact && typeof contact.getProfilePicUrl === "function") {
-          const pic = await withTimeout(contact.getProfilePicUrl(), 5e3, "contact.getProfilePicUrl");
+      profilePicCache.set(key, {
+        url,
+        expiresAt: now + (url ? PROFILE_PIC_TTL_MS : PROFILE_PIC_MISS_TTL_MS)
+      });
+    };
+    let resolvedUrl = null;
+    if (typeof client.getProfilePicUrl === "function") {
+      for (const jid of candidateJids) {
+        try {
+          const pic = await withTimeout(client.getProfilePicUrl(jid), 5e3, "getProfilePicUrl");
           if (typeof pic === "string" && /^https?:\/\//i.test(pic)) {
             resolvedUrl = pic;
+            break;
           }
+        } catch {
         }
-      } catch {
-        resolvedUrl = null;
       }
     }
-    if (profilePicCache.size >= MAX_CACHE_ENTRIES) {
-      const firstKey = profilePicCache.keys().next().value;
-      if (firstKey) profilePicCache.delete(firstKey);
+    if (!resolvedUrl && typeof client.getContactById === "function") {
+      for (const jid of candidateJids) {
+        try {
+          const contact = await withTimeout(client.getContactById(jid), 5e3, "getContactById");
+          if (contact && typeof contact.getProfilePicUrl === "function") {
+            const pic = await withTimeout(contact.getProfilePicUrl(), 5e3, "contact.getProfilePicUrl");
+            if (typeof pic === "string" && /^https?:\/\//i.test(pic)) {
+              resolvedUrl = pic;
+              break;
+            }
+          }
+        } catch {
+        }
+      }
     }
-    profilePicCache.set(targetJid, { url: resolvedUrl, expiresAt: now + PROFILE_PIC_TTL_MS });
+    if (!resolvedUrl && client.pupPage) {
+      try {
+        const thumbUrl = await withTimeout(
+          client.pupPage.evaluate(async (jids) => {
+            const win = window;
+            const safeReq = (mod) => {
+              try {
+                if (typeof win.require === "function") {
+                  return win.require(mod) || null;
+                }
+              } catch {
+                return null;
+              }
+              return null;
+            };
+            const widFactory = safeReq("WAWebWidFactory") || win.Store?.WidFactory || null;
+            const thumbBridge = safeReq("WAWebContactProfilePicThumbBridge") || null;
+            const thumbStore = win.Store?.ProfilePicThumb || safeReq("WAWebProfilePicThumbCollection")?.ProfilePicThumbCollection || null;
+            for (const jid of jids) {
+              try {
+                let wid = jid;
+                if (widFactory && typeof widFactory.createWid === "function") {
+                  wid = widFactory.createWid(jid);
+                }
+                if (thumbBridge && typeof thumbBridge.requestProfilePicFromServer === "function") {
+                  const res = await thumbBridge.requestProfilePicFromServer(wid);
+                  const u = res && (res.eurl || res.imgFull || res.img);
+                  if (typeof u === "string" && /^https?:\/\//i.test(u)) return u;
+                }
+                const storeObj = thumbStore;
+                if (storeObj) {
+                  let entry = null;
+                  if (typeof storeObj.find === "function") {
+                    entry = await storeObj.find(wid) || null;
+                  } else if (typeof storeObj.get === "function") {
+                    entry = storeObj.get(wid) || null;
+                  }
+                  if (entry) {
+                    const u = entry.eurl || entry.imgFull || entry.img;
+                    if (typeof u === "string" && /^https?:\/\//i.test(u)) return u;
+                  }
+                }
+              } catch {
+              }
+            }
+            return null;
+          }, candidateJids),
+          5e3,
+          "pupPage.profilePicThumb"
+        );
+        if (typeof thumbUrl === "string" && /^https?:\/\//i.test(thumbUrl)) {
+          resolvedUrl = thumbUrl;
+        }
+      } catch {
+      }
+    }
+    setCacheEntry(targetJid, resolvedUrl);
+    if (resolvedUrl && cleanFallback.length >= 5) {
+      setCacheEntry(`${cleanFallback}@c.us`, resolvedUrl);
+    }
     return resolvedUrl;
   }
   function getMessagePreviewText(msg) {
@@ -626,7 +726,7 @@ async function startServer() {
     if (!displayName) {
       displayName = phoneDigits ? `+${phoneDigits}` : id.split("@")[0] || "Kontak WhatsApp";
     }
-    const profilePicUrl = fetchAvatar && id ? await getCachedProfilePicUrl(id) : null;
+    const profilePicUrl = fetchAvatar && id ? await getCachedProfilePicUrl(id, phoneDigits) : null;
     const lastMsg = chat.lastMessage || null;
     const timestamp = Number(lastMsg?.timestamp || chat.timestamp || 0);
     return {
@@ -930,7 +1030,8 @@ async function startServer() {
       const msg = rawMsg;
       try {
         const chatId = msg.fromMe ? String(msg.to || msg.id?.remote || "") : String(msg.from || msg.id?.remote || "");
-        if (!chatId || chatId === "status@broadcast" || !isValidChatId(chatId)) return;
+        const msgType = String(msg.type || "chat");
+        if (!chatId || !isInboxChatId(chatId) || IGNORED_INBOX_MSG_TYPES.has(msgType)) return;
         if (currentScan.isActive || currentSend.isActive) {
           const isGroup = chatId.endsWith("@g.us");
           const phoneDigits = extractPhoneDigitsFromChatId(chatId, isGroup);
@@ -975,7 +1076,7 @@ async function startServer() {
           }
         }
         const resolvedChatId = chatObj?.id?._serialized || chatId;
-        if (!isValidChatId(resolvedChatId)) return;
+        if (!isInboxChatId(resolvedChatId)) return;
         const serializedMsg = await serializeMessage(msg, resolvedChatId);
         const serializedChat = chatObj ? await serializeChat(chatObj, true) : {
           id: resolvedChatId,
@@ -1058,7 +1159,7 @@ async function startServer() {
       if (isRegistered) {
         debugInfo = `Terdaftar (via ${resolved.method})`;
         try {
-          profilePicUrl = await getCachedProfilePicUrl(resolvedJid);
+          profilePicUrl = await getCachedProfilePicUrl(resolvedJid, formattedNumber);
           if (!profilePicUrl) {
             debugInfo = `Terdaftar via ${resolved.method} (foto profil disembunyikan/kosong)`;
           }
@@ -1683,10 +1784,7 @@ async function startServer() {
           message: "Menghubungkan & mengambil daftar percakapan dari WhatsApp..."
         });
         const allChats = await withTimeout(client.getChats(), 25e3, "getChats");
-        const filtered = allChats.filter((c) => {
-          const cid = String(c.id?._serialized || "");
-          return cid && cid !== "status@broadcast" && isValidChatId(cid);
-        }).sort((a, b) => {
+        const filtered = allChats.filter((c) => hasRealChatActivity(c)).sort((a, b) => {
           const ta = Number(a.lastMessage?.timestamp || a.timestamp || 0);
           const tb = Number(b.lastMessage?.timestamp || b.timestamp || 0);
           return tb - ta;
@@ -1801,7 +1899,7 @@ async function startServer() {
             chatObj = null;
           }
         }
-        const profilePicUrl = await getCachedProfilePicUrl(resolvedJid);
+        const profilePicUrl = await getCachedProfilePicUrl(resolvedJid, formattedDigits);
         const chatSummary = chatObj ? await serializeChat(chatObj, true) : {
           id: resolvedJid,
           name: `+${formattedDigits}`,
