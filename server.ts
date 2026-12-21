@@ -239,6 +239,8 @@ async function startServer() {
     cancelRequested: false,
   };
 
+  let consecutiveInitFailures = 0;
+
   function isTransientPuppeteerError(err: unknown): boolean {
     const msg = err instanceof Error ? err.message : String(err ?? '');
     return /detached Frame|Execution context was destroyed|Target closed|Session closed|Protocol error|browser has disconnected|page has been closed|frame was detached/i.test(
@@ -246,7 +248,12 @@ async function startServer() {
     );
   }
 
-  async function removeDirSafely(targetDir: string, retries = 3) {
+  function isWaitingTimeoutError(err: unknown): boolean {
+    const msg = err instanceof Error ? err.message : String(err ?? '');
+    return /Waiting failed|timeout.*exceeded|Navigation timeout|auth timeout|ERR_TIMED_OUT/i.test(msg);
+  }
+
+  async function removeDirSafely(targetDir: string, retries = 4) {
     for (let attempt = 1; attempt <= retries; attempt++) {
       try {
         if (fs.existsSync(targetDir)) {
@@ -256,7 +263,7 @@ async function startServer() {
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         if (attempt < retries) {
-          await new Promise((r) => setTimeout(r, 700));
+          await new Promise((r) => setTimeout(r, 800));
         } else {
           console.warn(`[WARN] Gagal menghapus folder ${path.basename(targetDir)}: ${msg}`);
         }
@@ -265,29 +272,62 @@ async function startServer() {
     return false;
   }
 
+  function cleanStaleBrowserLocks() {
+    const profileDir = path.join(SESSION_DIR, 'session-whatsapp-checker');
+    const lockNames = ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'lockfile'];
+    for (const name of lockNames) {
+      const lockPath = path.join(profileDir, name);
+      try {
+        if (fs.existsSync(lockPath)) {
+          fs.rmSync(lockPath, { force: true });
+        }
+      } catch {
+        // Biarkan jika masih dipakai proses OS aktif
+      }
+    }
+  }
+
   let isRecoveringFromCrash = false;
   function handleTransientPuppeteerCrash(source: string, err: unknown) {
     const msg = err instanceof Error ? err.message : String(err ?? '');
     console.warn(`[WARN] Gangguan frame Puppeteer (${source}) ditangani tanpa mematikan server: ${msg}`);
     if (isRecoveringFromCrash || !engineAvailable) return;
     isRecoveringFromCrash = true;
+    const crashedBeforeReady = !isClientReady;
     cancelActiveScan('Koneksi browser WhatsApp terputus sementara.');
     cancelActiveSend('Koneksi browser WhatsApp terputus sementara.');
     profilePicCache.clear();
     isClientReady = false;
     isInitializingClient = false;
     latestQrDataUrl = null;
+    if (crashedBeforeReady) {
+      consecutiveInitFailures += 1;
+    }
+    const shouldResetSession = crashedBeforeReady && consecutiveInitFailures >= 2;
     if (connectionState !== 'disconnected') {
       connectionState = 'disconnected';
       io.emit('whatsapp_disconnected', {
-        reason: 'Sesi browser WhatsApp terputus. Menyiapkan koneksi ulang...',
+        reason: shouldResetSession
+          ? 'Sesi browser bermasalah berulang kali. Membersihkan sesi lama & menyiapkan QR Code baru...'
+          : 'Sesi browser WhatsApp terputus. Menyiapkan koneksi ulang...',
       });
     }
     safeDestroyClient()
+      .then(async () => {
+        if (crashedBeforeReady) {
+          await new Promise((r) => setTimeout(r, 900));
+          await removeDirSafely(CACHE_DIR);
+          if (shouldResetSession) {
+            console.log('[INFO] Membersihkan sesi (.wwebjs_auth) & cache (.wwebjs_cache) setelah gangguan berulang...');
+            await removeDirSafely(SESSION_DIR);
+            consecutiveInitFailures = 0;
+          }
+        }
+      })
       .catch(() => {})
       .finally(() => {
         isRecoveringFromCrash = false;
-        scheduleReconnect(3000);
+        scheduleReconnect(shouldResetSession ? 2000 : 3000);
       });
   }
 
@@ -1015,6 +1055,13 @@ async function startServer() {
     if (!client) return;
     const instance = client;
     client = null;
+    const browser = (instance as unknown as {
+      pupBrowser?: {
+        close?: () => Promise<void>;
+        process?: () => { killed?: boolean; kill?: (sig?: string) => boolean } | null;
+      };
+    }).pupBrowser;
+
     const destroyTask = Promise.resolve()
       .then(() => instance.destroy())
       .catch((err: unknown) => {
@@ -1023,10 +1070,9 @@ async function startServer() {
           console.warn('Peringatan saat menghancurkan klien WhatsApp:', msg);
         }
       });
-    const timeoutTask = new Promise<void>((resolve) => setTimeout(resolve, 6000));
-    await Promise.race([destroyTask, timeoutTask]);
+    await Promise.race([destroyTask, new Promise<void>((resolve) => setTimeout(resolve, 6000))]);
+
     try {
-      const browser = (instance as unknown as { pupBrowser?: { close?: () => Promise<void> } }).pupBrowser;
       if (browser && typeof browser.close === 'function') {
         await Promise.race([
           browser.close().catch(() => {}),
@@ -1035,6 +1081,16 @@ async function startServer() {
       }
     } catch {
       // Browser sudah tertutup
+    }
+
+    // Pastikan proses Chromium milik sesi ini benar-benar berhenti agar file lock Windows dilepas
+    try {
+      const proc = browser && typeof browser.process === 'function' ? browser.process() : null;
+      if (proc && !proc.killed && typeof proc.kill === 'function') {
+        proc.kill('SIGKILL');
+      }
+    } catch {
+      // Abaikan jika proses sudah keluar
     }
   }
 
@@ -1162,7 +1218,18 @@ async function startServer() {
       return undefined;
     };
 
-    const launchArgs = ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'];
+    // Bersihkan file lock sisa crash Chrome sebelumnya agar tidak menggantung saat launch
+    cleanStaleBrowserLocks();
+
+    const launchArgs = [
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
+      '--disable-dev-shm-usage',
+      '--disable-extensions',
+      '--disable-background-timer-throttling',
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+    ];
     if (process.platform === 'linux') {
       launchArgs.push('--disable-gpu');
     }
@@ -1170,6 +1237,8 @@ async function startServer() {
     const executablePath = findLocalBrowserExecutable();
     const puppeteerOptions: Record<string, unknown> = {
       headless: true,
+      timeout: 60000,
+      protocolTimeout: 120000,
       args: launchArgs,
     };
     if (executablePath) {
@@ -1186,6 +1255,10 @@ async function startServer() {
         clientId: 'whatsapp-checker',
         dataPath: SESSION_DIR,
       }),
+      authTimeoutMs: 60000,
+      webVersionCache: {
+        type: 'none',
+      },
       puppeteer: puppeteerOptions,
     });
 
@@ -1194,6 +1267,7 @@ async function startServer() {
     instance.on('qr', async (rawQr: unknown) => {
       if (client !== instance) return;
       const qr = typeof rawQr === 'string' ? rawQr : String(rawQr ?? '');
+      consecutiveInitFailures = 0;
       isInitializingClient = false;
       isClientReady = false;
       connectionState = 'qr';
@@ -1218,6 +1292,7 @@ async function startServer() {
     instance.on('ready', () => {
       if (client !== instance) return;
       console.log('Klien WhatsApp siap digunakan.');
+      consecutiveInitFailures = 0;
       isClientReady = true;
       isInitializingClient = false;
       latestQrDataUrl = null;
@@ -1361,14 +1436,41 @@ async function startServer() {
     } catch (initError: unknown) {
       if (client !== instance) return;
       const msg = initError instanceof Error ? initError.message : String(initError);
-      console.error('Gagal menginisialisasi klien WhatsApp:', msg);
+      consecutiveInitFailures += 1;
+      console.error(`Gagal menginisialisasi klien WhatsApp (percobaan #${consecutiveInitFailures}):`, msg);
       isClientReady = false;
       isInitializingClient = false;
       latestQrDataUrl = null;
       connectionState = 'disconnected';
-      io.emit('whatsapp_disconnected', { reason: `Inisialisasi gagal: ${msg}` });
       await safeDestroyClient();
-      scheduleReconnect(5000);
+
+      const shouldAutoCleanCache = isWaitingTimeoutError(initError) || isTransientPuppeteerError(initError);
+      const shouldAutoResetSession = shouldAutoCleanCache && consecutiveInitFailures >= 2;
+
+      if (shouldAutoCleanCache) {
+        await new Promise((r) => setTimeout(r, 900));
+        await removeDirSafely(CACHE_DIR);
+      }
+
+      if (shouldAutoResetSession) {
+        console.log(
+          '[INFO] Timeout/gangguan berulang terdeteksi. Membersihkan sesi lama (.wwebjs_auth) & cache (.wwebjs_cache) agar QR Code baru bisa tampil...',
+        );
+        await removeDirSafely(SESSION_DIR);
+        consecutiveInitFailures = 0;
+        io.emit('whatsapp_disconnected', {
+          reason: 'Sesi lama tidak merespons. Sesi & cache sudah dibersihkan otomatis — menyiapkan QR Code baru...',
+        });
+        scheduleReconnect(2000);
+        return;
+      }
+
+      io.emit('whatsapp_disconnected', {
+        reason: shouldAutoCleanCache
+          ? `Inisialisasi gagal (${msg}). Cache dibersihkan, mencoba ulang otomatis...`
+          : `Inisialisasi gagal: ${msg}`,
+      });
+      scheduleReconnect(3500);
     }
   }
 
@@ -2553,13 +2655,10 @@ async function startServer() {
         connectionState = 'disconnected';
 
         await safeDestroyClient();
-
-        if (fs.existsSync(SESSION_DIR)) {
-          fs.rmSync(SESSION_DIR, { recursive: true, force: true });
-        }
-        if (fs.existsSync(CACHE_DIR)) {
-          fs.rmSync(CACHE_DIR, { recursive: true, force: true });
-        }
+        await new Promise((r) => setTimeout(r, 800));
+        await removeDirSafely(SESSION_DIR);
+        await removeDirSafely(CACHE_DIR);
+        consecutiveInitFailures = 0;
 
         io.emit('whatsapp_disconnected', {
           reason: 'Sesi dan cache berhasil dihapus. Menyiapkan QR baru...',
