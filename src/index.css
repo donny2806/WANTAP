@@ -65,6 +65,38 @@
   box-shadow: 0 0 0 2px rgba(0, 255, 102, 0.18);
 }
 
+/* Authentic WhatsApp Web Dark Mode styles scoped to Pesan Masuk */
+.wa-web-shell {
+  font-family: "Segoe UI", "Helvetica Neue", Helvetica, "Lucida Grande", Arial, "Plus Jakarta Sans", sans-serif;
+  background-color: #111b21;
+  color: #e9edef;
+}
+
+.wa-chat-wallpaper {
+  background-color: #0b141a;
+  background-image:
+    radial-gradient(circle at 20px 20px, rgba(134, 150, 160, 0.055) 1.5px, transparent 0),
+    radial-gradient(circle at 60px 60px, rgba(0, 168, 132, 0.045) 1.5px, transparent 0),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.012) 25%, transparent 25%),
+    linear-gradient(225deg, rgba(255, 255, 255, 0.012) 25%, transparent 25%);
+  background-size: 80px 80px, 80px 80px, 40px 40px, 40px 40px;
+}
+
+.wa-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.wa-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.wa-scroll::-webkit-scrollbar-thumb {
+  background: rgba(134, 150, 160, 0.25);
+  border-radius: 3px;
+}
+.wa-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(134, 150, 160, 0.45);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

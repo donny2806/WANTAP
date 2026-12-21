@@ -52,6 +52,18 @@
       border-color: #00ff66;
       font-weight: 700;
     }
+    .wa-web-shell {
+      font-family: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+      background-color: #111b21;
+      color: #e9edef;
+    }
+    .wa-chat-wallpaper {
+      background-color: #0b141a;
+      background-image:
+        radial-gradient(circle at 20px 20px, rgba(134, 150, 160, 0.055) 1.5px, transparent 0),
+        radial-gradient(circle at 60px 60px, rgba(0, 168, 132, 0.045) 1.5px, transparent 0);
+      background-size: 80px 80px;
+    }
   </style>
 </head>
 <body class="min-h-screen relative">
@@ -413,63 +425,73 @@
         </div>
       </section>
 
-      <!-- Tab: Pesan Masuk WhatsApp -->
-      <section id="inboxSection" class="hidden space-y-3">
-        <div class="matrix-panel rounded-xl border border-[#184a27] px-4 py-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div class="min-w-0">
-            <p class="text-xs font-bold text-[#00ff66]">Klien WhatsApp Web Langsung</p>
-            <p class="mt-0.5 text-[11px] text-[#6ee7a0]/80">Terhubung langsung ke sesi WhatsApp akun Anda (halaman resmi web.whatsapp.com memblokir iframe via X-Frame-Options: DENY).</p>
+      <!-- Tab: Pesan Masuk (Autentik WhatsApp Web Dark Mode) -->
+      <section id="inboxSection" class="hidden space-y-2.5">
+        <div id="inboxErrorBox" class="hidden rounded-lg border border-red-500/40 bg-[#2c1518] px-4 py-2.5 text-xs text-red-200"></div>
+        <div class="wa-web-shell relative rounded-xl overflow-hidden border border-[#222e35] shadow-2xl lg:h-[78vh] lg:min-h-[600px]">
+          <div id="inboxLoadingOverlay" class="hidden absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#111b21] px-6 text-center">
+            <div class="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#202c33] text-[#00a884] text-2xl font-bold">WA</div>
+            <h2 class="text-lg font-medium text-[#e9edef]">WhatsApp Web</h2>
+            <p id="inboxLoadingText" class="mt-2 text-xs text-[#8696a0]">Menyiapkan daftar percakapan...</p>
+            <div class="mt-5 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-[#233138]">
+              <div id="inboxLoadingBar" class="h-full rounded-full bg-[#00a884] transition-all duration-300" style="width: 10%"></div>
+            </div>
+            <p id="inboxLoadingPct" class="mt-2.5 text-[11px] font-medium text-[#00a884] tabular-nums">10%</p>
           </div>
-          <a href="https://web.whatsapp.com" target="_blank" rel="noopener noreferrer" class="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-semibold text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66]">Buka web.whatsapp.com ↗</a>
-        </div>
-        <div id="inboxErrorBox" class="hidden rounded-lg border border-red-500/50 bg-red-950/60 px-4 py-2.5 text-xs text-red-200"></div>
-        <div class="matrix-panel rounded-xl overflow-hidden border border-[#184a27] grid grid-cols-1 lg:grid-cols-[340px_1fr] lg:min-h-[560px] lg:h-[70vh]">
-          <aside class="flex flex-col border-b lg:border-b-0 lg:border-r border-[#184a27] bg-[#040c06]">
-            <div class="p-3.5 border-b border-[#184a27] space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <h2 class="text-sm font-bold text-[#00ff66]">Pesan Masuk</h2>
-                <button id="inboxRefreshBtn" type="button" class="px-2.5 py-1 text-[11px] rounded-md border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]">Segarkan</button>
-              </div>
-              <form id="inboxOpenPhoneForm" class="flex gap-1.5">
-                <input id="inboxOpenPhoneInput" type="text" placeholder="Buka nomor: +62812..." class="matrix-input flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg tabular-nums" />
-                <button type="submit" class="px-3 py-1.5 text-xs font-bold bg-[#00ff66] text-[#031207] rounded-lg hover:bg-[#34ff85]">Buka</button>
-              </form>
-              <input id="inboxSearchInput" type="text" placeholder="Cari nama, nomor, atau pesan..." class="matrix-input w-full px-3 py-1.5 text-xs rounded-lg" />
-              <div class="flex items-center gap-1.5">
-                <button type="button" data-inbox-filter="all" class="inbox-filter-btn rounded-md border border-[#00ff66] bg-[#0b2e16] px-2.5 py-1 text-[11px] font-medium text-[#00ff66]">Semua</button>
-                <button type="button" data-inbox-filter="unread" class="inbox-filter-btn rounded-md border border-[#184a27] bg-[#061409] px-2.5 py-1 text-[11px] font-medium text-[#86efac]/80 hover:border-[#2a7340]">Belum Dibaca</button>
-                <button type="button" data-inbox-filter="groups" class="inbox-filter-btn rounded-md border border-[#184a27] bg-[#061409] px-2.5 py-1 text-[11px] font-medium text-[#86efac]/80 hover:border-[#2a7340]">Grup</button>
-              </div>
-            </div>
-            <div id="inboxChatList" class="flex-1 overflow-y-auto divide-y divide-[#103019] max-h-[360px] lg:max-h-none">
-              <p class="p-5 text-center text-xs text-[#6ee7a0]/75">Pindai QR Code WhatsApp untuk memuat daftar chat.</p>
-            </div>
-          </aside>
-          <div class="flex flex-col bg-[#061209] min-h-[440px]">
-            <div id="inboxChatHeader" class="hidden flex items-center justify-between gap-3 border-b border-[#184a27] bg-[#040c06] px-4 py-3">
-              <div class="flex items-center gap-3 min-w-0">
-                <img id="inboxHeaderPic" alt="Foto profil" referrerpolicy="no-referrer" class="hidden w-10 h-10 rounded-full object-cover border border-[#00ff66]/40 cursor-zoom-in shrink-0" />
-                <div id="inboxHeaderInitials" class="w-10 h-10 rounded-full bg-[#0a1d0e] border border-[#1d5b30] flex items-center justify-center text-xs font-bold text-[#86efac] shrink-0">WA</div>
-                <div class="min-w-0">
-                  <h3 id="inboxHeaderName" class="text-sm font-bold text-[#ecfdf5] truncate"></h3>
-                  <a id="inboxHeaderWaLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden text-[11px] text-[#00ff66] hover:underline tabular-nums"></a>
+          <div class="grid h-full grid-cols-1 lg:grid-cols-[360px_1fr]">
+            <aside class="flex flex-col border-b lg:border-b-0 lg:border-r border-[#222e35] bg-[#111b21]">
+              <div class="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#202c33] px-4">
+                <h2 class="text-[16px] font-semibold text-[#e9edef]">Chat</h2>
+                <div class="flex items-center gap-1.5">
+                  <button id="inboxRefreshBtn" type="button" class="rounded-full px-2.5 py-1 text-[11px] text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]">Segarkan</button>
+                  <a href="https://web.whatsapp.com" target="_blank" rel="noopener noreferrer" class="rounded-full px-2.5 py-1 text-[11px] text-[#00a884] hover:bg-[#2a3942]">web.whatsapp.com ↗</a>
                 </div>
               </div>
-              <button id="inboxLoadMoreBtn" type="button" class="hidden px-2.5 py-1.5 text-xs rounded-lg border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]">Riwayat Lama</button>
-            </div>
-            <div id="inboxMessagesBox" class="flex-1 overflow-y-auto p-4 space-y-2.5">
-              <p class="text-center text-xs text-[#6ee7a0]/70 py-10">Pilih percakapan di kiri atau masukkan nomor HP untuk membaca pesan, foto, dan video.</p>
-            </div>
-            <form id="inboxReplyForm" class="hidden border-t border-[#184a27] bg-[#040c06] p-3 space-y-2">
-              <div id="inboxReplyQuoteBar" class="hidden flex items-center justify-between gap-2 rounded-lg border-l-2 border-[#00ff66] bg-[#0a1d0e] px-3 py-1.5 text-[11px] text-[#a7f3d0]">
-                <span id="inboxReplyQuoteText" class="truncate"></span>
-                <button id="inboxCancelQuoteBtn" type="button" class="text-[#86efac] hover:text-red-400">✕</button>
+              <div class="px-3 py-2 border-b border-[#222e35] space-y-2">
+                <form id="inboxOpenPhoneForm" class="flex gap-1.5">
+                  <input id="inboxOpenPhoneInput" type="text" placeholder="Buka nomor: +62812..." class="flex-1 min-w-0 px-3 py-1.5 text-[13px] rounded-lg bg-[#202c33] text-[#e9edef] placeholder-[#8696a0] tabular-nums focus:outline-none" />
+                  <button type="submit" class="px-3 py-1.5 text-xs font-semibold bg-[#00a884] text-[#111b21] rounded-lg hover:bg-[#06cf9c]">Buka</button>
+                </form>
+                <input id="inboxSearchInput" type="text" placeholder="Cari atau mulai chat baru" class="w-full px-3 py-1.5 text-[13px] rounded-lg bg-[#202c33] text-[#e9edef] placeholder-[#8696a0] focus:outline-none" />
+                <div class="flex items-center gap-1.5 pb-0.5">
+                  <button type="button" data-inbox-filter="all" class="inbox-filter-btn rounded-full bg-[#0a332c] px-3 py-1 text-[12px] font-medium text-[#00a884]">Semua</button>
+                  <button type="button" data-inbox-filter="unread" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Belum dibaca</button>
+                  <button type="button" data-inbox-filter="groups" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Grup</button>
+                </div>
               </div>
-              <div class="flex items-end gap-2">
-                <textarea id="inboxReplyInput" rows="2" placeholder="Ketik balasan... (Enter kirim, Shift+Enter baris baru)" class="matrix-input flex-1 px-3 py-2 text-xs rounded-lg min-h-[42px] max-h-32 resize-y"></textarea>
-                <button id="inboxSendBtn" type="submit" class="h-[42px] px-4 text-xs font-bold bg-[#00ff66] text-[#031207] rounded-lg hover:bg-[#34ff85] shrink-0">Kirim</button>
+              <div id="inboxChatList" class="flex-1 overflow-y-auto bg-[#111b21] max-h-[380px] lg:max-h-none">
+                <p class="p-6 text-center text-[13px] text-[#8696a0]">Pindai QR Code WhatsApp untuk memuat daftar chat.</p>
               </div>
-            </form>
+            </aside>
+            <div class="flex flex-col bg-[#222e35] min-h-[460px]">
+              <div id="inboxChatHeader" class="hidden flex h-[59px] shrink-0 items-center justify-between gap-3 bg-[#202c33] px-4">
+                <div class="flex items-center gap-3 min-w-0">
+                  <img id="inboxHeaderPic" alt="Foto profil" referrerpolicy="no-referrer" class="hidden w-10 h-10 rounded-full object-cover cursor-zoom-in shrink-0" />
+                  <div id="inboxHeaderInitials" class="w-10 h-10 rounded-full bg-[#6a7175]/35 flex items-center justify-center text-sm font-medium text-[#d1d7db] shrink-0">WA</div>
+                  <div class="min-w-0">
+                    <h3 id="inboxHeaderName" class="text-[15px] font-medium text-[#e9edef] truncate"></h3>
+                    <a id="inboxHeaderWaLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden text-[12px] text-[#8696a0] hover:text-[#00a884] hover:underline tabular-nums"></a>
+                  </div>
+                </div>
+                <button id="inboxLoadMoreBtn" type="button" class="hidden px-3 py-1 text-xs rounded-full bg-[#2a3942] text-[#e9edef] hover:bg-[#374248]">Riwayat Lama</button>
+              </div>
+              <div id="inboxMessagesBox" class="wa-chat-wallpaper flex-1 overflow-y-auto p-4 sm:px-10 space-y-2">
+                <div class="py-16 text-center space-y-2">
+                  <p class="text-xl font-light text-[#e9edef]">WhatsApp Web Langsung</p>
+                  <p class="text-xs text-[#8696a0] max-w-md mx-auto">Pilih percakapan di kiri atau masukkan nomor HP. Halaman resmi web.whatsapp.com memblokir iframe (X-Frame-Options: DENY).</p>
+                </div>
+              </div>
+              <form id="inboxReplyForm" class="hidden shrink-0 bg-[#202c33] px-4 py-2.5 space-y-2">
+                <div id="inboxReplyQuoteBar" class="hidden flex items-center justify-between gap-2 rounded-lg border-l-4 border-[#00a884] bg-[#182229] px-3 py-1.5 text-[12px] text-[#d1d7db]">
+                  <span id="inboxReplyQuoteText" class="truncate"></span>
+                  <button id="inboxCancelQuoteBtn" type="button" class="text-[#8696a0] hover:text-[#e9edef]">✕</button>
+                </div>
+                <div class="flex items-end gap-2">
+                  <textarea id="inboxReplyInput" rows="1" placeholder="Ketik pesan" class="flex-1 px-3.5 py-2.5 text-[14px] rounded-lg bg-[#2a3942] text-[#e9edef] placeholder-[#8696a0] min-h-[42px] max-h-28 resize-none focus:outline-none"></textarea>
+                  <button id="inboxSendBtn" type="submit" class="h-[42px] px-4 text-xs font-semibold bg-[#00a884] text-[#111b21] rounded-full hover:bg-[#06cf9c] shrink-0">Kirim</button>
+                </div>
+              </form>
+            </div>
           </div>
         </div>
       </section>
@@ -893,6 +915,7 @@
       byId('tabSendBtn').className = showSend ? activeCls : idleCls;
       byId('tabInboxBtn').className = showInbox ? activeCls : idleCls;
       if (showInbox && isSocketConnected && isWhatsAppReady) {
+        showInboxLoader(10, 'Menghubungkan ke sesi WhatsApp...');
         socket.emit('inbox_get_chats');
       }
     }
@@ -1471,7 +1494,7 @@
 
       if (visible.length === 0) {
         const p = document.createElement('p');
-        p.className = 'p-5 text-center text-xs text-[#6ee7a0]/75';
+        p.className = 'p-5 text-center text-xs text-[#8696a0]';
         p.textContent = isWhatsAppReady ? 'Belum ada percakapan ditemukan.' : 'Pindai QR Code WhatsApp untuk memuat daftar chat.';
         listEl.appendChild(p);
         return;
@@ -1480,14 +1503,14 @@
       visible.forEach((chat) => {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `w-full flex items-center gap-3 px-3.5 py-3 text-left transition-colors ${chat.id === inboxActiveChatId ? 'bg-[#0c2914] border-l-2 border-[#00ff66]' : 'hover:bg-[#081a0c]'}`;
+        btn.className = `w-full flex items-center gap-3 px-3.5 py-3 text-left border-b border-[#222d34] transition-colors ${chat.id === inboxActiveChatId ? 'bg-[#2a3942]' : 'hover:bg-[#202c33]'}`;
         const pic = safeUrl(chat.profilePicUrl, false);
         if (pic) {
           const img = document.createElement('img');
           img.src = pic;
           img.alt = chat.name || 'Chat';
           img.referrerPolicy = 'no-referrer';
-          img.className = 'w-10 h-10 rounded-full object-cover border border-[#1d5b30] shrink-0';
+          img.className = 'w-11 h-11 rounded-full object-cover bg-[#6b7c85]/30 shrink-0';
           img.onerror = () => img.replaceWith(makeInitialsBadge(chat.name));
           btn.appendChild(img);
         } else {
@@ -1499,10 +1522,10 @@
         const top = document.createElement('div');
         top.className = 'flex items-center justify-between gap-2';
         const nm = document.createElement('span');
-        nm.className = 'text-xs font-semibold text-[#ecfdf5] truncate';
+        nm.className = 'text-[14px] font-medium text-[#e9edef] truncate';
         nm.textContent = chat.name || 'Kontak';
         const tm = document.createElement('span');
-        tm.className = 'text-[10px] text-[#6ee7a0]/70 shrink-0 tabular-nums';
+        tm.className = `text-[11px] shrink-0 tabular-nums ${chat.unreadCount > 0 ? 'text-[#00a884] font-medium' : 'text-[#8696a0]'}`;
         tm.textContent = chat.timestamp ? new Date(chat.timestamp * 1000).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
         top.appendChild(nm);
         top.appendChild(tm);
@@ -1510,12 +1533,18 @@
         const bottom = document.createElement('div');
         bottom.className = 'flex items-center justify-between gap-2 mt-0.5';
         const prev = document.createElement('p');
-        prev.className = 'text-[11px] text-[#a7f3d0]/75 truncate';
-        prev.textContent = `${chat.lastMessageFromMe ? '✓ ' : ''}${chat.lastMessagePreview || 'Belum ada pesan'}`;
+        prev.className = 'text-[12px] text-[#8696a0] truncate';
+        if (chat.lastMessageFromMe) {
+          const tick = document.createElement('span');
+          tick.className = 'text-[#53bdeb] mr-1';
+          tick.textContent = '✓✓';
+          prev.appendChild(tick);
+        }
+        prev.appendChild(document.createTextNode(chat.lastMessagePreview || 'Belum ada pesan'));
         bottom.appendChild(prev);
         if (chat.unreadCount > 0) {
           const u = document.createElement('span');
-          u.className = 'text-[11px] font-bold text-[#00ff66] shrink-0 tabular-nums';
+          u.className = 'min-w-[20px] h-5 px-1.5 rounded-full bg-[#00a884] text-[#111b21] text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums';
           u.textContent = String(chat.unreadCount);
           bottom.appendChild(u);
         }
@@ -1529,7 +1558,7 @@
 
     function makeInitialsBadge(name) {
       const d = document.createElement('div');
-      d.className = 'w-10 h-10 rounded-full bg-[#0a1d0e] border border-[#1d5b30] flex items-center justify-center text-xs font-bold text-[#86efac] shrink-0';
+      d.className = 'w-11 h-11 rounded-full bg-[#6b7c85]/40 flex items-center justify-center text-xs font-semibold text-[#d1d7db] shrink-0';
       d.textContent = String(name || 'WA').replace(/^\+/, '').trim().slice(0, 2).toUpperCase() || 'WA';
       return d;
     }
@@ -1568,7 +1597,7 @@
       box.textContent = '';
       if (inboxMessages.length === 0) {
         const p = document.createElement('p');
-        p.className = 'text-center text-xs text-[#6ee7a0]/75 py-10';
+        p.className = 'text-center text-xs text-[#8696a0] py-10';
         p.textContent = 'Belum ada riwayat pesan di percakapan ini.';
         box.appendChild(p);
         return;
@@ -1580,9 +1609,9 @@
         if (dateLabel && dateLabel !== lastDateLabel) {
           lastDateLabel = dateLabel;
           const divWrap = document.createElement('div');
-          divWrap.className = 'flex justify-center py-1';
+          divWrap.className = 'flex justify-center py-1.5';
           const badge = document.createElement('span');
-          badge.className = 'rounded-md border border-[#1a522b] bg-[#040c06] px-2.5 py-0.5 text-[10px] font-medium text-[#86efac]/85';
+          badge.className = 'rounded-lg bg-[#182229] px-3 py-1 text-[11px] font-medium text-[#8696a0] shadow-sm';
           badge.textContent = dateLabel;
           divWrap.appendChild(badge);
           box.appendChild(divWrap);
@@ -1590,11 +1619,11 @@
         const wrap = document.createElement('div');
         wrap.className = `flex ${msg.fromMe ? 'justify-end' : 'justify-start'}`;
         const bubble = document.createElement('div');
-        bubble.className = `max-w-[85%] sm:max-w-[70%] rounded-xl border px-3 py-2 text-xs ${msg.fromMe ? 'border-[#00ff66]/40 bg-[#0b2e16] text-[#ecfdf5]' : 'border-[#1a522b] bg-[#0a1d0e] text-[#d1fae5]'}`;
+        bubble.className = `max-w-[85%] sm:max-w-[68%] rounded-lg px-2.5 pt-2 pb-1.5 text-[13px] shadow-sm ${msg.fromMe ? 'bg-[#005c4b] text-[#e9edef] rounded-tr-none' : 'bg-[#202c33] text-[#e9edef] rounded-tl-none'}`;
 
         if (msg.quotedBody) {
           const q = document.createElement('div');
-          q.className = 'mb-1.5 rounded border-l-2 border-[#00ff66] bg-black/30 px-2 py-1 text-[11px] text-[#a7f3d0]/80';
+          q.className = 'mb-1.5 rounded bg-black/25 border-l-4 border-[#00a884] px-2.5 py-1 text-[11px] text-[#d1d7db]';
           q.textContent = msg.quotedBody;
           bubble.appendChild(q);
         }
@@ -1604,7 +1633,7 @@
           if (cachedMedia && cachedMedia.dataUrl) {
             const imgBtn = document.createElement('button');
             imgBtn.type = 'button';
-            imgBtn.className = 'block mb-1.5 rounded-lg overflow-hidden border border-[#1d5b30] cursor-zoom-in';
+            imgBtn.className = 'block mb-1.5 rounded-md overflow-hidden cursor-zoom-in';
             const img = document.createElement('img');
             img.src = cachedMedia.dataUrl;
             img.alt = msg.body || 'Foto';
@@ -1627,7 +1656,7 @@
           } else {
             const loadBtn = document.createElement('button');
             loadBtn.type = 'button';
-            loadBtn.className = 'mb-1.5 px-3 py-1.5 rounded-lg border border-[#1e5c31] bg-black/30 text-[11px] text-[#86efac] hover:border-[#00ff66]';
+            loadBtn.className = 'mb-1.5 px-3 py-1.5 rounded-md bg-black/25 text-[11px] text-[#e9edef] hover:bg-black/40 border border-white/10';
             loadBtn.textContent = cachedMedia && cachedMedia.loading ? 'Memuat foto...' : 'Muat Foto';
             loadBtn.addEventListener('click', () => requestInboxMedia(msg));
             bubble.appendChild(loadBtn);
@@ -1638,12 +1667,12 @@
             vid.src = cachedMedia.dataUrl;
             vid.controls = true;
             vid.preload = 'metadata';
-            vid.className = 'mb-1.5 max-h-72 max-w-full rounded-lg border border-[#1d5b30] bg-black';
+            vid.className = 'mb-1.5 max-h-72 max-w-full rounded-md bg-black';
             bubble.appendChild(vid);
           } else {
             const loadBtn = document.createElement('button');
             loadBtn.type = 'button';
-            loadBtn.className = 'mb-1.5 px-3 py-1.5 rounded-lg border border-[#1e5c31] bg-black/30 text-[11px] font-semibold text-[#00ff66] hover:border-[#00ff66]';
+            loadBtn.className = 'mb-1.5 px-3 py-1.5 rounded-md bg-black/25 text-[11px] font-medium text-[#00a884] hover:bg-black/40 border border-white/10';
             loadBtn.textContent = cachedMedia && cachedMedia.loading ? 'Mengunduh video...' : 'Putar / Muat Video';
             loadBtn.addEventListener('click', () => requestInboxMedia(msg));
             bubble.appendChild(loadBtn);
@@ -1658,7 +1687,7 @@
           } else {
             const loadBtn = document.createElement('button');
             loadBtn.type = 'button';
-            loadBtn.className = 'mb-1.5 px-3 py-1.5 rounded-lg border border-[#1e5c31] bg-black/30 text-[11px] text-[#86efac]';
+            loadBtn.className = 'mb-1.5 px-3 py-1.5 rounded-md bg-black/25 text-[11px] text-[#e9edef] border border-white/10';
             loadBtn.textContent = cachedMedia && cachedMedia.loading ? 'Memuat audio...' : 'Putar Pesan Suara';
             loadBtn.addEventListener('click', () => requestInboxMedia(msg));
             bubble.appendChild(loadBtn);
@@ -1680,10 +1709,10 @@
         }
 
         const foot = document.createElement('div');
-        foot.className = 'mt-1 flex items-center justify-end gap-2 text-[10px] text-[#6ee7a0]/70';
+        foot.className = 'mt-1 flex items-center justify-end gap-2 text-[10px] text-[#8696a0]';
         const rBtn = document.createElement('button');
         rBtn.type = 'button';
-        rBtn.className = 'hover:text-[#00ff66]';
+        rBtn.className = 'hover:text-[#00a884]';
         rBtn.textContent = 'Balas';
         rBtn.addEventListener('click', () => {
           inboxReplyQuotedId = msg.id;
@@ -1692,9 +1721,15 @@
         });
         const tSpan = document.createElement('span');
         tSpan.className = 'tabular-nums';
-        tSpan.textContent = `${fmtUnixTime(msg.timestamp)}${msg.fromMe ? ' ✓' : ''}`;
+        tSpan.textContent = fmtUnixTime(msg.timestamp);
         foot.appendChild(rBtn);
         foot.appendChild(tSpan);
+        if (msg.fromMe) {
+          const tick = document.createElement('span');
+          tick.className = 'text-[#53bdeb] font-bold';
+          tick.textContent = '✓✓';
+          foot.appendChild(tick);
+        }
         bubble.appendChild(foot);
         wrap.appendChild(bubble);
         box.appendChild(wrap);
@@ -1729,7 +1764,30 @@
       socket.emit('inbox_open_chat_by_phone', { phoneNumber: rawPhone });
     }
 
+    function showInboxLoader(percent, text) {
+      const ov = byId('inboxLoadingOverlay');
+      if (!ov) return;
+      ov.classList.remove('hidden');
+      const pct = Math.min(100, Math.max(6, Number(percent || 6)));
+      byId('inboxLoadingBar').style.width = `${pct}%`;
+      byId('inboxLoadingPct').textContent = `${pct}%`;
+      if (text) byId('inboxLoadingText').textContent = text;
+    }
+
+    function hideInboxLoader() {
+      const ov = byId('inboxLoadingOverlay');
+      if (ov) ov.classList.add('hidden');
+    }
+
+    socket.on('inbox_loading_progress', (data) => {
+      if (!data) return;
+      const pct = Math.min(100, Math.max(6, Number(data.percent || 6)));
+      const detail = data.total > 0 ? `${data.message || 'Memproses chat...'} (${data.current}/${data.total})` : (data.message || 'Memproses...');
+      showInboxLoader(pct, detail);
+    });
+
     socket.on('inbox_chats', (data) => {
+      hideInboxLoader();
       if (data && data.error) { setInboxError(data.error); return; }
       setInboxError('');
       inboxChats = Array.isArray(data && data.chats) ? data.chats : [];
@@ -1787,7 +1845,12 @@
       }
     });
 
-    byId('inboxRefreshBtn').addEventListener('click', () => { if (isSocketConnected && isWhatsAppReady) socket.emit('inbox_get_chats'); });
+    byId('inboxRefreshBtn').addEventListener('click', () => {
+      if (isSocketConnected && isWhatsAppReady) {
+        showInboxLoader(10, 'Menyegarkan daftar percakapan...');
+        socket.emit('inbox_get_chats');
+      }
+    });
     byId('inboxSearchInput').addEventListener('input', renderInboxChatList);
     document.querySelectorAll('.inbox-filter-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1795,8 +1858,8 @@
         document.querySelectorAll('.inbox-filter-btn').forEach((el) => {
           const active = el.getAttribute('data-inbox-filter') === inboxFilter;
           el.className = active
-            ? 'inbox-filter-btn rounded-md border border-[#00ff66] bg-[#0b2e16] px-2.5 py-1 text-[11px] font-medium text-[#00ff66]'
-            : 'inbox-filter-btn rounded-md border border-[#184a27] bg-[#061409] px-2.5 py-1 text-[11px] font-medium text-[#86efac]/80 hover:border-[#2a7340]';
+            ? 'inbox-filter-btn rounded-full bg-[#0a332c] px-3 py-1 text-[12px] font-medium text-[#00a884]'
+            : 'inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12px] font-medium text-[#8696a0] hover:bg-[#2a3942]';
         });
         renderInboxChatList();
       });

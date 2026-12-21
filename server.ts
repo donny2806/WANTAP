@@ -83,11 +83,24 @@ interface WhatsAppChat {
   getContact?: () => Promise<WhatsAppContact | null>;
 }
 
+interface WhatsAppNumberId {
+  _serialized?: string;
+  user?: string;
+  server?: string;
+  wid?: { _serialized?: string };
+  lid?: { _serialized?: string };
+}
+
+interface WhatsAppPupPage {
+  evaluate: <T, A = unknown>(fn: (arg: A) => T | Promise<T>, arg: A) => Promise<T>;
+}
+
 interface WhatsAppClientInstance {
   on: (event: string, listener: (...args: unknown[]) => void) => void;
   initialize: () => Promise<void>;
   destroy: () => Promise<void>;
   logout: () => Promise<void>;
+  pupPage?: WhatsAppPupPage;
   getNumberId?: (number: string) => Promise<WhatsAppNumberId | null>;
   isRegisteredUser: (jid: string) => Promise<boolean>;
   getContactById: (jid: string) => Promise<WhatsAppContact | null>;
@@ -336,45 +349,236 @@ async function startServer() {
     });
   }
 
+  function extractJidFromResult(raw: unknown): string | null {
+    if (!raw) return null;
+    if (typeof raw === 'string' && raw.includes('@')) return raw;
+    if (typeof raw !== 'object') return null;
+    const obj = raw as Record<string, unknown>;
+    if (typeof obj._serialized === 'string' && obj._serialized.includes('@')) return obj._serialized;
+    const wid = obj.wid as Record<string, unknown> | undefined;
+    if (wid && typeof wid._serialized === 'string' && wid._serialized.includes('@')) return wid._serialized;
+    const jid = obj.jid as Record<string, unknown> | undefined;
+    if (jid && typeof jid._serialized === 'string' && jid._serialized.includes('@')) return jid._serialized;
+    const lid = obj.lid as Record<string, unknown> | undefined;
+    if (lid && typeof lid._serialized === 'string' && lid._serialized.includes('@')) return lid._serialized;
+    if (typeof obj.user === 'string' && typeof obj.server === 'string' && obj.user && obj.server) {
+      return `${obj.user}@${obj.server}`;
+    }
+    return null;
+  }
+
+  async function probeWhatsAppRegistrationViaPage(digits: string): Promise<{
+    found: boolean;
+    jid: string | null;
+    method: string;
+    diag: string;
+    error: string | null;
+  }> {
+    if (!client?.pupPage || !/^[0-9]{5,18}$/.test(digits)) {
+      return { found: false, jid: null, method: 'none', diag: 'pupPage:unavailable', error: null };
+    }
+    try {
+      const result = await withTimeout(
+        client.pupPage.evaluate(async (cleanDigits: string) => {
+          const w = window as unknown as Record<string, unknown>;
+          const notes: string[] = [];
+          const pickJid = (val: unknown): string | null => {
+            if (!val) return null;
+            if (typeof val === 'string' && val.includes('@')) return val;
+            if (typeof val !== 'object') return null;
+            const o = val as Record<string, unknown>;
+            if (typeof o._serialized === 'string' && o._serialized.includes('@')) return o._serialized;
+            if (o.wid && typeof o.wid === 'object') {
+              const ws = (o.wid as Record<string, unknown>)._serialized;
+              if (typeof ws === 'string' && ws.includes('@')) return ws;
+            }
+            if (o.lid && typeof o.lid === 'object') {
+              const ls = (o.lid as Record<string, unknown>)._serialized;
+              if (typeof ls === 'string' && ls.includes('@')) return ls;
+            }
+            if (typeof o.user === 'string' && typeof o.server === 'string') {
+              return `${o.user}@${o.server}`;
+            }
+            return null;
+          };
+          const safeRequire = (modName: string): Record<string, unknown> | null => {
+            try {
+              const reqFn = w.require as ((name: string) => Record<string, unknown>) | undefined;
+              if (typeof reqFn === 'function') return reqFn(modName) || null;
+            } catch {
+              return null;
+            }
+            return null;
+          };
+          const jidStr = `${cleanDigits}@c.us`;
+          const store = (w.Store || null) as Record<string, unknown> | null;
+          let wid: unknown = null;
+          const widFactory =
+            (store?.WidFactory as Record<string, unknown> | undefined) || safeRequire('WAWebWidFactory');
+          if (widFactory && typeof widFactory.createWid === 'function') {
+            try {
+              wid = (widFactory.createWid as (s: string) => unknown)(jidStr);
+            } catch {
+              notes.push('wid:err');
+            }
+          }
+
+          // 1) WAWebQueryExistsJob (queryWidExists / queryExist / queryPhoneExists)
+          const existsJob = safeRequire('WAWebQueryExistsJob');
+          if (existsJob) {
+            for (const fnName of ['queryWidExists', 'queryExist', 'queryPhoneExists'] as const) {
+              const fn = existsJob[fnName];
+              if (typeof fn !== 'function') continue;
+              const candidates =
+                fnName === 'queryPhoneExists' ? [`+${cleanDigits}`, cleanDigits] : [wid || jidStr];
+              for (const arg of candidates) {
+                try {
+                  const res = await (fn as (a: unknown) => Promise<unknown>)(arg);
+                  if (res && typeof res === 'object') {
+                    const r = res as Record<string, unknown>;
+                    const foundJid = pickJid(r) || (r.wid ? pickJid(r.wid) : null) || (r.lid ? pickJid(r.lid) : null);
+                    if (foundJid) {
+                      return { found: true, jid: foundJid, method: `WAWebQueryExistsJob.${fnName}`, diag: 'ok' };
+                    }
+                    if (r.status === 200 || r.biz === true || r.isBusiness === true) {
+                      return { found: true, jid: jidStr, method: `WAWebQueryExistsJob.${fnName}`, diag: 'status200' };
+                    }
+                    notes.push(`${fnName}:null`);
+                  } else {
+                    notes.push(`${fnName}:empty`);
+                  }
+                } catch (e) {
+                  notes.push(`${fnName}:err`);
+                  void e;
+                }
+              }
+            }
+          } else {
+            notes.push('WAWebQueryExistsJob:missing');
+          }
+
+          // 2) window.Store.QueryExist / WapQuery.queryExist
+          if (store && typeof store.QueryExist === 'function') {
+            try {
+              const res = await (store.QueryExist as (a: unknown) => Promise<unknown>)(wid || jidStr);
+              const foundJid = pickJid(res);
+              if (foundJid) {
+                return { found: true, jid: foundJid, method: 'Store.QueryExist', diag: 'ok' };
+              }
+              notes.push('Store.QueryExist:null');
+            } catch {
+              notes.push('Store.QueryExist:err');
+            }
+          }
+          const wapQuery = store?.WapQuery as Record<string, unknown> | undefined;
+          if (wapQuery && typeof wapQuery.queryExist === 'function') {
+            try {
+              const res = await (wapQuery.queryExist as (a: unknown) => Promise<unknown>)(jidStr);
+              const r = (res || {}) as Record<string, unknown>;
+              if (r.status === 200 || pickJid(r)) {
+                return { found: true, jid: pickJid(r) || jidStr, method: 'Store.WapQuery.queryExist', diag: 'ok' };
+              }
+              notes.push('WapQuery:null');
+            } catch {
+              notes.push('WapQuery:err');
+            }
+          }
+
+          // 3) WAWebApiContact (LID lookup)
+          const apiContact = safeRequire('WAWebApiContact');
+          if (apiContact && wid && typeof apiContact.getCurrentLid === 'function') {
+            try {
+              const lid = await (apiContact.getCurrentLid as (a: unknown) => Promise<unknown>)(wid);
+              const lidJid = pickJid(lid);
+              if (lidJid) {
+                return { found: true, jid: jidStr, method: 'WAWebApiContact.getCurrentLid', diag: 'lid' };
+              }
+              notes.push('ApiContact:null');
+            } catch {
+              notes.push('ApiContact:err');
+            }
+          }
+
+          // 4) Contact collection local cache (kontak yang sudah tersimpan / pernah chat)
+          const contactStore =
+            (store?.Contact as Record<string, unknown> | undefined) ||
+            (safeRequire('WAWebContactCollection')?.ContactCollection as Record<string, unknown> | undefined);
+          if (contactStore && typeof contactStore.get === 'function') {
+            try {
+              const contact = (contactStore.get as (id: string) => Record<string, unknown> | null)(jidStr);
+              if (contact && contact.isWAContact === true) {
+                return { found: true, jid: jidStr, method: 'ContactCache', diag: 'cached' };
+              }
+            } catch {
+              // Abaikan
+            }
+          }
+
+          return { found: false, jid: null, method: 'pageProbe', diag: notes.join(',') || 'none' };
+        }, digits),
+        12000,
+        'pageProbe',
+      );
+      return { ...result, error: null };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return { found: false, jid: null, method: 'pageProbe', diag: 'page:err', error: msg };
+    }
+  }
+
   async function resolveWhatsAppJid(formattedNumber: string): Promise<{
     isRegistered: boolean;
     resolvedJid: string;
     errorMessage: string | null;
+    method: string;
+    diag: string;
   }> {
+    const fallbackJid = `${formattedNumber}@c.us`;
     if (!client || !isClientReady) {
       return {
         isRegistered: false,
-        resolvedJid: `${formattedNumber}@c.us`,
+        resolvedJid: fallbackJid,
         errorMessage: 'Klien WhatsApp belum siap.',
+        method: 'none',
+        diag: 'client-not-ready',
       };
     }
 
-    const fallbackJid = `${formattedNumber}@c.us`;
+    const diagParts: string[] = [];
     let firstError: string | null = null;
 
+    // Layer 1: client.getNumberId
     if (typeof client.getNumberId === 'function') {
       try {
         const numberId = await withTimeout(client.getNumberId(formattedNumber), 10000, 'getNumberId');
-        if (numberId && numberId._serialized) {
+        const extracted = extractJidFromResult(numberId);
+        if (extracted) {
           return {
             isRegistered: true,
-            resolvedJid: numberId._serialized,
+            resolvedJid: extracted,
             errorMessage: null,
+            method: 'getNumberId',
+            diag: 'ok',
           };
         }
+        diagParts.push('getNumberId:null');
       } catch (err: unknown) {
         firstError = err instanceof Error ? err.message : String(err);
+        diagParts.push(`getNumberId:err(${firstError.slice(0, 40)})`);
       }
+    } else {
+      diagParts.push('getNumberId:missing');
     }
 
-    // Fallback ke isRegisteredUser bila getNumberId null, tanpa _serialized, atau error
+    // Layer 2: client.isRegisteredUser (dengan 1x retry bila error evaluasi sementara)
     const isTransient = Boolean(
       firstError && /evaluation failed|timeout|protocol error|execution context|no lid/i.test(firstError),
     );
     if (isTransient) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await new Promise((resolve) => setTimeout(resolve, 450));
     }
 
+    let isRegError: string | null = null;
     try {
       const registered = await withTimeout(
         client.isRegisteredUser(fallbackJid),
@@ -386,44 +590,47 @@ async function startServer() {
           isRegistered: true,
           resolvedJid: fallbackJid,
           errorMessage: null,
+          method: 'isRegisteredUser',
+          diag: 'ok',
         };
       }
-      return {
-        isRegistered: false,
-        resolvedJid: fallbackJid,
-        errorMessage: null,
-      };
+      diagParts.push('isReg:false');
     } catch (fallbackErr: unknown) {
-      const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
-      if (isTransient || /evaluation failed|timeout|protocol error|execution context/i.test(fallbackMsg)) {
-        // Coba sekali lagi setelah jeda singkat bila error evaluasi sementara
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        try {
-          const retryRegistered = await withTimeout(
-            client.isRegisteredUser(fallbackJid),
-            10000,
-            'retry isRegisteredUser',
-          );
-          return {
-            isRegistered: Boolean(retryRegistered),
-            resolvedJid: fallbackJid,
-            errorMessage: null,
-          };
-        } catch (retryErr: unknown) {
-          const retryMsg = retryErr instanceof Error ? retryErr.message : String(retryErr);
-          return {
-            isRegistered: false,
-            resolvedJid: fallbackJid,
-            errorMessage: retryMsg || fallbackMsg || firstError,
-          };
-        }
-      }
+      isRegError = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+      diagParts.push(`isReg:err(${isRegError.slice(0, 40)})`);
+    }
+
+    // Layer 3: Direct WhatsApp Web Store / WAWebQueryExistsJob probe
+    const probe = await probeWhatsAppRegistrationViaPage(formattedNumber);
+    if (probe.found && probe.jid) {
       return {
-        isRegistered: false,
-        resolvedJid: fallbackJid,
-        errorMessage: firstError || fallbackMsg,
+        isRegistered: true,
+        resolvedJid: probe.jid,
+        errorMessage: null,
+        method: probe.method,
+        diag: probe.diag,
       };
     }
+    diagParts.push(`page:${probe.diag}`);
+
+    const fatalErr = probe.error || isRegError || firstError;
+    if (fatalErr && diagParts.every((p) => p.includes(':err') || p.includes(':missing'))) {
+      return {
+        isRegistered: false,
+        resolvedJid: fallbackJid,
+        errorMessage: fatalErr,
+        method: 'failed',
+        diag: diagParts.join(' | '),
+      };
+    }
+
+    return {
+      isRegistered: false,
+      resolvedJid: fallbackJid,
+      errorMessage: null,
+      method: 'not_found',
+      diag: diagParts.join(' | '),
+    };
   }
 
   async function getCachedProfilePicUrl(targetJid: string): Promise<string | null> {
@@ -985,19 +1192,23 @@ async function startServer() {
       debugInfo = resolved.errorMessage.includes('Invalid number format')
         ? 'Error: Format nomor tidak valid untuk WhatsApp.'
         : `Error API: ${resolved.errorMessage.slice(0, 100)}`;
-      console.warn(`[SCAN] ${formattedNumber}: ${resolved.errorMessage}`);
+      console.warn(`[SCAN] ${formattedNumber} ERROR (${resolved.diag}): ${resolved.errorMessage}`);
     } else {
       isRegistered = resolved.isRegistered;
       resolvedJid = resolved.resolvedJid;
       if (isRegistered) {
+        debugInfo = `Terdaftar (via ${resolved.method})`;
         try {
           profilePicUrl = await getCachedProfilePicUrl(resolvedJid);
           if (!profilePicUrl) {
-            debugInfo = 'Terdaftar (foto profil tidak tersedia/disembunyikan)';
+            debugInfo = `Terdaftar via ${resolved.method} (foto profil disembunyikan/kosong)`;
           }
         } catch {
-          debugInfo = 'Terdaftar (foto profil disembunyikan/gagal dimuat)';
+          debugInfo = `Terdaftar via ${resolved.method} (foto profil gagal dimuat)`;
         }
+      } else {
+        debugInfo = `Tidak terdaftar (${resolved.diag})`;
+        console.log(`[SCAN] ${formattedNumber} -> Tidak Ada | ${resolved.diag}`);
       }
     }
 
@@ -1114,6 +1325,7 @@ async function startServer() {
         isRegistered: lookup.isRegistered,
         profilePicUrl: lookup.profilePicUrl,
         formattedNumberForLink: lookup.waLinkNumber,
+        debug_info: lookup.debugInfo,
         error: lookup.isError ? lookup.debugInfo : null,
       });
     }
@@ -1673,7 +1885,15 @@ async function startServer() {
         return;
       }
       try {
-        const allChats = await withTimeout(client.getChats(), 20000, 'getChats');
+        socket.emit('inbox_loading_progress', {
+          stage: 'fetching',
+          current: 0,
+          total: 0,
+          percent: 12,
+          message: 'Menghubungkan & mengambil daftar percakapan dari WhatsApp...',
+        });
+
+        const allChats = await withTimeout(client.getChats(), 25000, 'getChats');
         const filtered = allChats
           .filter((c) => {
             const cid = String(c.id?._serialized || '');
@@ -1685,6 +1905,18 @@ async function startServer() {
             return tb - ta;
           })
           .slice(0, 60);
+
+        const total = filtered.length;
+        socket.emit('inbox_loading_progress', {
+          stage: 'processing',
+          current: 0,
+          total,
+          percent: total > 0 ? 25 : 100,
+          message:
+            total > 0
+              ? `Memproses ${total} percakapan & foto profil...`
+              : 'Tidak ada percakapan untuk dimuat.',
+        });
 
         const serialized: Array<Awaited<ReturnType<typeof serializeChat>>> = [];
         const batchSize = 5;
@@ -1709,7 +1941,23 @@ async function startServer() {
             ),
           );
           serialized.push(...chunk.filter((item) => Boolean(item.id)));
+          const processed = Math.min(total, i + batch.length);
+          const percent = total > 0 ? Math.min(99, 25 + Math.round((processed / total) * 74)) : 100;
+          socket.emit('inbox_loading_progress', {
+            stage: 'processing',
+            current: processed,
+            total,
+            percent,
+            message: `Memproses percakapan & foto profil (${processed}/${total})...`,
+          });
         }
+        socket.emit('inbox_loading_progress', {
+          stage: 'done',
+          current: total,
+          total,
+          percent: 100,
+          message: 'Selesai memuat percakapan.',
+        });
         socket.emit('inbox_chats', { chats: serialized });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);

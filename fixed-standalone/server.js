@@ -184,52 +184,194 @@ function withTimeout(promise, ms, label = 'operasi') {
   });
 }
 
+function extractJidFromResult(raw) {
+  if (!raw) return null;
+  if (typeof raw === 'string' && raw.includes('@')) return raw;
+  if (typeof raw !== 'object') return null;
+  if (typeof raw._serialized === 'string' && raw._serialized.includes('@')) return raw._serialized;
+  if (raw.wid && typeof raw.wid._serialized === 'string' && raw.wid._serialized.includes('@')) return raw.wid._serialized;
+  if (raw.jid && typeof raw.jid._serialized === 'string' && raw.jid._serialized.includes('@')) return raw.jid._serialized;
+  if (raw.lid && typeof raw.lid._serialized === 'string' && raw.lid._serialized.includes('@')) return raw.lid._serialized;
+  if (typeof raw.user === 'string' && typeof raw.server === 'string' && raw.user && raw.server) {
+    return `${raw.user}@${raw.server}`;
+  }
+  return null;
+}
+
+async function probeWhatsAppRegistrationViaPage(digits) {
+  if (!client || !client.pupPage || !/^[0-9]{5,18}$/.test(digits)) {
+    return { found: false, jid: null, method: 'none', diag: 'pupPage:unavailable', error: null };
+  }
+  try {
+    const result = await withTimeout(
+      client.pupPage.evaluate(async (cleanDigits) => {
+        const notes = [];
+        const pickJid = (val) => {
+          if (!val) return null;
+          if (typeof val === 'string' && val.includes('@')) return val;
+          if (typeof val !== 'object') return null;
+          if (typeof val._serialized === 'string' && val._serialized.includes('@')) return val._serialized;
+          if (val.wid && typeof val.wid._serialized === 'string' && val.wid._serialized.includes('@')) return val.wid._serialized;
+          if (val.lid && typeof val.lid._serialized === 'string' && val.lid._serialized.includes('@')) return val.lid._serialized;
+          if (typeof val.user === 'string' && typeof val.server === 'string') return `${val.user}@${val.server}`;
+          return null;
+        };
+        const safeRequire = (modName) => {
+          try {
+            if (typeof window.require === 'function') return window.require(modName) || null;
+          } catch {
+            return null;
+          }
+          return null;
+        };
+        const jidStr = `${cleanDigits}@c.us`;
+        const store = window.Store || null;
+        let wid = null;
+        const widFactory = (store && store.WidFactory) || safeRequire('WAWebWidFactory');
+        if (widFactory && typeof widFactory.createWid === 'function') {
+          try { wid = widFactory.createWid(jidStr); } catch { notes.push('wid:err'); }
+        }
+
+        const existsJob = safeRequire('WAWebQueryExistsJob');
+        if (existsJob) {
+          for (const fnName of ['queryWidExists', 'queryExist', 'queryPhoneExists']) {
+            const fn = existsJob[fnName];
+            if (typeof fn !== 'function') continue;
+            const candidates = fnName === 'queryPhoneExists' ? [`+${cleanDigits}`, cleanDigits] : [wid || jidStr];
+            for (const arg of candidates) {
+              try {
+                const res = await fn(arg);
+                if (res && typeof res === 'object') {
+                  const foundJid = pickJid(res) || pickJid(res.wid) || pickJid(res.lid);
+                  if (foundJid) return { found: true, jid: foundJid, method: `WAWebQueryExistsJob.${fnName}`, diag: 'ok' };
+                  if (res.status === 200 || res.biz === true || res.isBusiness === true) {
+                    return { found: true, jid: jidStr, method: `WAWebQueryExistsJob.${fnName}`, diag: 'status200' };
+                  }
+                  notes.push(`${fnName}:null`);
+                } else {
+                  notes.push(`${fnName}:empty`);
+                }
+              } catch {
+                notes.push(`${fnName}:err`);
+              }
+            }
+          }
+        } else {
+          notes.push('WAWebQueryExistsJob:missing');
+        }
+
+        if (store && typeof store.QueryExist === 'function') {
+          try {
+            const res = await store.QueryExist(wid || jidStr);
+            const foundJid = pickJid(res);
+            if (foundJid) return { found: true, jid: foundJid, method: 'Store.QueryExist', diag: 'ok' };
+            notes.push('Store.QueryExist:null');
+          } catch {
+            notes.push('Store.QueryExist:err');
+          }
+        }
+        if (store && store.WapQuery && typeof store.WapQuery.queryExist === 'function') {
+          try {
+            const res = await store.WapQuery.queryExist(jidStr);
+            if ((res && res.status === 200) || pickJid(res)) {
+              return { found: true, jid: pickJid(res) || jidStr, method: 'Store.WapQuery.queryExist', diag: 'ok' };
+            }
+            notes.push('WapQuery:null');
+          } catch {
+            notes.push('WapQuery:err');
+          }
+        }
+
+        const apiContact = safeRequire('WAWebApiContact');
+        if (apiContact && wid && typeof apiContact.getCurrentLid === 'function') {
+          try {
+            const lid = await apiContact.getCurrentLid(wid);
+            if (pickJid(lid)) return { found: true, jid: jidStr, method: 'WAWebApiContact.getCurrentLid', diag: 'lid' };
+            notes.push('ApiContact:null');
+          } catch {
+            notes.push('ApiContact:err');
+          }
+        }
+
+        const contactColMod = safeRequire('WAWebContactCollection');
+        const contactStore = (store && store.Contact) || (contactColMod && contactColMod.ContactCollection);
+        if (contactStore && typeof contactStore.get === 'function') {
+          try {
+            const contact = contactStore.get(jidStr);
+            if (contact && contact.isWAContact === true) {
+              return { found: true, jid: jidStr, method: 'ContactCache', diag: 'cached' };
+            }
+          } catch {
+            // Abaikan
+          }
+        }
+
+        return { found: false, jid: null, method: 'pageProbe', diag: notes.join(',') || 'none' };
+      }, digits),
+      12000,
+      'pageProbe',
+    );
+    return { ...result, error: null };
+  } catch (err) {
+    return { found: false, jid: null, method: 'pageProbe', diag: 'page:err', error: err && err.message ? err.message : String(err) };
+  }
+}
+
 async function resolveWhatsAppJid(formattedNumber) {
   const fallbackJid = `${formattedNumber}@c.us`;
   if (!client || !isClientReady) {
-    return { isRegistered: false, resolvedJid: fallbackJid, errorMessage: 'Klien WhatsApp belum siap.' };
+    return { isRegistered: false, resolvedJid: fallbackJid, errorMessage: 'Klien WhatsApp belum siap.', method: 'none', diag: 'client-not-ready' };
   }
 
+  const diagParts = [];
   let firstError = null;
   if (typeof client.getNumberId === 'function') {
     try {
       const numberId = await withTimeout(client.getNumberId(formattedNumber), 10000, 'getNumberId');
-      if (numberId && numberId._serialized) {
-        return { isRegistered: true, resolvedJid: numberId._serialized, errorMessage: null };
+      const extracted = extractJidFromResult(numberId);
+      if (extracted) {
+        return { isRegistered: true, resolvedJid: extracted, errorMessage: null, method: 'getNumberId', diag: 'ok' };
       }
+      diagParts.push('getNumberId:null');
     } catch (err) {
       firstError = err && err.message ? err.message : String(err);
+      diagParts.push(`getNumberId:err(${firstError.slice(0, 40)})`);
     }
+  } else {
+    diagParts.push('getNumberId:missing');
   }
 
   const isTransient = Boolean(
     firstError && /evaluation failed|timeout|protocol error|execution context|no lid/i.test(firstError),
   );
   if (isTransient) {
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await new Promise((resolve) => setTimeout(resolve, 450));
   }
 
+  let isRegError = null;
   try {
     const registered = await withTimeout(client.isRegisteredUser(fallbackJid), 10000, 'isRegisteredUser');
-    return { isRegistered: Boolean(registered), resolvedJid: fallbackJid, errorMessage: null };
-  } catch (fallbackErr) {
-    const fallbackMsg = fallbackErr && fallbackErr.message ? fallbackErr.message : String(fallbackErr);
-    if (isTransient || /evaluation failed|timeout|protocol error|execution context/i.test(fallbackMsg)) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      try {
-        const retryRegistered = await withTimeout(
-          client.isRegisteredUser(fallbackJid),
-          10000,
-          'retry isRegisteredUser',
-        );
-        return { isRegistered: Boolean(retryRegistered), resolvedJid: fallbackJid, errorMessage: null };
-      } catch (retryErr) {
-        const retryMsg = retryErr && retryErr.message ? retryErr.message : String(retryErr);
-        return { isRegistered: false, resolvedJid: fallbackJid, errorMessage: retryMsg || fallbackMsg || firstError };
-      }
+    if (registered) {
+      return { isRegistered: true, resolvedJid: fallbackJid, errorMessage: null, method: 'isRegisteredUser', diag: 'ok' };
     }
-    return { isRegistered: false, resolvedJid: fallbackJid, errorMessage: firstError || fallbackMsg };
+    diagParts.push('isReg:false');
+  } catch (fallbackErr) {
+    isRegError = fallbackErr && fallbackErr.message ? fallbackErr.message : String(fallbackErr);
+    diagParts.push(`isReg:err(${isRegError.slice(0, 40)})`);
   }
+
+  const probe = await probeWhatsAppRegistrationViaPage(formattedNumber);
+  if (probe.found && probe.jid) {
+    return { isRegistered: true, resolvedJid: probe.jid, errorMessage: null, method: probe.method, diag: probe.diag };
+  }
+  diagParts.push(`page:${probe.diag}`);
+
+  const fatalErr = probe.error || isRegError || firstError;
+  if (fatalErr && diagParts.every((p) => p.includes(':err') || p.includes(':missing'))) {
+    return { isRegistered: false, resolvedJid: fallbackJid, errorMessage: fatalErr, method: 'failed', diag: diagParts.join(' | ') };
+  }
+
+  return { isRegistered: false, resolvedJid: fallbackJid, errorMessage: null, method: 'not_found', diag: diagParts.join(' | ') };
 }
 
 async function getCachedProfilePicUrl(targetJid) {
@@ -807,19 +949,23 @@ async function lookupWhatsAppNumber(rawNumber) {
     debugInfo = resolved.errorMessage.includes('Invalid number format')
       ? 'Error: Format nomor tidak valid untuk WhatsApp.'
       : `Error API: ${resolved.errorMessage.slice(0, 100)}`;
-    console.warn(`[SCAN] ${formattedNumber}: ${resolved.errorMessage}`);
+    console.warn(`[SCAN] ${formattedNumber} ERROR (${resolved.diag}): ${resolved.errorMessage}`);
   } else {
     isRegistered = resolved.isRegistered;
     resolvedJid = resolved.resolvedJid;
     if (isRegistered) {
+      debugInfo = `Terdaftar (via ${resolved.method})`;
       try {
         profilePicUrl = await getCachedProfilePicUrl(resolvedJid);
         if (!profilePicUrl) {
-          debugInfo = 'Terdaftar (foto profil tidak tersedia/disembunyikan)';
+          debugInfo = `Terdaftar via ${resolved.method} (foto profil disembunyikan/kosong)`;
         }
       } catch {
-        debugInfo = 'Terdaftar (foto profil disembunyikan/gagal dimuat)';
+        debugInfo = `Terdaftar via ${resolved.method} (foto profil gagal dimuat)`;
       }
+    } else {
+      debugInfo = `Tidak terdaftar (${resolved.diag})`;
+      console.log(`[SCAN] ${formattedNumber} -> Tidak Ada | ${resolved.diag}`);
     }
   }
 
@@ -932,6 +1078,7 @@ async function runScanStep() {
         isRegistered: lookup.isRegistered,
         profilePicUrl: lookup.profilePicUrl,
         formattedNumberForLink: lookup.waLinkNumber,
+        debug_info: lookup.debugInfo,
         error: lookup.isError ? lookup.debugInfo : null,
       });
     }
@@ -1359,7 +1506,15 @@ io.on('connection', (socket) => {
       return;
     }
     try {
-      const allChats = await withTimeout(client.getChats(), 20000, 'getChats');
+      socket.emit('inbox_loading_progress', {
+        stage: 'fetching',
+        current: 0,
+        total: 0,
+        percent: 12,
+        message: 'Menghubungkan & mengambil daftar percakapan dari WhatsApp...',
+      });
+
+      const allChats = await withTimeout(client.getChats(), 25000, 'getChats');
       const filtered = allChats
         .filter((c) => {
           const cid = String((c.id && c.id._serialized) || '');
@@ -1371,6 +1526,15 @@ io.on('connection', (socket) => {
           return tb - ta;
         })
         .slice(0, 60);
+
+      const total = filtered.length;
+      socket.emit('inbox_loading_progress', {
+        stage: 'processing',
+        current: 0,
+        total,
+        percent: total > 0 ? 25 : 100,
+        message: total > 0 ? `Memproses ${total} percakapan & foto profil...` : 'Tidak ada percakapan untuk dimuat.',
+      });
 
       const serialized = [];
       const batchSize = 5;
@@ -1395,7 +1559,23 @@ io.on('connection', (socket) => {
           ),
         );
         serialized.push(...chunk.filter((item) => Boolean(item.id)));
+        const processed = Math.min(total, i + batch.length);
+        const percent = total > 0 ? Math.min(99, 25 + Math.round((processed / total) * 74)) : 100;
+        socket.emit('inbox_loading_progress', {
+          stage: 'processing',
+          current: processed,
+          total,
+          percent,
+          message: `Memproses percakapan & foto profil (${processed}/${total})...`,
+        });
       }
+      socket.emit('inbox_loading_progress', {
+        stage: 'done',
+        current: total,
+        total,
+        percent: 100,
+        message: 'Selesai memuat percakapan.',
+      });
       socket.emit('inbox_chats', { chats: serialized });
     } catch (err) {
       console.warn('[INBOX] Gagal memuat daftar chat:', err && err.message ? err.message : String(err));

@@ -3,6 +3,7 @@ import { io, type Socket } from 'socket.io-client';
 import {
   ArrowRight,
   Check,
+  CheckCheck,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -11,6 +12,7 @@ import {
   FileCode2,
   Film,
   Image as ImageIcon,
+  Loader2,
   LogOut,
   MessageSquare,
   MonitorDown,
@@ -25,6 +27,7 @@ import {
   Square,
   Trash2,
   Upload,
+  UserPlus,
   X,
 } from 'lucide-react';
 import {
@@ -332,6 +335,13 @@ export default function App() {
   // WhatsApp Inbox (Pesan Masuk) state
   const [inboxChats, setInboxChats] = useState<InboxChat[]>([]);
   const [inboxLoadingChats, setInboxLoadingChats] = useState(false);
+  const [inboxLoadProgress, setInboxLoadProgress] = useState<{
+    percent: number;
+    message: string;
+    current: number;
+    total: number;
+  }>({ percent: 0, message: 'Menyiapkan WhatsApp Web...', current: 0, total: 0 });
+  const [showInboxNewChatBar, setShowInboxNewChatBar] = useState(false);
   const [inboxError, setInboxError] = useState('');
   const [inboxSearchQuery, setInboxSearchQuery] = useState('');
   const [inboxFilter, setInboxFilter] = useState<'all' | 'unread' | 'groups'>('all');
@@ -409,6 +419,12 @@ export default function App() {
   useEffect(() => {
     if (activePage === 'inbox' && isSocketConnected && isWhatsAppReady && socketRef.current) {
       setInboxLoadingChats(true);
+      setInboxLoadProgress({
+        percent: 8,
+        message: 'Menghubungkan ke sesi WhatsApp...',
+        current: 0,
+        total: 0,
+      });
       setInboxError('');
       socketRef.current.emit('inbox_get_chats');
     }
@@ -693,6 +709,7 @@ export default function App() {
         formattedNumberForLink?: string;
         isRegistered?: boolean;
         profilePicUrl?: string | null;
+        debug_info?: string;
         error?: string | null;
       }) => {
         setIsScanActive(true);
@@ -705,7 +722,7 @@ export default function App() {
             originalNumber: num,
             waLinkDigits: String(data.formattedNumberForLink ?? '').replace(/[^0-9]/g, ''),
             isRegistered: Boolean(data.isRegistered),
-            detail: data.error ? String(data.error) : 'OK',
+            detail: data.error ? String(data.error) : String(data.debug_info || 'OK'),
             profilePicUrl: getSafeExternalUrl(data.profilePicUrl),
           },
         ]);
@@ -848,8 +865,22 @@ export default function App() {
     });
 
     // WhatsApp Inbox listeners
+    socket.on(
+      'inbox_loading_progress',
+      (data: { percent?: number; message?: string; current?: number; total?: number }) => {
+        const pct = Math.min(100, Math.max(0, Number(data?.percent ?? 0)));
+        setInboxLoadProgress({
+          percent: pct,
+          message: String(data?.message || 'Memproses data WhatsApp...'),
+          current: Number(data?.current ?? 0),
+          total: Number(data?.total ?? 0),
+        });
+      },
+    );
+
     socket.on('inbox_chats', (data: { chats?: InboxChat[]; error?: string }) => {
       setInboxLoadingChats(false);
+      setInboxLoadProgress({ percent: 100, message: 'Selesai memuat.', current: 0, total: 0 });
       if (data?.error) {
         setInboxError(data.error);
         return;
@@ -1449,6 +1480,12 @@ export default function App() {
   const handleRefreshInboxChats = () => {
     if (!socketRef.current || !isSocketConnected || !isWhatsAppReady) return;
     setInboxLoadingChats(true);
+    setInboxLoadProgress({
+      percent: 8,
+      message: 'Menyegarkan daftar percakapan dari WhatsApp...',
+      current: 0,
+      total: 0,
+    });
     setInboxError('');
     socketRef.current.emit('inbox_get_chats');
   };
@@ -2771,618 +2808,696 @@ export default function App() {
               </section>
             </div>
           ) : activePage === 'inbox' ? (
-            /* Halaman Pesan Masuk WhatsApp */
-            <div className="space-y-3">
-              {/* Bar Header Klien WhatsApp Web */}
-              <div className="matrix-panel flex flex-col gap-2.5 rounded-xl border border-[#184a27] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="inline-flex items-center gap-2 text-xs font-bold text-[#00ff66]">
-                    <MessageSquare className="h-4 w-4 shrink-0" />
-                    Klien WhatsApp Web Langsung
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-[#6ee7a0]/80">
-                    Terhubung langsung ke sesi WhatsApp akun Anda (halaman resmi web.whatsapp.com memblokir iframe via X-Frame-Options: DENY).
-                  </p>
-                </div>
-                <a
-                  href="https://web.whatsapp.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-semibold text-[#86efac] transition hover:border-[#00ff66] hover:text-[#00ff66]"
-                >
-                  Buka web.whatsapp.com
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              </div>
-
+            /* Halaman Pesan Masuk — Tampilan Autentik WhatsApp Web Dark Mode */
+            <div className="space-y-2.5">
               {inboxError && (
-                <div className="rounded-lg border border-red-500/50 bg-red-950/60 px-4 py-2.5 text-xs text-red-200">
+                <div className="rounded-lg border border-red-500/40 bg-[#2c1518] px-4 py-2.5 text-xs text-red-200">
                   {inboxError}
                 </div>
               )}
 
-              <div className="matrix-panel overflow-hidden rounded-xl border border-[#184a27] lg:grid lg:h-[calc(100vh-15rem)] lg:min-h-[560px] lg:grid-cols-[340px_1fr]">
-                {/* Sidebar Daftar Chat */}
-                <aside
-                  className={`${
-                    mobileShowChatPanel ? 'hidden lg:flex' : 'flex'
-                  } flex-col border-b border-[#184a27] bg-[#040c06] lg:border-b-0 lg:border-r`}
-                >
-                  <div className="space-y-3 border-b border-[#184a27] p-3.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="inline-flex items-center gap-2 text-sm font-bold text-[#00ff66]">
-                        <MessageSquare className="h-4 w-4" />
-                        Pesan Masuk
-                      </h2>
-                      <button
-                        type="button"
-                        onClick={handleRefreshInboxChats}
-                        disabled={!isSocketConnected || !isWhatsAppReady || inboxLoadingChats}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#1e5c31] bg-[#081a0c] px-2.5 py-1 text-[11px] text-[#86efac] hover:border-[#00ff66] disabled:opacity-40"
-                        title="Segarkan daftar chat"
-                      >
-                        <RefreshCw className={`h-3 w-3 ${inboxLoadingChats ? 'animate-spin' : ''}`} />
-                        Segarkan
-                      </button>
+              <div className="wa-web-shell relative overflow-hidden rounded-xl border border-[#222e35] shadow-2xl lg:h-[calc(100vh-7rem)] lg:min-h-[600px]">
+                {/* Full WhatsApp Web Loading Screen sampai semua data selesai diproses */}
+                {isWhatsAppReady && inboxLoadingChats && (
+                  <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#111b21] px-6 text-center">
+                    <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-[#202c33] text-[#00a884]">
+                      <MessageSquare className="h-8 w-8" />
                     </div>
-
-                    {/* Buka Chat via Nomor HP */}
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        handleOpenChatByPhone();
-                      }}
-                      className="flex gap-1.5"
-                    >
-                      <input
-                        type="text"
-                        value={inboxOpenPhone}
-                        onChange={(e) => setInboxOpenPhone(sanitizePrefixInput(e.target.value, true))}
-                        placeholder="Buka nomor: +62812..."
-                        className="matrix-input min-w-0 flex-1 rounded-lg px-2.5 py-1.5 text-xs tabular-nums"
-                      />
-                      <button
-                        type="submit"
-                        disabled={!isSocketConnected || !isWhatsAppReady || !inboxOpenPhone.trim()}
-                        className="whitespace-nowrap rounded-lg bg-[#00ff66] px-3 py-1.5 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:opacity-40"
-                      >
-                        Buka
-                      </button>
-                    </form>
-
-                    {/* Cari Chat */}
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#4f7f5f]" />
-                      <input
-                        type="text"
-                        value={inboxSearchQuery}
-                        onChange={(e) => setInboxSearchQuery(e.target.value)}
-                        placeholder="Cari nama, nomor, atau pesan..."
-                        className="matrix-input w-full rounded-lg py-1.5 pl-8 pr-3 text-xs"
+                    <h2 className="text-lg font-medium text-[#e9edef]">WhatsApp Web</h2>
+                    <p className="mt-2 text-xs text-[#8696a0]">{inboxLoadProgress.message}</p>
+                    <div className="mt-5 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-[#233138]">
+                      <div
+                        className="h-full rounded-full bg-[#00a884] transition-all duration-300"
+                        style={{ width: `${Math.max(6, inboxLoadProgress.percent)}%` }}
                       />
                     </div>
-
-                    {/* Filter Chat */}
-                    <div className="flex items-center gap-1.5">
-                      {(
-                        [
-                          { id: 'all', label: 'Semua' },
-                          { id: 'unread', label: 'Belum Dibaca' },
-                          { id: 'groups', label: 'Grup' },
-                        ] as const
-                      ).map((tab) => {
-                        const active = inboxFilter === tab.id;
-                        return (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => setInboxFilter(tab.id)}
-                            className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
-                              active
-                                ? 'border-[#00ff66] bg-[#0b2e16] text-[#00ff66]'
-                                : 'border-[#184a27] bg-[#061409] text-[#86efac]/80 hover:border-[#2a7340] hover:text-[#ecfdf5]'
-                            }`}
-                          >
-                            {tab.label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <p className="mt-2.5 text-[11px] font-medium text-[#00a884] tabular-nums">
+                      {Math.max(6, inboxLoadProgress.percent)}%
+                      {inboxLoadProgress.total > 0
+                        ? ` · ${inboxLoadProgress.current}/${inboxLoadProgress.total} chat`
+                        : ''}
+                    </p>
                   </div>
+                )}
 
-                  <div className="max-h-[420px] flex-1 overflow-y-auto divide-y divide-[#103019] lg:max-h-none">
-                    {!isWhatsAppReady ? (
-                      <div className="p-6 text-center text-xs text-[#6ee7a0]/75">
-                        Pindai QR Code WhatsApp terlebih dahulu di tab <strong>Semua Alat</strong> untuk membaca pesan masuk.
-                      </div>
-                    ) : inboxLoadingChats && inboxChats.length === 0 ? (
-                      <div className="p-6 text-center text-xs text-[#6ee7a0]/75">
-                        Memuat daftar percakapan...
-                      </div>
-                    ) : filteredInboxChats.length === 0 ? (
-                      <div className="p-6 text-center text-xs text-[#6ee7a0]/75">
-                        Belum ada percakapan ditemukan.
-                      </div>
-                    ) : (
-                      filteredInboxChats.map((chat) => {
-                        const isActive = chat.id === activeChatId;
-                        const avatarBroken = brokenAvatarMap[chat.id];
-                        return (
-                          <button
-                            key={chat.id}
-                            type="button"
-                            onClick={() => handleSelectInboxChat(chat)}
-                            className={`flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors ${
-                              isActive
-                                ? 'bg-[#0c2914] border-l-2 border-[#00ff66]'
-                                : 'hover:bg-[#081a0c]'
-                            }`}
-                          >
-                            {chat.profilePicUrl && !avatarBroken ? (
-                              <img
-                                src={chat.profilePicUrl}
-                                alt={chat.name}
-                                referrerPolicy="no-referrer"
-                                onError={() =>
-                                  setBrokenAvatarMap((prev) => ({ ...prev, [chat.id]: true }))
-                                }
-                                className="h-10 w-10 shrink-0 rounded-full border border-[#1d5b30] object-cover"
-                              />
-                            ) : (
-                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#1d5b30] bg-[#0a1d0e] text-xs font-bold text-[#86efac]">
-                                {getAvatarInitials(chat.name)}
-                              </div>
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="truncate text-xs font-semibold text-[#ecfdf5]">
-                                  {chat.name}
-                                </span>
-                                <span className="shrink-0 text-[10px] text-[#6ee7a0]/70 tabular-nums">
-                                  {formatChatTimestamp(chat.timestamp)}
-                                </span>
-                              </div>
-                              <div className="mt-0.5 flex items-center justify-between gap-2">
-                                <p className="inline-flex min-w-0 items-center gap-1 truncate text-[11px] text-[#a7f3d0]/75">
-                                  {chat.lastMessageFromMe && (
-                                    <Check className="h-3 w-3 shrink-0 text-[#00ff66]/80" />
-                                  )}
-                                  <span className="truncate">
-                                    {chat.lastMessagePreview || 'Belum ada pesan'}
-                                  </span>
-                                </p>
-                                {chat.unreadCount > 0 && (
-                                  <span className="shrink-0 text-[11px] font-bold text-[#00ff66] tabular-nums">
-                                    {chat.unreadCount}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                </aside>
-
-                {/* Panel Percakapan Aktif */}
-                <section
-                  className={`${
-                    mobileShowChatPanel ? 'flex' : 'hidden lg:flex'
-                  } min-h-[480px] flex-col bg-[#061209]`}
-                >
-                  {!activeChatId || !activeChatInfo ? (
-                    <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-                      <MessageSquare className="h-8 w-8 text-[#1e5c31]" />
-                      <p className="text-sm font-semibold text-[#86efac]">Pilih percakapan untuk memulai</p>
-                      <p className="max-w-sm text-xs text-[#6ee7a0]/70">
-                        Klik salah satu chat di sebelah kiri atau masukkan nomor HP di kolom <strong>Buka nomor</strong> untuk membaca riwayat chat, foto, video, dan membalas pesan.
-                      </p>
-                    </div>
-                  ) : (
-                    <>
-                      {/* Header Chat */}
-                      <div className="flex items-center justify-between gap-3 border-b border-[#184a27] bg-[#040c06] px-4 py-3">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <button
-                            type="button"
-                            onClick={() => setMobileShowChatPanel(false)}
-                            className="rounded-lg border border-[#1e5c31] p-1.5 text-[#86efac] hover:border-[#00ff66] lg:hidden"
-                            aria-label="Kembali ke daftar chat"
-                          >
-                            <ChevronLeft className="h-4 w-4" />
-                          </button>
-                          {activeChatInfo.profilePicUrl && !brokenAvatarMap[activeChatInfo.id] ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                openPhotoPreview(
-                                  [
-                                    {
-                                      url: activeChatInfo.profilePicUrl as string,
-                                      label: activeChatInfo.name,
-                                      subtitle: activeChatInfo.phoneDigits
-                                        ? `+${activeChatInfo.phoneDigits}`
-                                        : activeChatInfo.isGroup
-                                          ? 'Grup WhatsApp'
-                                          : 'Kontak WhatsApp',
-                                      waLinkDigits: activeChatInfo.phoneDigits || undefined,
-                                    },
-                                  ],
-                                  0,
-                                )
-                              }
-                              title="Lihat foto profil"
-                              className="shrink-0 cursor-zoom-in rounded-full focus:outline-none focus:ring-2 focus:ring-[#00ff66]"
-                            >
-                              <img
-                                src={activeChatInfo.profilePicUrl}
-                                alt={activeChatInfo.name}
-                                referrerPolicy="no-referrer"
-                                onError={() =>
-                                  setBrokenAvatarMap((prev) => ({
-                                    ...prev,
-                                    [activeChatInfo.id]: true,
-                                  }))
-                                }
-                                className="h-10 w-10 rounded-full border border-[#00ff66]/40 object-cover transition hover:border-[#00ff66]"
-                              />
-                            </button>
-                          ) : (
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#1d5b30] bg-[#0a1d0e] text-xs font-bold text-[#86efac]">
-                              {getAvatarInitials(activeChatInfo.name)}
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <h3 className="truncate text-sm font-bold text-[#ecfdf5]">
-                              {activeChatInfo.name}
-                            </h3>
-                            {activeChatInfo.phoneDigits ? (
-                              <a
-                                href={`https://wa.me/${activeChatInfo.phoneDigits}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-[11px] text-[#00ff66] hover:underline tabular-nums"
-                              >
-                                +{activeChatInfo.phoneDigits}
-                                <ExternalLink className="h-3 w-3" />
-                              </a>
-                            ) : (
-                              <p className="text-[11px] text-[#6ee7a0]/75">
-                                {activeChatInfo.isGroup ? 'Grup WhatsApp' : 'Kontak WhatsApp'}
-                              </p>
-                            )}
-                          </div>
+                <div className="grid h-full grid-cols-1 lg:grid-cols-[360px_1fr]">
+                  {/* Sidebar Kiri Ala WhatsApp Web */}
+                  <aside
+                    className={`${
+                      mobileShowChatPanel ? 'hidden lg:flex' : 'flex'
+                    } min-h-[520px] flex-col border-b border-[#222e35] bg-[#111b21] lg:min-h-0 lg:border-b-0 lg:border-r`}
+                  >
+                    {/* Header Sidebar (#202c33) */}
+                    <div className="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#202c33] px-4">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#00a884] text-[#111b21]">
+                          <MessageSquare className="h-4.5 w-4.5" />
                         </div>
-
+                        <h2 className="truncate text-[16px] font-semibold text-[#e9edef]">Chat</h2>
+                      </div>
+                      <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => {
-                            if (!socketRef.current) return;
-                            setInboxLoadingMessages(true);
-                            socketRef.current.emit('inbox_get_messages', {
-                              chatId: activeChatId,
-                              limit: inboxLimit,
-                            });
-                          }}
-                          disabled={inboxLoadingMessages}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#1e5c31] bg-[#081a0c] px-2.5 py-1.5 text-xs text-[#86efac] hover:border-[#00ff66] disabled:opacity-40"
-                          title="Segarkan pesan"
+                          onClick={() => setShowInboxNewChatBar((v) => !v)}
+                          title="Mulai chat via nomor HP"
+                          className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
+                            showInboxNewChatBar
+                              ? 'bg-[#2a3942] text-[#00a884]'
+                              : 'text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]'
+                          }`}
                         >
-                          <RefreshCw className={`h-3.5 w-3.5 ${inboxLoadingMessages ? 'animate-spin' : ''}`} />
-                          <span className="hidden sm:inline">Muat Ulang</span>
+                          <UserPlus className="h-[18px] w-[18px]" />
                         </button>
+                        <button
+                          type="button"
+                          onClick={handleRefreshInboxChats}
+                          disabled={!isSocketConnected || !isWhatsAppReady || inboxLoadingChats}
+                          title="Segarkan daftar chat"
+                          className="flex h-9 w-9 items-center justify-center rounded-full text-[#aebac1] transition hover:bg-[#2a3942] hover:text-[#e9edef] disabled:opacity-40"
+                        >
+                          <RefreshCw className={`h-[18px] w-[18px] ${inboxLoadingChats ? 'animate-spin' : ''}`} />
+                        </button>
+                        <a
+                          href="https://web.whatsapp.com"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Buka web.whatsapp.com di tab baru (WhatsApp memblokir iframe)"
+                          className="flex h-9 w-9 items-center justify-center rounded-full text-[#aebac1] transition hover:bg-[#2a3942] hover:text-[#00a884]"
+                        >
+                          <ExternalLink className="h-[18px] w-[18px]" />
+                        </a>
                       </div>
+                    </div>
 
-                      {/* Daftar Pesan */}
-                      <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
-                        {inboxHasMore && (
-                          <div className="flex justify-center pb-2">
-                            <button
-                              type="button"
-                              onClick={handleLoadOlderMessages}
-                              disabled={inboxLoadingMessages}
-                              className="rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3.5 py-1.5 text-xs text-[#86efac] hover:border-[#00ff66] disabled:opacity-40"
-                            >
-                              {inboxLoadingMessages
-                                ? 'Memuat riwayat...'
-                                : 'Muat Riwayat Lebih Lama'}
-                            </button>
-                          </div>
-                        )}
-
-                        {inboxLoadingMessages && inboxMessages.length === 0 ? (
-                          <div className="py-10 text-center text-xs text-[#6ee7a0]/75">
-                            Memuat riwayat chat...
-                          </div>
-                        ) : inboxMessages.length === 0 ? (
-                          <div className="py-10 text-center text-xs text-[#6ee7a0]/75">
-                            Belum ada riwayat pesan di percakapan ini.
-                          </div>
-                        ) : (
-                          inboxMessages.map((msg, idx) => {
-                            const media = inboxMediaMap[msg.id];
-                            const isImageType = msg.hasMedia && (msg.type === 'image' || msg.type === 'sticker');
-                            const isVideoType = msg.hasMedia && msg.type === 'video';
-                            const isAudioType = msg.hasMedia && (msg.type === 'audio' || msg.type === 'ptt');
-                            const isDocType = msg.hasMedia && msg.type === 'document';
-                            const imgGalleryIndex = media?.dataUrl
-                              ? activeChatPhotoGallery.findIndex((item) => item.url === media.dataUrl)
-                              : -1;
-                            const dateLabel = formatMessageDateLabel(msg.timestamp);
-                            const prevDateLabel =
-                              idx > 0 ? formatMessageDateLabel(inboxMessages[idx - 1].timestamp) : '';
-                            const showDateDivider = Boolean(dateLabel && dateLabel !== prevDateLabel);
-
-                            return (
-                              <div key={msg.id} className="space-y-2.5">
-                                {showDateDivider && (
-                                  <div className="flex justify-center py-1">
-                                    <span className="rounded-md border border-[#1a522b] bg-[#040c06] px-2.5 py-0.5 text-[10px] font-medium text-[#86efac]/85">
-                                      {dateLabel}
-                                    </span>
-                                  </div>
-                                )}
-                                <div
-                                  className={`flex ${msg.fromMe ? 'justify-end' : 'justify-start'}`}
-                                >
-                                  <div
-                                    className={`group max-w-[85%] rounded-xl border px-3 py-2 text-xs shadow-sm sm:max-w-[70%] ${
-                                      msg.fromMe
-                                        ? 'border-[#00ff66]/40 bg-[#0b2e16] text-[#ecfdf5]'
-                                        : 'border-[#1a522b] bg-[#0a1d0e] text-[#d1fae5]'
-                                    }`}
-                                  >
-                                  {!msg.fromMe && (msg.senderName || msg.senderPhone) && activeChatInfo.isGroup && (
-                                    <p className="mb-1 text-[11px] font-semibold text-[#00ff66]">
-                                      {msg.senderName || `+${msg.senderPhone}`}
-                                    </p>
-                                  )}
-
-                                  {msg.quotedBody && (
-                                    <div className="mb-1.5 rounded border-l-2 border-[#00ff66] bg-black/30 px-2 py-1 text-[11px] text-[#a7f3d0]/80">
-                                      {msg.quotedBody}
-                                    </div>
-                                  )}
-
-                                  {/* Foto / Stiker */}
-                                  {isImageType && (
-                                    <div className="mb-1.5">
-                                      {media?.dataUrl ? (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            openPhotoPreview(
-                                              activeChatPhotoGallery.length > 0
-                                                ? activeChatPhotoGallery
-                                                : [
-                                                    {
-                                                      url: media.dataUrl as string,
-                                                      label: msg.fromMe
-                                                        ? 'Anda'
-                                                        : msg.senderName || activeChatInfo.name,
-                                                      subtitle: msg.body || formatMessageTime(msg.timestamp),
-                                                      waLinkDigits:
-                                                        msg.senderPhone ||
-                                                        activeChatInfo.phoneDigits ||
-                                                        undefined,
-                                                      allowDataImage: true,
-                                                    },
-                                                  ],
-                                              imgGalleryIndex >= 0 ? imgGalleryIndex : 0,
-                                            )
-                                          }
-                                          className="block cursor-zoom-in overflow-hidden rounded-lg border border-[#1d5b30] hover:border-[#00ff66]"
-                                          title="Klik untuk memperbesar foto"
-                                        >
-                                          <img
-                                            src={media.dataUrl}
-                                            alt={msg.body || 'Foto WhatsApp'}
-                                            className={
-                                              msg.type === 'sticker'
-                                                ? 'h-32 w-32 object-contain'
-                                                : 'max-h-72 max-w-full object-contain'
-                                            }
-                                          />
-                                        </button>
-                                      ) : media?.loading ? (
-                                        <div className="flex items-center gap-2 rounded-lg border border-[#1a522b] bg-black/30 px-3 py-2 text-[11px] text-[#86efac]">
-                                          <ImageIcon className="h-3.5 w-3.5" />
-                                          Memuat foto...
-                                        </div>
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleRequestMedia(msg)}
-                                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-black/30 px-3 py-2 text-[11px] text-[#86efac] hover:border-[#00ff66]"
-                                        >
-                                          <ImageIcon className="h-3.5 w-3.5" />
-                                          {media?.error ? 'Muat ulang foto' : 'Muat Foto'}
-                                        </button>
-                                      )}
-                                      {media?.error && (
-                                        <p className="mt-1 text-[10px] text-red-400">{media.error}</p>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  {/* Video */}
-                                  {isVideoType && (
-                                    <div className="mb-1.5">
-                                      {media?.dataUrl ? (
-                                        <div className="space-y-1">
-                                          <video
-                                            src={media.dataUrl}
-                                            controls
-                                            preload="metadata"
-                                            className="max-h-72 max-w-full rounded-lg border border-[#1d5b30] bg-black"
-                                          />
-                                          <a
-                                            href={media.dataUrl}
-                                            download={media.filename || `video-${msg.timestamp}.mp4`}
-                                            className="inline-flex items-center gap-1 text-[10px] text-[#6ee7a0] hover:text-[#00ff66] hover:underline"
-                                          >
-                                            <Download className="h-3 w-3" />
-                                            Unduh Video
-                                          </a>
-                                        </div>
-                                      ) : media?.loading ? (
-                                        <div className="flex items-center gap-2 rounded-lg border border-[#1a522b] bg-black/30 px-3 py-2 text-[11px] text-[#86efac]">
-                                          <Film className="h-3.5 w-3.5" />
-                                          Mengunduh video dari WhatsApp...
-                                        </div>
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleRequestMedia(msg)}
-                                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-black/30 px-3 py-2 text-[11px] font-semibold text-[#00ff66] hover:border-[#00ff66]"
-                                        >
-                                          <Film className="h-3.5 w-3.5" />
-                                          {media?.error ? 'Muat ulang Video' : 'Putar / Muat Video'}
-                                        </button>
-                                      )}
-                                      {media?.error && (
-                                        <p className="mt-1 text-[10px] text-red-400">{media.error}</p>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  {/* Audio / Pesan Suara */}
-                                  {isAudioType && (
-                                    <div className="mb-1.5">
-                                      {media?.dataUrl ? (
-                                        <audio src={media.dataUrl} controls className="max-w-full" />
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleRequestMedia(msg)}
-                                          disabled={media?.loading}
-                                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-black/30 px-3 py-1.5 text-[11px] text-[#86efac] hover:border-[#00ff66] disabled:opacity-50"
-                                        >
-                                          <Play className="h-3 w-3" />
-                                          {media?.loading ? 'Memuat audio...' : 'Putar Pesan Suara'}
-                                        </button>
-                                      )}
-                                      {media?.error && (
-                                        <p className="mt-1 text-[10px] text-red-400">{media.error}</p>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  {/* Dokumen */}
-                                  {isDocType && (
-                                    <div className="mb-1.5">
-                                      {media?.dataUrl ? (
-                                        <a
-                                          href={media.dataUrl}
-                                          download={media.filename || msg.filename || 'dokumen'}
-                                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-black/30 px-3 py-1.5 text-[11px] text-[#00ff66] hover:border-[#00ff66]"
-                                        >
-                                          <Download className="h-3.5 w-3.5" />
-                                          {media.filename || msg.filename || 'Unduh Dokumen'}
-                                        </a>
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleRequestMedia(msg)}
-                                          disabled={media?.loading}
-                                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-black/30 px-3 py-1.5 text-[11px] text-[#86efac] hover:border-[#00ff66] disabled:opacity-50"
-                                        >
-                                          <Download className="h-3.5 w-3.5" />
-                                          {media?.loading
-                                            ? 'Mengunduh...'
-                                            : msg.filename || 'Unduh Dokumen'}
-                                        </button>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  {msg.body && (
-                                    <p className="whitespace-pre-wrap break-words leading-relaxed">
-                                      {msg.body}
-                                    </p>
-                                  )}
-
-                                  <div className="mt-1 flex items-center justify-end gap-2 text-[10px] text-[#6ee7a0]/70">
-                                    <button
-                                      type="button"
-                                      onClick={() => setInboxReplyTarget(msg)}
-                                      className="inline-flex items-center gap-0.5 text-[#6ee7a0]/70 opacity-75 hover:text-[#00ff66] hover:opacity-100"
-                                      title="Balas pesan ini"
-                                    >
-                                      <Reply className="h-3 w-3" />
-                                      Balas
-                                    </button>
-                                    <span className="inline-flex items-center gap-0.5 tabular-nums">
-                                      {formatMessageTime(msg.timestamp)}
-                                      {msg.fromMe && <Check className="h-3 w-3 text-[#00ff66]" />}
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-                              </div>
-                            );
-                          })
-                        )}
-                        <div ref={inboxEndRef} />
-                      </div>
-
-                      {/* Form Balasan */}
-                      <form
-                        onSubmit={handleSendInboxReply}
-                        className="space-y-2 border-t border-[#184a27] bg-[#040c06] p-3"
-                      >
-                        {inboxReplyTarget && (
-                          <div className="flex items-center justify-between gap-2 rounded-lg border-l-2 border-[#00ff66] bg-[#0a1d0e] px-3 py-1.5 text-[11px] text-[#a7f3d0]">
-                            <span className="truncate">
-                              Membalas:{' '}
-                              <strong>
-                                {inboxReplyTarget.body ||
-                                  (inboxReplyTarget.hasMedia ? `[${inboxReplyTarget.type}]` : 'Pesan')}
-                              </strong>
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setInboxReplyTarget(null)}
-                              className="shrink-0 text-[#86efac] hover:text-red-400"
-                              aria-label="Batalkan kutipan"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        )}
-                        <div className="flex items-end gap-2">
-                          <textarea
-                            rows={2}
-                            value={inboxReplyText}
-                            onChange={(e) => setInboxReplyText(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && !e.shiftKey) {
-                                e.preventDefault();
-                                handleSendInboxReply();
-                              }
-                            }}
-                            placeholder="Ketik balasan... (Enter kirim, Shift+Enter baris baru)"
-                            className="matrix-input max-h-32 min-h-[42px] flex-1 resize-y rounded-lg px-3 py-2 text-xs"
+                    {/* Panel Pencarian & Filter Ala WhatsApp Web */}
+                    <div className="space-y-2 border-b border-[#222e35] bg-[#111b21] px-3 py-2">
+                      {showInboxNewChatBar && (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            handleOpenChatByPhone();
+                          }}
+                          className="flex gap-1.5"
+                        >
+                          <input
+                            type="text"
+                            value={inboxOpenPhone}
+                            onChange={(e) => setInboxOpenPhone(sanitizePrefixInput(e.target.value, true))}
+                            placeholder="Nomor HP: +62812..."
+                            className="min-w-0 flex-1 rounded-lg bg-[#202c33] px-3 py-1.5 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none focus:ring-1 focus:ring-[#00a884] tabular-nums"
                           />
                           <button
                             type="submit"
-                            disabled={
-                              inboxSendingReply ||
-                              !inboxReplyText.trim() ||
-                              !isSocketConnected ||
-                              !isWhatsAppReady
-                            }
-                            className="inline-flex h-[42px] shrink-0 items-center gap-1.5 rounded-lg bg-[#00ff66] px-4 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:opacity-40"
+                            disabled={!isSocketConnected || !isWhatsAppReady || !inboxOpenPhone.trim()}
+                            className="whitespace-nowrap rounded-lg bg-[#00a884] px-3 py-1.5 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c] disabled:opacity-40"
                           >
-                            <Send className="h-3.5 w-3.5" />
-                            {inboxSendingReply ? 'Mengirim...' : 'Kirim'}
+                            Buka
                           </button>
+                        </form>
+                      )}
+
+                      <div className="relative flex items-center rounded-lg bg-[#202c33]">
+                        <Search className="pointer-events-none ml-3 h-4 w-4 shrink-0 text-[#8696a0]" />
+                        <input
+                          type="text"
+                          value={inboxSearchQuery}
+                          onChange={(e) => setInboxSearchQuery(e.target.value)}
+                          placeholder="Cari atau mulai chat baru"
+                          className="w-full bg-transparent px-3 py-1.5 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none"
+                        />
+                        {inboxSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setInboxSearchQuery('')}
+                            className="mr-2 text-[#8696a0] hover:text-[#e9edef]"
+                            aria-label="Hapus pencarian"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 pb-0.5">
+                        {(
+                          [
+                            { id: 'all', label: 'Semua' },
+                            { id: 'unread', label: 'Belum dibaca' },
+                            { id: 'groups', label: 'Grup' },
+                          ] as const
+                        ).map((tab) => {
+                          const active = inboxFilter === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setInboxFilter(tab.id)}
+                              className={`rounded-full px-3 py-1 text-[12px] font-medium transition ${
+                                active
+                                  ? 'bg-[#0a332c] text-[#00a884]'
+                                  : 'bg-[#202c33] text-[#8696a0] hover:bg-[#2a3942] hover:text-[#e9edef]'
+                              }`}
+                            >
+                              {tab.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Daftar Percakapan */}
+                    <div className="wa-scroll max-h-[420px] flex-1 overflow-y-auto bg-[#111b21] lg:max-h-none">
+                      {!isWhatsAppReady ? (
+                        <div className="flex flex-col items-center justify-center gap-2 p-8 text-center text-[13px] text-[#8696a0]">
+                          <QrCode className="h-8 w-8 text-[#00a884]/70" />
+                          <p>
+                            Pindai QR Code WhatsApp terlebih dahulu di tab{' '}
+                            <strong className="text-[#e9edef]">Semua Alat</strong> untuk membuka chat Anda.
+                          </p>
                         </div>
-                      </form>
-                    </>
-                  )}
-                </section>
+                      ) : filteredInboxChats.length === 0 ? (
+                        <div className="p-8 text-center text-[13px] text-[#8696a0]">
+                          Tidak ada percakapan ditemukan.
+                        </div>
+                      ) : (
+                        filteredInboxChats.map((chat) => {
+                          const isActive = chat.id === activeChatId;
+                          const avatarBroken = brokenAvatarMap[chat.id];
+                          return (
+                            <button
+                              key={chat.id}
+                              type="button"
+                              onClick={() => handleSelectInboxChat(chat)}
+                              className={`flex h-[72px] w-full items-center gap-3 px-3 text-left transition-colors ${
+                                isActive ? 'bg-[#2a3942]' : 'hover:bg-[#202c33]'
+                              }`}
+                            >
+                              {chat.profilePicUrl && !avatarBroken ? (
+                                <img
+                                  src={chat.profilePicUrl}
+                                  alt={chat.name}
+                                  referrerPolicy="no-referrer"
+                                  onError={() =>
+                                    setBrokenAvatarMap((prev) => ({ ...prev, [chat.id]: true }))
+                                  }
+                                  className="h-[49px] w-[49px] shrink-0 rounded-full object-cover"
+                                />
+                              ) : (
+                                <div className="flex h-[49px] w-[49px] shrink-0 items-center justify-center rounded-full bg-[#6a7175]/35 text-[15px] font-medium text-[#d1d7db]">
+                                  {getAvatarInitials(chat.name)}
+                                </div>
+                              )}
+                              <div className="flex h-full min-w-0 flex-1 flex-col justify-center border-b border-[#222e35] pr-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="truncate text-[15px] font-normal text-[#e9edef]">
+                                    {chat.name}
+                                  </span>
+                                  <span
+                                    className={`shrink-0 text-[11px] tabular-nums ${
+                                      chat.unreadCount > 0 ? 'text-[#00a884]' : 'text-[#8696a0]'
+                                    }`}
+                                  >
+                                    {formatChatTimestamp(chat.timestamp)}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 flex items-center justify-between gap-2">
+                                  <p className="inline-flex min-w-0 items-center gap-1 truncate text-[13px] text-[#8696a0]">
+                                    {chat.lastMessageFromMe && (
+                                      <CheckCheck className="h-[15px] w-[15px] shrink-0 text-[#53bdeb]" />
+                                    )}
+                                    <span className="truncate">
+                                      {chat.lastMessagePreview || 'Belum ada pesan'}
+                                    </span>
+                                  </p>
+                                  {chat.unreadCount > 0 && (
+                                    <span className="flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-[#00a884] px-1.5 text-[11px] font-semibold text-[#111b21] tabular-nums">
+                                      {chat.unreadCount}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </aside>
+
+                  {/* Panel Percakapan Kanan Ala WhatsApp Web */}
+                  <section
+                    className={`${
+                      mobileShowChatPanel ? 'flex' : 'hidden lg:flex'
+                    } min-h-[520px] flex-col bg-[#222e35] lg:min-h-0`}
+                  >
+                    {!activeChatId || !activeChatInfo ? (
+                      <div className="flex flex-1 flex-col items-center justify-center border-b-[6px] border-[#00a884] bg-[#222e35] p-8 text-center">
+                        <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-full bg-[#111b21] text-[#00a884]">
+                          <MessageSquare className="h-9 w-9" />
+                        </div>
+                        <h3 className="text-[24px] font-light text-[#e9edef]">WhatsApp Web Langsung</h3>
+                        <p className="mt-2.5 max-w-md text-[13px] leading-relaxed text-[#8696a0]">
+                          Pilih percakapan di daftar kiri atau klik ikon tambah kontak untuk membuka nomor HP tertentu. Riwayat chat, foto, video, dan balasan terhubung langsung ke akun WhatsApp Anda.
+                        </p>
+                        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setShowInboxNewChatBar(true)}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[#00a884] px-4 py-2 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c]"
+                          >
+                            <UserPlus className="h-3.5 w-3.5" />
+                            Buka Chat via Nomor HP
+                          </button>
+                          <a
+                            href="https://web.whatsapp.com"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#3b4a54] bg-[#111b21] px-4 py-2 text-xs font-medium text-[#e9edef] hover:border-[#00a884] hover:text-[#00a884]"
+                          >
+                            Buka web.whatsapp.com
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        </div>
+                        <p className="mt-6 text-[11px] text-[#667781]">
+                          Halaman resmi web.whatsapp.com memblokir iframe (X-Frame-Options: DENY), sehingga antarmuka ini menampilkan sesi WhatsApp Anda secara langsung.
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        {/* Header Chat (#202c33) */}
+                        <div className="flex h-[59px] shrink-0 items-center justify-between gap-3 bg-[#202c33] px-4">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => setMobileShowChatPanel(false)}
+                              className="rounded-full p-1.5 text-[#aebac1] hover:bg-[#2a3942] lg:hidden"
+                              aria-label="Kembali ke daftar chat"
+                            >
+                              <ChevronLeft className="h-5 w-5" />
+                            </button>
+                            {activeChatInfo.profilePicUrl && !brokenAvatarMap[activeChatInfo.id] ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openPhotoPreview(
+                                    [
+                                      {
+                                        url: activeChatInfo.profilePicUrl as string,
+                                        label: activeChatInfo.name,
+                                        subtitle: activeChatInfo.phoneDigits
+                                          ? `+${activeChatInfo.phoneDigits}`
+                                          : activeChatInfo.isGroup
+                                            ? 'Grup WhatsApp'
+                                            : 'Kontak WhatsApp',
+                                        waLinkDigits: activeChatInfo.phoneDigits || undefined,
+                                      },
+                                    ],
+                                    0,
+                                  )
+                                }
+                                title="Lihat foto profil"
+                                className="shrink-0 cursor-zoom-in rounded-full focus:outline-none focus:ring-2 focus:ring-[#00a884]"
+                              >
+                                <img
+                                  src={activeChatInfo.profilePicUrl}
+                                  alt={activeChatInfo.name}
+                                  referrerPolicy="no-referrer"
+                                  onError={() =>
+                                    setBrokenAvatarMap((prev) => ({
+                                      ...prev,
+                                      [activeChatInfo.id]: true,
+                                    }))
+                                  }
+                                  className="h-10 w-10 rounded-full object-cover"
+                                />
+                              </button>
+                            ) : (
+                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#6a7175]/35 text-sm font-medium text-[#d1d7db]">
+                                {getAvatarInitials(activeChatInfo.name)}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <h3 className="truncate text-[15px] font-medium text-[#e9edef]">
+                                {activeChatInfo.name}
+                              </h3>
+                              {activeChatInfo.phoneDigits ? (
+                                <a
+                                  href={`https://wa.me/${activeChatInfo.phoneDigits}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[12px] text-[#8696a0] hover:text-[#00a884] hover:underline tabular-nums"
+                                >
+                                  +{activeChatInfo.phoneDigits}
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              ) : (
+                                <p className="text-[12px] text-[#8696a0]">
+                                  {activeChatInfo.isGroup ? 'Grup WhatsApp' : 'Kontak WhatsApp'}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!socketRef.current) return;
+                                setInboxLoadingMessages(true);
+                                socketRef.current.emit('inbox_get_messages', {
+                                  chatId: activeChatId,
+                                  limit: inboxLimit,
+                                });
+                              }}
+                              disabled={inboxLoadingMessages}
+                              className="flex h-9 w-9 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef] disabled:opacity-40"
+                              title="Muat ulang pesan"
+                            >
+                              <RefreshCw className={`h-[18px] w-[18px] ${inboxLoadingMessages ? 'animate-spin' : ''}`} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Area Riwayat Pesan dengan Wallpaper Gelap WhatsApp Web */}
+                        <div className="wa-chat-wallpaper wa-scroll relative flex-1 space-y-1.5 overflow-y-auto px-4 py-4 sm:px-10">
+                          {inboxHasMore && (
+                            <div className="flex justify-center pb-2">
+                              <button
+                                type="button"
+                                onClick={handleLoadOlderMessages}
+                                disabled={inboxLoadingMessages}
+                                className="rounded-lg bg-[#182229] px-3.5 py-1.5 text-[12px] text-[#00a884] shadow hover:bg-[#202c33] disabled:opacity-50"
+                              >
+                                {inboxLoadingMessages
+                                  ? 'Memuat riwayat...'
+                                  : 'Muat riwayat lebih lama'}
+                              </button>
+                            </div>
+                          )}
+
+                          {inboxLoadingMessages && inboxMessages.length === 0 ? (
+                            <div className="flex h-full min-h-[260px] flex-col items-center justify-center gap-3 text-center">
+                              <Loader2 className="h-8 w-8 animate-spin text-[#00a884]" />
+                              <p className="text-[13px] text-[#8696a0]">Memuat riwayat pesan...</p>
+                            </div>
+                          ) : inboxMessages.length === 0 ? (
+                            <div className="flex justify-center py-8">
+                              <span className="rounded-lg bg-[#182229] px-3 py-1.5 text-[12px] text-[#8696a0]">
+                                Belum ada riwayat pesan di percakapan ini.
+                              </span>
+                            </div>
+                          ) : (
+                            inboxMessages.map((msg, idx) => {
+                              const media = inboxMediaMap[msg.id];
+                              const isImageType = msg.hasMedia && (msg.type === 'image' || msg.type === 'sticker');
+                              const isVideoType = msg.hasMedia && msg.type === 'video';
+                              const isAudioType = msg.hasMedia && (msg.type === 'audio' || msg.type === 'ptt');
+                              const isDocType = msg.hasMedia && msg.type === 'document';
+                              const imgGalleryIndex = media?.dataUrl
+                                ? activeChatPhotoGallery.findIndex((item) => item.url === media.dataUrl)
+                                : -1;
+                              const dateLabel = formatMessageDateLabel(msg.timestamp);
+                              const prevDateLabel =
+                                idx > 0 ? formatMessageDateLabel(inboxMessages[idx - 1].timestamp) : '';
+                              const showDateDivider = Boolean(dateLabel && dateLabel !== prevDateLabel);
+
+                              return (
+                                <div key={msg.id} className="space-y-1.5">
+                                  {showDateDivider && (
+                                    <div className="flex justify-center py-2">
+                                      <span className="rounded-lg bg-[#182229] px-3 py-1 text-[11px] font-medium uppercase tracking-wide text-[#8696a0] shadow-sm">
+                                        {dateLabel}
+                                      </span>
+                                    </div>
+                                  )}
+                                  <div className={`flex ${msg.fromMe ? 'justify-end' : 'justify-start'}`}>
+                                    <div
+                                      className={`group relative max-w-[85%] rounded-lg px-2.5 py-1.5 text-[13.5px] leading-[19px] shadow-sm sm:max-w-[68%] ${
+                                        msg.fromMe
+                                          ? 'rounded-tr-none bg-[#005c4b] text-[#e9edef]'
+                                          : 'rounded-tl-none bg-[#202c33] text-[#e9edef]'
+                                      }`}
+                                    >
+                                      {!msg.fromMe && (msg.senderName || msg.senderPhone) && activeChatInfo.isGroup && (
+                                        <p className="mb-0.5 text-[12px] font-semibold text-[#53bdeb]">
+                                          {msg.senderName || `+${msg.senderPhone}`}
+                                        </p>
+                                      )}
+
+                                      {msg.quotedBody && (
+                                        <div
+                                          className={`mb-1.5 rounded border-l-4 px-2 py-1 text-[12px] text-[#d1d7db] ${
+                                            msg.fromMe
+                                              ? 'border-[#06cf9c] bg-[#025144]/70'
+                                              : 'border-[#00a884] bg-[#1d282f]'
+                                          }`}
+                                        >
+                                          {msg.quotedBody}
+                                        </div>
+                                      )}
+
+                                      {/* Foto / Stiker */}
+                                      {isImageType && (
+                                        <div className="mb-1">
+                                          {media?.dataUrl ? (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                openPhotoPreview(
+                                                  activeChatPhotoGallery.length > 0
+                                                    ? activeChatPhotoGallery
+                                                    : [
+                                                        {
+                                                          url: media.dataUrl as string,
+                                                          label: msg.fromMe
+                                                            ? 'Anda'
+                                                            : msg.senderName || activeChatInfo.name,
+                                                          subtitle: msg.body || formatMessageTime(msg.timestamp),
+                                                          waLinkDigits:
+                                                            msg.senderPhone ||
+                                                            activeChatInfo.phoneDigits ||
+                                                            undefined,
+                                                          allowDataImage: true,
+                                                        },
+                                                      ],
+                                                  imgGalleryIndex >= 0 ? imgGalleryIndex : 0,
+                                                )
+                                              }
+                                              className="block cursor-zoom-in overflow-hidden rounded-md"
+                                              title="Klik untuk memperbesar foto"
+                                            >
+                                              <img
+                                                src={media.dataUrl}
+                                                alt={msg.body || 'Foto WhatsApp'}
+                                                className={
+                                                  msg.type === 'sticker'
+                                                    ? 'h-32 w-32 object-contain'
+                                                    : 'max-h-72 max-w-full rounded-md object-contain'
+                                                }
+                                              />
+                                            </button>
+                                          ) : media?.loading ? (
+                                            <div className="flex items-center gap-2 rounded-md bg-black/25 px-3 py-2 text-[12px] text-[#d1d7db]">
+                                              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00a884]" />
+                                              Memuat foto...
+                                            </div>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleRequestMedia(msg)}
+                                              className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-2 text-[12px] text-[#e9edef] hover:bg-black/35"
+                                            >
+                                              <ImageIcon className="h-3.5 w-3.5 text-[#00a884]" />
+                                              {media?.error ? 'Muat ulang foto' : 'Muat Foto'}
+                                            </button>
+                                          )}
+                                          {media?.error && (
+                                            <p className="mt-1 text-[11px] text-red-300">{media.error}</p>
+                                          )}
+                                        </div>
+                                      )}
+
+                                      {/* Video */}
+                                      {isVideoType && (
+                                        <div className="mb-1">
+                                          {media?.dataUrl ? (
+                                            <div className="space-y-1">
+                                              <video
+                                                src={media.dataUrl}
+                                                controls
+                                                preload="metadata"
+                                                className="max-h-72 max-w-full rounded-md bg-black"
+                                              />
+                                              <a
+                                                href={media.dataUrl}
+                                                download={media.filename || `video-${msg.timestamp}.mp4`}
+                                                className="inline-flex items-center gap-1 text-[11px] text-[#53bdeb] hover:underline"
+                                              >
+                                                <Download className="h-3 w-3" />
+                                                Unduh Video
+                                              </a>
+                                            </div>
+                                          ) : media?.loading ? (
+                                            <div className="flex items-center gap-2 rounded-md bg-black/25 px-3 py-2 text-[12px] text-[#d1d7db]">
+                                              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00a884]" />
+                                              Mengunduh video...
+                                            </div>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleRequestMedia(msg)}
+                                              className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-2 text-[12px] font-medium text-[#e9edef] hover:bg-black/35"
+                                            >
+                                              <Film className="h-3.5 w-3.5 text-[#00a884]" />
+                                              {media?.error ? 'Muat ulang Video' : 'Putar / Muat Video'}
+                                            </button>
+                                          )}
+                                          {media?.error && (
+                                            <p className="mt-1 text-[11px] text-red-300">{media.error}</p>
+                                          )}
+                                        </div>
+                                      )}
+
+                                      {/* Audio / Pesan Suara */}
+                                      {isAudioType && (
+                                        <div className="mb-1">
+                                          {media?.dataUrl ? (
+                                            <audio src={media.dataUrl} controls className="max-w-full" />
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleRequestMedia(msg)}
+                                              disabled={media?.loading}
+                                              className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-1.5 text-[12px] text-[#e9edef] hover:bg-black/35 disabled:opacity-50"
+                                            >
+                                              <Play className="h-3.5 w-3.5 text-[#00a884]" />
+                                              {media?.loading ? 'Memuat audio...' : 'Putar Pesan Suara'}
+                                            </button>
+                                          )}
+                                          {media?.error && (
+                                            <p className="mt-1 text-[11px] text-red-300">{media.error}</p>
+                                          )}
+                                        </div>
+                                      )}
+
+                                      {/* Dokumen */}
+                                      {isDocType && (
+                                        <div className="mb-1">
+                                          {media?.dataUrl ? (
+                                            <a
+                                              href={media.dataUrl}
+                                              download={media.filename || msg.filename || 'dokumen'}
+                                              className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-1.5 text-[12px] text-[#53bdeb] hover:bg-black/35"
+                                            >
+                                              <Download className="h-3.5 w-3.5" />
+                                              {media.filename || msg.filename || 'Unduh Dokumen'}
+                                            </a>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleRequestMedia(msg)}
+                                              disabled={media?.loading}
+                                              className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-1.5 text-[12px] text-[#e9edef] hover:bg-black/35 disabled:opacity-50"
+                                            >
+                                              <Download className="h-3.5 w-3.5 text-[#00a884]" />
+                                              {media?.loading
+                                                ? 'Mengunduh...'
+                                                : msg.filename || 'Unduh Dokumen'}
+                                            </button>
+                                          )}
+                                        </div>
+                                      )}
+
+                                      {msg.body && (
+                                        <p className="whitespace-pre-wrap break-words">{msg.body}</p>
+                                      )}
+
+                                      <div className="mt-0.5 flex items-center justify-end gap-2 text-[11px] text-[#ffffff99]">
+                                        <button
+                                          type="button"
+                                          onClick={() => setInboxReplyTarget(msg)}
+                                          className="inline-flex items-center gap-0.5 text-[#ffffff99] opacity-0 transition group-hover:opacity-100 hover:text-[#e9edef] focus:opacity-100"
+                                          title="Balas pesan ini"
+                                        >
+                                          <Reply className="h-3 w-3" />
+                                          Balas
+                                        </button>
+                                        <span className="inline-flex items-center gap-0.5 tabular-nums">
+                                          {formatMessageTime(msg.timestamp)}
+                                          {msg.fromMe && (
+                                            <CheckCheck className="h-[14px] w-[14px] text-[#53bdeb]" />
+                                          )}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })
+                          )}
+                          <div ref={inboxEndRef} />
+                        </div>
+
+                        {/* Bar Composer Balasan (#202c33) */}
+                        <form
+                          onSubmit={handleSendInboxReply}
+                          className="shrink-0 space-y-2 bg-[#202c33] px-4 py-2.5"
+                        >
+                          {inboxReplyTarget && (
+                            <div className="flex items-center justify-between gap-2 rounded-lg border-l-4 border-[#00a884] bg-[#182229] px-3 py-1.5 text-[12px] text-[#d1d7db]">
+                              <span className="truncate">
+                                Membalas:{' '}
+                                <strong className="text-[#e9edef]">
+                                  {inboxReplyTarget.body ||
+                                    (inboxReplyTarget.hasMedia ? `[${inboxReplyTarget.type}]` : 'Pesan')}
+                                </strong>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setInboxReplyTarget(null)}
+                                className="shrink-0 text-[#8696a0] hover:text-[#e9edef]"
+                                aria-label="Batalkan kutipan"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            </div>
+                          )}
+                          <div className="flex items-end gap-2.5">
+                            <textarea
+                              rows={1}
+                              value={inboxReplyText}
+                              onChange={(e) => setInboxReplyText(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && !e.shiftKey) {
+                                  e.preventDefault();
+                                  handleSendInboxReply();
+                                }
+                              }}
+                              placeholder="Ketik pesan"
+                              className="max-h-28 min-h-[42px] flex-1 resize-none rounded-lg bg-[#2a3942] px-3.5 py-2.5 text-[14px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none focus:ring-1 focus:ring-[#00a884]"
+                            />
+                            <button
+                              type="submit"
+                              disabled={
+                                inboxSendingReply ||
+                                !inboxReplyText.trim() ||
+                                !isSocketConnected ||
+                                !isWhatsAppReady
+                              }
+                              className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] transition hover:bg-[#06cf9c] disabled:opacity-40"
+                              title="Kirim pesan"
+                              aria-label="Kirim pesan"
+                            >
+                              {inboxSendingReply ? (
+                                <Loader2 className="h-4.5 w-4.5 animate-spin" />
+                              ) : (
+                                <Send className="h-4.5 w-4.5" />
+                              )}
+                            </button>
+                          </div>
+                        </form>
+                      </>
+                    )}
+                  </section>
+                </div>
               </div>
             </div>
           ) : (
