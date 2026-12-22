@@ -507,6 +507,7 @@ export default function App() {
   const [sessionLabelDraft, setSessionLabelDraft] = useState('');
   const [openSessionDropdownId, setOpenSessionDropdownId] = useState<string | null>(null);
   const [contactsExportLoading, setContactsExportLoading] = useState(false);
+  const [sessionsNotice, setSessionsNotice] = useState<Notice | null>(null);
   const [pingRefreshing, setPingRefreshing] = useState(false);
 
   // Fixes view state
@@ -1013,7 +1014,7 @@ export default function App() {
       }) => {
         setContactsExportLoading(false);
         if (!data?.ok) {
-          setSendNotice({
+          setSessionsNotice({
             type: 'error',
             text: data?.error || 'Gagal mengambil kontak tersimpan dari HP.',
           });
@@ -1022,7 +1023,7 @@ export default function App() {
         const total = Number(data.total || 0);
         const txtContent = typeof data.txtContent === 'string' ? data.txtContent : '';
         if (total === 0 || !txtContent.trim()) {
-          setSendNotice({
+          setSessionsNotice({
             type: 'error',
             text: 'Tidak ada nomor kontak tersimpan yang ditemukan pada sesi ini.',
           });
@@ -1037,7 +1038,7 @@ export default function App() {
         a.click();
         document.body.removeChild(a);
         setTimeout(() => URL.revokeObjectURL(url), 1500);
-        setSendNotice({
+        setSessionsNotice({
           type: 'success',
           text: `Berhasil mengunduh ${total} nomor kontak tersimpan (${data.label || data.sessionId}) sebagai file .txt.`,
         });
@@ -2189,19 +2190,25 @@ export default function App() {
 
   const handleExportSavedContacts = () => {
     if (!socketRef.current || !isSocketConnected) {
-      setSendNotice({ type: 'error', text: 'Belum terhubung ke server Socket.IO.' });
+      setSessionsNotice({ type: 'error', text: 'Belum terhubung ke server Socket.IO.' });
       return;
     }
-    if (!isWhatsAppReady) {
-      setSendNotice({
+    const targetSession =
+      (activeSessionObj && activeSessionObj.isReady ? activeSessionObj : null) ||
+      sessions.find((s) => s.isReady) ||
+      null;
+    if (!targetSession && !isWhatsAppReady) {
+      setSessionsNotice({
         type: 'error',
-        text: 'Sesi WhatsApp belum terhubung. Hubungkan sesi terlebih dahulu.',
+        text: 'Belum ada sesi WhatsApp yang terhubung. Hubungkan minimal satu sesi terlebih dahulu.',
       });
       return;
     }
-    setSendNotice(null);
+    setSessionsNotice(null);
     setContactsExportLoading(true);
-    socketRef.current.emit('get_saved_contacts', { sessionId: activeSessionId });
+    socketRef.current.emit('get_saved_contacts', {
+      sessionId: targetSession ? targetSession.id : activeSessionId,
+    });
   };
 
   const handleRefreshSessionsPing = () => {
@@ -4520,29 +4527,13 @@ export default function App() {
                       <label htmlFor="bulk-send-numbers" className="font-semibold text-[#86efac]">
                         {t.sendNumbersLabel}
                       </label>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={contactsExportLoading || !isSocketConnected || !isWhatsAppReady}
-                          onClick={handleExportSavedContacts}
-                          title="Unduh semua nomor kontak yang tersimpan di HP sebagai file .txt"
-                          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-[#1e5c31] bg-[#081a0c] px-2.5 py-1 text-[11px] font-semibold text-[#00ff66] transition-colors hover:border-[#00ff66] hover:bg-[#0d2814] disabled:cursor-not-allowed disabled:opacity-45"
-                        >
-                          {contactsExportLoading ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <Users className="h-3 w-3" />
-                          )}
-                          {contactsExportLoading ? 'Mengambil kontak...' : 'Ambil Kontak HP (.txt)'}
-                        </button>
-                        <span
-                          className={`font-semibold tabular-nums ${
-                            isSendCountExceeded ? 'text-red-400' : sendCount > 0 ? 'text-[#00ff66]' : 'text-[#6ee7a0]/70'
-                          }`}
-                        >
-                          {sendCount} / 10
-                        </span>
-                      </div>
+                      <span
+                        className={`font-semibold tabular-nums ${
+                          isSendCountExceeded ? 'text-red-400' : sendCount > 0 ? 'text-[#00ff66]' : 'text-[#6ee7a0]/70'
+                        }`}
+                      >
+                        {sendCount} / 10
+                      </span>
                     </div>
                     <textarea
                       id="bulk-send-numbers"
@@ -6199,12 +6190,35 @@ export default function App() {
                       <RefreshCw className="h-3.5 w-3.5" />
                       {t.refreshQr}
                     </button>
+                    <button
+                      type="button"
+                      disabled={
+                        contactsExportLoading ||
+                        !isSocketConnected ||
+                        (!isWhatsAppReady && !sessions.some((s) => s.isReady))
+                      }
+                      onClick={handleExportSavedContacts}
+                      title="Unduh semua nomor kontak yang tersimpan di HP sebagai file .txt"
+                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-semibold text-[#00ff66] transition-colors hover:border-[#00ff66] hover:bg-[#0d2814] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {contactsExportLoading ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Users className="h-3.5 w-3.5" />
+                      )}
+                      {contactsExportLoading ? 'Mengambil kontak...' : 'Ambil Kontak HP (.txt)'}
+                    </button>
                   </div>
                 </div>
                 <div className="rounded-lg border border-[#1a522b] bg-[#040c06] px-3.5 py-2.5 text-[11px] text-[#a7f3d0]/85 flex flex-wrap items-center justify-between gap-2">
                   <span>{t.sessionAutoFailoverNote}</span>
                   <span className="text-[#00ff66] font-semibold">{t.sessionMaxHint}</span>
                 </div>
+                {sessionsNotice && (
+                  <div className={`rounded-lg border px-3.5 py-2.5 text-xs ${noticeClasses(sessionsNotice.type)}`}>
+                    {sessionsNotice.text}
+                  </div>
+                )}
               </section>
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">

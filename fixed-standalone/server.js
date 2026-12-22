@@ -91,6 +91,9 @@ function createSessionRuntime() {
     hasAuthenticated: false,
     latencyMs: null,
     pingCheckedAt: null,
+    readyAt: 0,
+    consecutiveWatchdogMisses: 0,
+    lastInjectionCrashAt: 0,
     qrCodeUrl: null,
     pairingCode: null,
     pairingPhone: null,
@@ -385,7 +388,36 @@ async function fetchSavedPhoneContacts(targetSessionId) {
     try {
       const pageContacts = await withTimeout(
         inst.pupPage.evaluate(() => {
-          const storeContact = window.Store && window.Store.Contact;
+          let storeContact = window.Store && window.Store.Contact;
+          if (!storeContact && typeof window.require === 'function') {
+            try {
+              const mod = window.require('WAWebContactCollection');
+              if (mod && mod.ContactCollection) storeContact = mod.ContactCollection;
+            } catch {
+              // ignore
+            }
+          }
+          if (!storeContact && Array.isArray(window.webpackChunkwhatsapp_web_client)) {
+            try {
+              let wpReq = null;
+              window.webpackChunkwhatsapp_web_client.push([
+                [`__wantap_contacts_${Date.now()}`],
+                {},
+                (r) => { wpReq = r; },
+              ]);
+              const mods = wpReq && wpReq.c && typeof wpReq.c === 'object' ? Object.values(wpReq.c) : [];
+              for (let i = 0; i < mods.length; i += 1) {
+                const expObj = mods[i] && mods[i].exports;
+                const cc = (expObj && expObj.ContactCollection) || expObj;
+                if (cc && typeof cc.getModelsArray === 'function' && Array.isArray(cc.models)) {
+                  storeContact = cc;
+                  break;
+                }
+              }
+            } catch {
+              // ignore
+            }
+          }
           const arr =
             storeContact && typeof storeContact.getModelsArray === 'function'
               ? storeContact.getModelsArray()
@@ -560,80 +592,138 @@ function isWhatsAppInjectionError(err) {
   );
 }
 
+async function inspectAndRepairPage(targetInstance, timeoutMs = 4500) {
+  if (!targetInstance || !targetInstance.pupPage || isPupPageDetached(targetInstance)) {
+    return { pageAlive: false, hasAppShell: false, hasBridge: false, hasWidFactory: false, repairedNow: false };
+  }
+  try {
+    return await withTimeout(
+      targetInstance.pupPage.evaluate(() => {
+        const safeReq = (name) => {
+          try {
+            if (typeof window.require === 'function') {
+              const mod = window.require(name);
+              if (mod && (typeof mod === 'object' || typeof mod === 'function')) return mod;
+            }
+          } catch {
+            return null;
+          }
+          return null;
+        };
+        let cachedMods = null;
+        const getWebpackModules = () => {
+          if (cachedMods) return cachedMods;
+          try {
+            const chunks = window.webpackChunkwhatsapp_web_client;
+            if (!Array.isArray(chunks)) { cachedMods = []; return cachedMods; }
+            let wpReq = null;
+            const probeId = `__wantap_probe_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+            chunks.push([[probeId], {}, (r) => { wpReq = r; }]);
+            const cache = wpReq && wpReq.c;
+            cachedMods = cache && typeof cache === 'object' ? Object.values(cache) : [];
+            return cachedMods;
+          } catch {
+            cachedMods = [];
+            return cachedMods;
+          }
+        };
+        const findWebpackExport = (predicate) => {
+          const mods = getWebpackModules();
+          for (let i = 0; i < mods.length; i += 1) {
+            const rawExp = mods[i] && mods[i].exports;
+            if (!rawExp || (typeof rawExp !== 'object' && typeof rawExp !== 'function')) continue;
+            try {
+              if (predicate(rawExp)) return rawExp;
+              if (rawExp.default && (typeof rawExp.default === 'object' || typeof rawExp.default === 'function') && predicate(rawExp.default)) {
+                return rawExp.default;
+              }
+            } catch {
+              // ignore
+            }
+          }
+          return null;
+        };
+        const findMrModule = (propName) => {
+          try {
+            if (window.mR && typeof window.mR.findModule === 'function') {
+              const res = window.mR.findModule((m) => m && typeof m[propName] === 'function');
+              if (Array.isArray(res) && res[0]) return res[0];
+            }
+          } catch {
+            return null;
+          }
+          return null;
+        };
+
+        let repairedNow = false;
+        const curWf = window.Store && window.Store.WidFactory;
+        if (!curWf || typeof curWf.createWid !== 'function') {
+          const wfMod = safeReq('WAWebWidFactory');
+          const widMod = safeReq('WAWebWid');
+          const wfDirect =
+            (wfMod && typeof wfMod.createWid === 'function' ? wfMod : null) ||
+            (wfMod && wfMod.default && typeof wfMod.default.createWid === 'function' ? wfMod.default : null) ||
+            (widMod && typeof widMod.createWid === 'function' ? widMod : null) ||
+            findMrModule('createWid') ||
+            findWebpackExport((exp) => typeof exp.createWid === 'function' && typeof exp.isWidlike === 'function') ||
+            findWebpackExport((exp) => typeof exp.createWid === 'function');
+
+          let repaired = wfDirect;
+          if (!repaired) {
+            const widCtorMod =
+              (widMod && widMod.prototype && typeof widMod.prototype.isUser === 'function' ? widMod : null) ||
+              (widMod && widMod.Wid && widMod.Wid.prototype && typeof widMod.Wid.prototype.isUser === 'function' ? widMod.Wid : null) ||
+              findWebpackExport((exp) => {
+                const p = exp && exp.prototype;
+                return Boolean(p && typeof p.isUser === 'function' && typeof p.isGroup === 'function' && typeof p.toJid === 'function');
+              });
+            if (typeof widCtorMod === 'function') {
+              repaired = {
+                createWid: (idStr) => new widCtorMod(String(idStr)),
+                createWidFromWidLike: (idLike) => {
+                  const s = typeof idLike === 'string' ? idLike : String((idLike && idLike._serialized) || idLike || '');
+                  return new widCtorMod(s);
+                },
+              };
+            }
+          }
+          if (repaired) {
+            if (!window.Store || typeof window.Store !== 'object') window.Store = {};
+            window.Store.WidFactory = repaired;
+            repairedNow = true;
+          }
+        }
+
+        const hasAppShell = Boolean(
+          document.querySelector('#pane-side, [data-testid="chat-list"], #app .two, [data-testid="conversation-panel-wrapper"]'),
+        );
+        const hasWidFactory = Boolean(
+          window.Store && window.Store.WidFactory && typeof window.Store.WidFactory.createWid === 'function',
+        );
+        const hasBridge = Boolean(
+          window.Store ||
+            typeof window.require === 'function' ||
+            (window.WWebJS &&
+              (typeof window.WWebJS.getNumberId === 'function' || typeof window.WWebJS.getChats === 'function')),
+        );
+        return { pageAlive: true, hasAppShell, hasBridge, hasWidFactory, repairedNow };
+      }),
+      timeoutMs,
+      'inspectAndRepairPage',
+    );
+  } catch {
+    return { pageAlive: false, hasAppShell: false, hasBridge: false, hasWidFactory: false, repairedNow: false };
+  }
+}
+
 async function waitForPageInjection(maxWaitMs = 6000) {
   const activeClient = client;
   if (!activeClient || !activeClient.pupPage) return false;
   const deadline = Date.now() + maxWaitMs;
   while (Date.now() < deadline) {
-    try {
-      const ok = await activeClient.pupPage.evaluate(() => {
-        const safeReq = (name) => {
-          try {
-            if (typeof window.require === 'function') {
-              const mod = window.require(name);
-              if (mod && typeof mod === 'object') return mod;
-            }
-          } catch {
-            return null;
-          }
-          return null;
-        };
-        const findWebpackExport = (predicate) => {
-          try {
-            const chunks = window.webpackChunkwhatsapp_web_client;
-            if (!Array.isArray(chunks)) return null;
-            let wpReq = null;
-            const probeId = `__wantap_probe_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-            chunks.push([[probeId], {}, (r) => { wpReq = r; }]);
-            const cache = wpReq && wpReq.c;
-            if (!cache || typeof cache !== 'object') return null;
-            const mods = Object.values(cache);
-            for (let i = 0; i < mods.length; i += 1) {
-              const rawExp = mods[i] && mods[i].exports;
-              if (!rawExp || (typeof rawExp !== 'object' && typeof rawExp !== 'function')) continue;
-              if (predicate(rawExp)) return rawExp;
-              if (rawExp.default && typeof rawExp.default === 'object' && predicate(rawExp.default)) {
-                return rawExp.default;
-              }
-            }
-          } catch {
-            return null;
-          }
-          return null;
-        };
-
-        const curWf = window.Store && window.Store.WidFactory;
-        if (!curWf || typeof curWf.createWid !== 'function') {
-          const wfMod = safeReq('WAWebWidFactory');
-          const widMod = safeReq('WAWebWid');
-          const repaired =
-            (wfMod && typeof wfMod.createWid === 'function' ? wfMod : null) ||
-            (wfMod && wfMod.default && typeof wfMod.default.createWid === 'function' ? wfMod.default : null) ||
-            (widMod && typeof widMod.createWid === 'function' ? widMod : null) ||
-            findWebpackExport((exp) => typeof exp.createWid === 'function' && typeof exp.isWidlike === 'function') ||
-            findWebpackExport((exp) => typeof exp.createWid === 'function');
-          if (repaired) {
-            if (!window.Store || typeof window.Store !== 'object') {
-              window.Store = {};
-            }
-            window.Store.WidFactory = repaired;
-          }
-        }
-
-        const hasWidFactory = Boolean(
-          window.Store && window.Store.WidFactory && typeof window.Store.WidFactory.createWid === 'function',
-        );
-        const hasWWebJs = Boolean(
-          window.WWebJS &&
-            (typeof window.WWebJS.getNumberId === 'function' || typeof window.WWebJS.getChats === 'function'),
-        );
-        const hasRequire = typeof window.require === 'function';
-        return hasWidFactory && (hasRequire || hasWWebJs);
-      });
-      if (ok) return true;
-    } catch {
-      return false;
-    }
+    const state = await inspectAndRepairPage(activeClient, 3500);
+    if (!state.pageAlive) return false;
+    if (state.hasWidFactory && state.hasBridge) return true;
     await new Promise((r) => setTimeout(r, 500));
   }
   return false;
@@ -2250,6 +2340,8 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
   rt.initStartedAt = Date.now();
   rt.hasAuthenticated = false;
   rt.isReady = false;
+  rt.readyAt = 0;
+  rt.consecutiveWatchdogMisses = 0;
   rt.qrCodeUrl = null;
   rt.pairingCode = null;
   rt.pairingPhone = null;
@@ -2520,6 +2612,8 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     rt.isInitializing = false;
     rt.hasAuthenticated = false;
     rt.initStartedAt = 0;
+    rt.readyAt = Date.now();
+    rt.consecutiveWatchdogMisses = 0;
     rt.qrCodeUrl = null;
     rt.pairingCode = null;
     rt.pairingPhone = null;
@@ -2538,6 +2632,17 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     saveSessionsMetadata();
     attachPupPageHealthListeners(sessionId, instance);
     measureSessionLatency(sessionId).then(() => broadcastSessionsUpdate()).catch(() => {});
+    setTimeout(() => {
+      if (rt.instance === instance && rt.isReady) {
+        inspectAndRepairPage(instance, 4000)
+          .then((r) => {
+            if (r.repairedNow) {
+              console.log(`[SELF-HEAL][${sessionId}] Modul Store.WidFactory dipulihkan otomatis setelah terhubung.`);
+            }
+          })
+          .catch(() => {});
+      }
+    }, 1500);
     if (sessionId === activeSessionId) {
       syncActiveSessionPointers();
       io.emit('whatsapp_ready', {
@@ -3156,7 +3261,20 @@ async function runScanStep() {
           return;
         }
       }
-      handleTransientPuppeteerCrash('runScanStep.injectionBroken', new Error(effectiveErrorText));
+      const activeRt = sessionRuntimes.get(activeSessionId);
+      const hasStandbyReady = SESSION_IDS.some(
+        (sid) => sid !== activeSessionId && Boolean(sessionRuntimes.get(sid) && sessionRuntimes.get(sid).isReady),
+      );
+      const canCrashRecover =
+        hasStandbyReady ||
+        !activeRt ||
+        Date.now() - (activeRt.lastInjectionCrashAt || 0) > 90000;
+      if (canCrashRecover) {
+        if (activeRt) activeRt.lastInjectionCrashAt = Date.now();
+        handleTransientPuppeteerCrash('runScanStep.injectionBroken', new Error(effectiveErrorText));
+        return;
+      }
+      resumeScanAfterFailover(400, `Melanjutkan pemeriksaan ${originalNumber}...`);
       return;
     }
     if (!client || !isClientReady) {
@@ -4979,41 +5097,29 @@ const watchdogInterval = setInterval(() => {
         handleTransientPuppeteerCrash('watchdog.pageDetached', new Error('Attempted to use detached Frame (watchdog)'));
         return;
       }
+      if (rt.readyAt > 0 && now - rt.readyAt < 25000) {
+        return;
+      }
       if (rt.instance.pupPage) {
         const watchedId = activeSessionId;
-        Promise.resolve(
-          rt.instance.pupPage.evaluate(() => {
-            if ((!window.Store || !window.Store.WidFactory || typeof window.Store.WidFactory.createWid !== 'function') && typeof window.require === 'function') {
-              try {
-                const wf = window.require('WAWebWidFactory') || window.require('WAWebWid');
-                const repaired =
-                  (wf && typeof wf.createWid === 'function' ? wf : null) ||
-                  (wf && wf.default && typeof wf.default.createWid === 'function' ? wf.default : null);
-                if (repaired && window.Store && typeof window.Store === 'object') {
-                  window.Store.WidFactory = repaired;
-                }
-              } catch {
-                // ignore
-              }
+        Promise.resolve(inspectAndRepairPage(rt.instance, 4500))
+          .then((res) => {
+            if (!rt.isReady || activeSessionId !== watchedId || isRecoveringFromCrash) return;
+            if (res.repairedNow) {
+              console.log(`[SELF-HEAL][${rt.id}] Modul Store.WidFactory dipulihkan otomatis oleh watchdog tanpa memutus sesi.`);
             }
-            const hasWidFactory = Boolean(
-              window.Store && window.Store.WidFactory && typeof window.Store.WidFactory.createWid === 'function',
-            );
-            const hasBridge = Boolean(
-              typeof window.require === 'function' ||
-                (window.WWebJS &&
-                  (typeof window.WWebJS.getNumberId === 'function' || typeof window.WWebJS.getChats === 'function')),
-            );
-            return hasWidFactory && hasBridge;
-          }),
-        )
-          .then((injected) => {
-            if (!injected && rt.isReady && activeSessionId === watchedId && !isRecoveringFromCrash) {
+            if (res.pageAlive && (res.hasAppShell || res.hasBridge)) {
+              rt.consecutiveWatchdogMisses = 0;
+              return;
+            }
+            rt.consecutiveWatchdogMisses = (rt.consecutiveWatchdogMisses || 0) + 1;
+            if (rt.consecutiveWatchdogMisses >= 2) {
+              rt.consecutiveWatchdogMisses = 0;
               serverStats.watchdogRepairs += 1;
-              console.warn(`[WATCHDOG] Injeksi WhatsApp Web hilang pada ${watchedId} (window.require/createWid). Memperbaiki otomatis...`);
+              console.warn(`[WATCHDOG] Halaman WhatsApp Web ${watchedId} tidak merespons / keluar sesi. Memulihkan otomatis...`);
               handleTransientPuppeteerCrash(
-                'watchdog.injectionMissing',
-                new Error('WhatsApp Web injection lost (window.require/createWid)'),
+                'watchdog.pageUnresponsive',
+                new Error('WhatsApp Web page unresponsive or unloaded'),
               );
             }
           })
