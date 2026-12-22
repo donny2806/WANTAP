@@ -1,22 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import {
+  AlertCircle,
   ArrowRight,
   Check,
   CheckCheck,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Copy,
   Download,
   ExternalLink,
   FileCode2,
+  FileText,
   Film,
   Image as ImageIcon,
   Loader2,
   LogOut,
   MessageSquare,
+  Mic,
   MonitorDown,
+  Paperclip,
   Pause,
+  Phone,
+  PhoneIncoming,
+  PhoneMissed,
+  PhoneOutgoing,
   Play,
   QrCode,
   RefreshCw,
@@ -25,9 +34,11 @@ import {
   Send,
   Server,
   Square,
+  Sticker,
   Trash2,
   Upload,
   UserPlus,
+  Video,
   X,
 } from 'lucide-react';
 import {
@@ -110,6 +121,38 @@ interface PhotoPreviewState {
   index: number;
 }
 
+interface InboxCallInfo {
+  isVideo: boolean;
+  isMissed: boolean;
+  isOutgoing: boolean;
+  durationSec: number;
+  subtype?: string;
+}
+
+interface InboxCallLogEntry {
+  id: string;
+  chatId: string;
+  name: string;
+  phoneDigits: string;
+  profilePicUrl: string | null;
+  timestamp: number;
+  isVideo: boolean;
+  isMissed: boolean;
+  isOutgoing: boolean;
+  durationSec: number;
+}
+
+type AttachmentKind = 'image' | 'video' | 'audio' | 'voice' | 'document';
+
+interface StagedAttachment {
+  kind: AttachmentKind;
+  mimetype: string;
+  base64Data: string;
+  previewUrl: string | null;
+  filename: string;
+  sizeBytes: number;
+}
+
 interface InboxChat {
   id: string;
   name: string;
@@ -120,6 +163,7 @@ interface InboxChat {
   timestamp: number;
   lastMessagePreview: string;
   lastMessageFromMe: boolean;
+  lastMessageAck?: number | null;
 }
 
 interface InboxMessage {
@@ -129,12 +173,14 @@ interface InboxMessage {
   fromMe: boolean;
   timestamp: number;
   type: string;
+  ack?: number;
   hasMedia: boolean;
   senderName: string;
   senderPhone: string;
   quotedBody: string | null;
   quotedId: string | null;
   filename: string | null;
+  callInfo?: InboxCallInfo | null;
 }
 
 interface InboxMediaItem {
@@ -364,7 +410,9 @@ export default function App() {
   const [showInboxNewChatBar, setShowInboxNewChatBar] = useState(false);
   const [inboxError, setInboxError] = useState('');
   const [inboxSearchQuery, setInboxSearchQuery] = useState('');
-  const [inboxFilter, setInboxFilter] = useState<'all' | 'unread' | 'groups'>('all');
+  const [inboxFilter, setInboxFilter] = useState<'all' | 'unread' | 'groups' | 'calls'>('all');
+  const [inboxCalls, setInboxCalls] = useState<InboxCallLogEntry[]>([]);
+  const [inboxLoadingCalls, setInboxLoadingCalls] = useState(false);
   const [inboxOpenPhone, setInboxOpenPhone] = useState('');
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [activeChatInfo, setActiveChatInfo] = useState<InboxChat | null>(null);
@@ -375,6 +423,10 @@ export default function App() {
   const [inboxReplyText, setInboxReplyText] = useState('');
   const [inboxReplyTarget, setInboxReplyTarget] = useState<InboxMessage | null>(null);
   const [inboxSendingReply, setInboxSendingReply] = useState(false);
+  const [stagedAttachment, setStagedAttachment] = useState<StagedAttachment | null>(null);
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [inboxMediaMap, setInboxMediaMap] = useState<Record<string, InboxMediaItem>>({});
   const [brokenAvatarMap, setBrokenAvatarMap] = useState<Record<string, boolean>>({});
   const [mobileShowChatPanel, setMobileShowChatPanel] = useState(false);
@@ -383,6 +435,15 @@ export default function App() {
   const inboxEndRef = useRef<HTMLDivElement | null>(null);
   const skipAutoScrollRef = useRef(false);
   const inboxMediaMapRef = useRef<Record<string, InboxMediaItem>>({});
+  const attachImageInputRef = useRef<HTMLInputElement | null>(null);
+  const attachVideoInputRef = useRef<HTMLInputElement | null>(null);
+  const attachAudioInputRef = useRef<HTMLInputElement | null>(null);
+  const attachDocInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const recordingChunksRef = useRef<Blob[]>([]);
+  const recordingTimerRef = useRef<number | null>(null);
+  const recordingDiscardRef = useRef(false);
 
   useEffect(() => {
     activeScanTypeRef.current = activeScanType;
@@ -399,6 +460,21 @@ export default function App() {
   useEffect(() => {
     inboxMediaMapRef.current = inboxMediaMap;
   }, [inboxMediaMap]);
+
+  useEffect(() => {
+    return () => {
+      if (recordingTimerRef.current !== null) {
+        window.clearInterval(recordingTimerRef.current);
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        recordingDiscardRef.current = true;
+        mediaRecorderRef.current.stop();
+      }
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      }
+    };
+  }, []);
 
   const currentPreviewItem = previewGallery
     ? previewGallery.items[previewGallery.index] ?? null
@@ -435,7 +511,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [previewGallery, stepPhotoPreview]);
 
-  // Auto-load chat list when opening Pesan Masuk tab
+  // Auto-load chat list & call logs when opening Pesan Masuk tab
   useEffect(() => {
     if (activePage === 'inbox' && isSocketConnected && isWhatsAppReady && socketRef.current) {
       setInboxLoadingChats(true);
@@ -447,6 +523,8 @@ export default function App() {
       });
       setInboxError('');
       socketRef.current.emit('inbox_get_chats');
+      setInboxLoadingCalls(true);
+      socketRef.current.emit('inbox_get_calls');
     }
   }, [activePage, isSocketConnected, isWhatsAppReady]);
 
@@ -1006,6 +1084,7 @@ export default function App() {
       setInboxSendingReply(false);
       setInboxReplyTarget(null);
       setInboxReplyText('');
+      setStagedAttachment(null);
       const msg = data?.message;
       if (!msg) return;
       if (activeChatIdRef.current === data.chatId) {
@@ -1014,11 +1093,90 @@ export default function App() {
           return [...prev, msg].sort((a, b) => a.timestamp - b.timestamp);
         });
       }
+      setInboxChats((prev) => {
+        const existing = prev.find((c) => c.id === data.chatId);
+        if (!existing) return prev;
+        const preview =
+          msg.body ||
+          (msg.type === 'image'
+            ? '[Foto]'
+            : msg.type === 'video'
+              ? '[Video]'
+              : msg.type === 'ptt' || msg.type === 'audio'
+                ? '[Pesan Suara]'
+                : msg.type === 'document'
+                  ? `[Dokumen] ${msg.filename || ''}`.trim()
+                  : existing.lastMessagePreview);
+        const updated: InboxChat = {
+          ...existing,
+          timestamp: Math.max(existing.timestamp, msg.timestamp),
+          lastMessagePreview: preview,
+          lastMessageFromMe: true,
+          lastMessageAck: msg.ack ?? 1,
+        };
+        return [updated, ...prev.filter((c) => c.id !== data.chatId)].sort(
+          (a, b) => b.timestamp - a.timestamp,
+        );
+      });
     });
 
     socket.on('inbox_send_error', (data: { chatId?: string; message?: string }) => {
       setInboxSendingReply(false);
       setInboxError(data?.message || 'Gagal mengirim pesan.');
+    });
+
+    socket.on('inbox_message_ack', (data: { chatId?: string; messageId?: string; ack?: number }) => {
+      const chatId = String(data?.chatId || '');
+      const messageId = String(data?.messageId || '');
+      const ack = Number(data?.ack);
+      if (!chatId || !messageId || !Number.isFinite(ack)) return;
+      if (activeChatIdRef.current === chatId) {
+        setInboxMessages((prev) =>
+          prev.map((m) => (m.id === messageId ? { ...m, ack } : m)),
+        );
+      }
+      setInboxChats((prev) =>
+        prev.map((c) => {
+          if (c.id !== chatId || !c.lastMessageFromMe) return c;
+          return { ...c, lastMessageAck: ack };
+        }),
+      );
+    });
+
+    socket.on('inbox_calls', (data: { calls?: InboxCallLogEntry[]; error?: string }) => {
+      setInboxLoadingCalls(false);
+      if (data?.error && !Array.isArray(data?.calls)) {
+        setInboxError(data.error);
+        return;
+      }
+      const list = Array.isArray(data?.calls)
+        ? data.calls.map((c) => ({
+            ...c,
+            profilePicUrl: getSafeExternalUrl(c.profilePicUrl),
+          }))
+        : [];
+      setInboxCalls(list);
+    });
+
+    socket.on('inbox_call_log', (data: { call?: InboxCallLogEntry }) => {
+      const call = data?.call;
+      if (!call || !call.chatId) return;
+      const safeCall: InboxCallLogEntry = {
+        ...call,
+        profilePicUrl: getSafeExternalUrl(call.profilePicUrl),
+      };
+      setInboxCalls((prev) => {
+        const filtered = prev.filter(
+          (item) =>
+            item.id !== safeCall.id &&
+            !(
+              item.chatId === safeCall.chatId &&
+              Math.abs(item.timestamp - safeCall.timestamp) <= 4 &&
+              item.isVideo === safeCall.isVideo
+            ),
+        );
+        return [safeCall, ...filtered].sort((a, b) => b.timestamp - a.timestamp).slice(0, 150);
+      });
     });
 
     socket.on('inbox_incoming_message', (data: { chat?: InboxChat; message?: InboxMessage }) => {
@@ -1046,6 +1204,7 @@ export default function App() {
           timestamp: Math.max(existing?.timestamp ?? 0, safeChat.timestamp, msg.timestamp),
           lastMessagePreview: safeChat.lastMessagePreview || msg.body || (msg.hasMedia ? '[Media]' : ''),
           lastMessageFromMe: msg.fromMe,
+          lastMessageAck: msg.fromMe ? (msg.ack ?? safeChat.lastMessageAck ?? 1) : null,
         };
         const rest = prev.filter((c) => c.id !== safeChat.id);
         return [merged, ...rest].sort((a, b) => b.timestamp - a.timestamp);
@@ -1493,6 +1652,14 @@ export default function App() {
     });
   }, [inboxChats, inboxSearchQuery, inboxFilter]);
 
+  const filteredInboxCalls = useMemo(() => {
+    const q = inboxSearchQuery.trim().toLowerCase();
+    return inboxCalls.filter((c) => {
+      if (!q) return true;
+      return c.name.toLowerCase().includes(q) || c.phoneDigits.includes(q);
+    });
+  }, [inboxCalls, inboxSearchQuery]);
+
   const activeChatPhotoGallery = useMemo<PhotoPreviewItem[]>(() => {
     return inboxMessages
       .filter((m) => m.hasMedia && (m.type === 'image' || m.type === 'sticker'))
@@ -1501,14 +1668,14 @@ export default function App() {
         if (!media?.dataUrl) return null;
         return {
           url: media.dataUrl,
-          label: m.fromMe ? 'Anda' : m.senderName || activeChatInfo?.name || 'Foto Chat',
+          label: m.fromMe ? t.inboxYou : m.senderName || activeChatInfo?.name || t.inboxChatPhoto,
           subtitle: m.body || formatMessageTime(m.timestamp),
           waLinkDigits: m.senderPhone || activeChatInfo?.phoneDigits || undefined,
           allowDataImage: true,
         } as PhotoPreviewItem;
       })
       .filter((item): item is PhotoPreviewItem => item !== null);
-  }, [inboxMessages, inboxMediaMap, activeChatInfo]);
+  }, [inboxMessages, inboxMediaMap, activeChatInfo, t.inboxYou, t.inboxChatPhoto]);
 
   const handleRefreshInboxChats = () => {
     if (!socketRef.current || !isSocketConnected || !isWhatsAppReady) return;
@@ -1521,6 +1688,8 @@ export default function App() {
     });
     setInboxError('');
     socketRef.current.emit('inbox_get_chats');
+    setInboxLoadingCalls(true);
+    socketRef.current.emit('inbox_get_calls');
   };
 
   const handleSelectInboxChat = (chat: InboxChat) => {
@@ -1531,12 +1700,36 @@ export default function App() {
     setInboxLimit(40);
     setInboxHasMore(false);
     setInboxReplyTarget(null);
+    setStagedAttachment(null);
+    setShowAttachMenu(false);
     setInboxError('');
     setInboxLoadingMessages(true);
     setMobileShowChatPanel(true);
     skipAutoScrollRef.current = false;
     setInboxChats((prev) => prev.map((c) => (c.id === chat.id ? { ...c, unreadCount: 0 } : c)));
     socketRef.current.emit('inbox_get_messages', { chatId: chat.id, limit: 40 });
+  };
+
+  const handleOpenCallChat = (call: InboxCallLogEntry) => {
+    const existing = inboxChats.find((c) => c.id === call.chatId);
+    if (existing) {
+      handleSelectInboxChat(existing);
+      return;
+    }
+    if (!socketRef.current || !isSocketConnected || !isWhatsAppReady) return;
+    const fallbackChat: InboxChat = {
+      id: call.chatId,
+      name: call.name,
+      phoneDigits: call.phoneDigits,
+      isGroup: call.chatId.endsWith('@g.us'),
+      profilePicUrl: call.profilePicUrl,
+      unreadCount: 0,
+      timestamp: call.timestamp,
+      lastMessagePreview: '',
+      lastMessageFromMe: false,
+      lastMessageAck: null,
+    };
+    handleSelectInboxChat(fallbackChat);
   };
 
   const handleOpenChatByPhone = (rawPhoneInput?: string) => {
@@ -1568,10 +1761,150 @@ export default function App() {
     socketRef.current.emit('inbox_get_media', { chatId: msg.chatId, messageId: msg.id });
   };
 
+  const handleAttachFileSelect = (kind: AttachmentKind, files: FileList | null) => {
+    setShowAttachMenu(false);
+    const file = files?.[0];
+    if (!file) return;
+    if (file.size > 20 * 1024 * 1024) {
+      setInboxError(t.inboxMediaTooLarge);
+      return;
+    }
+    setInboxError('');
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = result.indexOf(',');
+      if (!result || commaIdx < 0) return;
+      const base64Data = result.slice(commaIdx + 1);
+      const fallbackMime =
+        kind === 'image'
+          ? 'image/png'
+          : kind === 'video'
+            ? 'video/mp4'
+            : kind === 'audio' || kind === 'voice'
+              ? 'audio/webm'
+              : 'application/octet-stream';
+      const mimetype = (file.type || fallbackMime).split(';')[0].trim().toLowerCase();
+      setStagedAttachment({
+        kind,
+        mimetype,
+        base64Data,
+        previewUrl:
+          kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'voice' ? result : null,
+        filename: file.name,
+        sizeBytes: file.size,
+      });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const stopMicTracksAndTimer = () => {
+    if (recordingTimerRef.current !== null) {
+      window.clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+    setIsRecordingVoice(false);
+    setRecordingSeconds(0);
+  };
+
+  const handleStartVoiceRecording = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setInboxError(t.inboxMicDenied);
+      return;
+    }
+    setShowAttachMenu(false);
+    setInboxError('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      recordingChunksRef.current = [];
+      recordingDiscardRef.current = false;
+
+      const preferredTypes = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/webm'];
+      const mimeType = preferredTypes.find((mt) => MediaRecorder.isTypeSupported(mt)) || '';
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          recordingChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const shouldDiscard = recordingDiscardRef.current;
+        const chunks = recordingChunksRef.current;
+        const finalMime = (recorder.mimeType || mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+        stopMicTracksAndTimer();
+        if (shouldDiscard || chunks.length === 0) return;
+
+        const blob = new Blob(chunks, { type: finalMime });
+        if (blob.size > 20 * 1024 * 1024) {
+          setInboxError(t.inboxMediaTooLarge);
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = typeof reader.result === 'string' ? reader.result : '';
+          const commaIdx = result.indexOf(',');
+          if (!result || commaIdx < 0) return;
+          const ext = finalMime.includes('ogg') ? 'ogg' : 'webm';
+          setStagedAttachment({
+            kind: 'voice',
+            mimetype: finalMime,
+            base64Data: result.slice(commaIdx + 1),
+            previewUrl: result,
+            filename: `${t.inboxVoiceNoteName.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}.${ext}`,
+            sizeBytes: blob.size,
+          });
+        };
+        reader.readAsDataURL(blob);
+      };
+
+      recorder.start(250);
+      setIsRecordingVoice(true);
+      setRecordingSeconds(0);
+      recordingTimerRef.current = window.setInterval(() => {
+        setRecordingSeconds((s) => s + 1);
+      }, 1000);
+    } catch {
+      stopMicTracksAndTimer();
+      setInboxError(t.inboxMicDenied);
+    }
+  };
+
+  const handleStopVoiceRecording = (discard = false) => {
+    recordingDiscardRef.current = discard;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    } else {
+      stopMicTracksAndTimer();
+    }
+  };
+
   const handleSendInboxReply = (e?: FormEvent) => {
     if (e) e.preventDefault();
+    if (!activeChatId || !socketRef.current || !isSocketConnected || !isWhatsAppReady) return;
     const text = inboxReplyText.trim();
-    if (!activeChatId || !text || !socketRef.current || !isSocketConnected || !isWhatsAppReady) return;
+    if (stagedAttachment) {
+      setInboxSendingReply(true);
+      setInboxError('');
+      socketRef.current.emit('inbox_send_media', {
+        chatId: activeChatId,
+        mimetype: stagedAttachment.mimetype,
+        data: stagedAttachment.base64Data,
+        filename: stagedAttachment.filename,
+        caption: text,
+        quotedMessageId: inboxReplyTarget?.id || undefined,
+        sendAs: stagedAttachment.kind,
+      });
+      return;
+    }
+    if (!text) return;
     setInboxSendingReply(true);
     setInboxError('');
     socketRef.current.emit('inbox_send_message', {
@@ -1579,6 +1912,51 @@ export default function App() {
       text,
       quotedMessageId: inboxReplyTarget?.id || undefined,
     });
+  };
+
+  const formatCallDuration = (sec: number): string => {
+    if (!sec || sec <= 0) return '';
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  const renderAckIcon = (ack?: number | null, compact = false) => {
+    const val = typeof ack === 'number' ? ack : 1;
+    const cls = compact ? 'h-[15px] w-[15px]' : 'h-[14px] w-[14px]';
+    if (val < 0) {
+      return (
+        <span title={t.inboxAckFailed} className="inline-flex shrink-0 items-center text-red-400">
+          <AlertCircle className={cls} />
+        </span>
+      );
+    }
+    if (val === 0) {
+      return (
+        <span title={t.inboxAckPending} className="inline-flex shrink-0 items-center text-[#8696a0]">
+          <Clock className={compact ? 'h-[13px] w-[13px]' : 'h-[12px] w-[12px]'} />
+        </span>
+      );
+    }
+    if (val === 1) {
+      return (
+        <span title={t.inboxAckSent} className="inline-flex shrink-0 items-center text-[#8696a0]">
+          <Check className={cls} />
+        </span>
+      );
+    }
+    if (val === 2) {
+      return (
+        <span title={t.inboxAckDelivered} className="inline-flex shrink-0 items-center text-[#8696a0]">
+          <CheckCheck className={cls} />
+        </span>
+      );
+    }
+    return (
+      <span title={t.inboxAckRead} className="inline-flex shrink-0 items-center text-[#53bdeb]">
+        <CheckCheck className={cls} />
+      </span>
+    );
   };
 
   return (
@@ -2996,12 +3374,13 @@ export default function App() {
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1.5 pb-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
                         {(
                           [
                             { id: 'all', label: t.inboxFilterAll },
                             { id: 'unread', label: t.inboxFilterUnread },
                             { id: 'groups', label: t.inboxFilterGroups },
+                            { id: 'calls', label: t.inboxFilterCalls },
                           ] as const
                         ).map((tab) => {
                           const active = inboxFilter === tab.id;
@@ -3009,13 +3388,20 @@ export default function App() {
                             <button
                               key={tab.id}
                               type="button"
-                              onClick={() => setInboxFilter(tab.id)}
-                              className={`rounded-full px-3 py-1 text-[12px] font-medium transition ${
+                              onClick={() => {
+                                setInboxFilter(tab.id);
+                                if (tab.id === 'calls' && isSocketConnected && isWhatsAppReady && socketRef.current) {
+                                  setInboxLoadingCalls(true);
+                                  socketRef.current.emit('inbox_get_calls');
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[12px] font-medium transition ${
                                 active
                                   ? 'bg-[#0a332c] text-[#00a884]'
                                   : 'bg-[#202c33] text-[#8696a0] hover:bg-[#2a3942] hover:text-[#e9edef]'
                               }`}
                             >
+                              {tab.id === 'calls' && <Phone className="h-3 w-3" />}
                               {tab.label}
                             </button>
                           );
@@ -3023,7 +3409,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* Daftar Percakapan */}
+                    {/* Daftar Percakapan / Log Panggilan */}
                     <div className="wa-scroll min-h-0 flex-1 overflow-y-auto bg-[#111b21]">
                       {!isWhatsAppReady ? (
                         <div className="flex flex-col items-center justify-center gap-2 p-8 text-center text-[13px] text-[#8696a0]">
@@ -3033,6 +3419,94 @@ export default function App() {
                             <strong className="text-[#e9edef]">{t.navTools}</strong> {t.inboxNeedQrSuffix}
                           </p>
                         </div>
+                      ) : inboxFilter === 'calls' ? (
+                        inboxLoadingCalls && filteredInboxCalls.length === 0 ? (
+                          <div className="flex flex-col items-center justify-center gap-2.5 p-8 text-center text-[13px] text-[#8696a0]">
+                            <Loader2 className="h-6 w-6 animate-spin text-[#00a884]" />
+                            <p>{t.inboxLoadingCalls}</p>
+                          </div>
+                        ) : filteredInboxCalls.length === 0 ? (
+                          <div className="flex flex-col items-center justify-center gap-2 p-8 text-center text-[13px] text-[#8696a0]">
+                            <Phone className="h-7 w-7 text-[#8696a0]/60" />
+                            <p>{t.inboxNoCalls}</p>
+                          </div>
+                        ) : (
+                          filteredInboxCalls.map((call) => {
+                            const avatarBroken = brokenAvatarMap[call.chatId];
+                            const callLabel = call.isMissed
+                              ? call.isVideo
+                                ? t.inboxCallMissedVideo
+                                : t.inboxCallMissedVoice
+                              : call.isOutgoing
+                                ? call.isVideo
+                                  ? t.inboxCallOutgoingVideo
+                                  : t.inboxCallOutgoingVoice
+                                : call.isVideo
+                                  ? t.inboxCallIncomingVideo
+                                  : t.inboxCallIncomingVoice;
+                            const durStr = formatCallDuration(call.durationSec);
+                            return (
+                              <button
+                                key={call.id}
+                                type="button"
+                                onClick={() => handleOpenCallChat(call)}
+                                className={`flex h-[72px] w-full items-center gap-3 px-3 text-left transition-colors ${
+                                  call.chatId === activeChatId ? 'bg-[#2a3942]' : 'hover:bg-[#202c33]'
+                                }`}
+                              >
+                                {call.profilePicUrl && !avatarBroken ? (
+                                  <img
+                                    src={call.profilePicUrl}
+                                    alt={call.name}
+                                    referrerPolicy="no-referrer"
+                                    onError={() =>
+                                      setBrokenAvatarMap((prev) => ({ ...prev, [call.chatId]: true }))
+                                    }
+                                    className="h-[49px] w-[49px] shrink-0 rounded-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-[49px] w-[49px] shrink-0 items-center justify-center rounded-full bg-[#6a7175]/35 text-[15px] font-medium text-[#d1d7db]">
+                                    {getAvatarInitials(call.name)}
+                                  </div>
+                                )}
+                                <div className="flex h-full min-w-0 flex-1 flex-col justify-center border-b border-[#222e35] pr-1">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span
+                                      className={`truncate text-[15px] font-normal ${
+                                        call.isMissed ? 'text-[#f15c6d]' : 'text-[#e9edef]'
+                                      }`}
+                                    >
+                                      {call.name}
+                                    </span>
+                                    <span className="shrink-0 text-[11px] text-[#8696a0] tabular-nums">
+                                      {formatMessageTime(call.timestamp)}
+                                    </span>
+                                  </div>
+                                  <div className="mt-0.5 flex items-center justify-between gap-2">
+                                    <p className="inline-flex min-w-0 items-center gap-1.5 truncate text-[13px] text-[#8696a0]">
+                                      {call.isMissed ? (
+                                        <PhoneMissed className="h-3.5 w-3.5 shrink-0 text-[#f15c6d]" />
+                                      ) : call.isOutgoing ? (
+                                        <PhoneOutgoing className="h-3.5 w-3.5 shrink-0 text-[#00a884]" />
+                                      ) : (
+                                        <PhoneIncoming className="h-3.5 w-3.5 shrink-0 text-[#53bdeb]" />
+                                      )}
+                                      <span className="truncate">
+                                        {callLabel}
+                                        {durStr ? ` · ${durStr}` : ''}
+                                      </span>
+                                    </p>
+                                    {call.isVideo ? (
+                                      <Video className="h-4 w-4 shrink-0 text-[#00a884]" />
+                                    ) : (
+                                      <Phone className="h-3.5 w-3.5 shrink-0 text-[#00a884]" />
+                                    )}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })
+                        )
                       ) : filteredInboxChats.length === 0 ? (
                         <div className="p-8 text-center text-[13px] text-[#8696a0]">
                           {t.inboxNoChats}
@@ -3080,9 +3554,7 @@ export default function App() {
                                 </div>
                                 <div className="mt-0.5 flex items-center justify-between gap-2">
                                   <p className="inline-flex min-w-0 items-center gap-1 truncate text-[13px] text-[#8696a0]">
-                                    {chat.lastMessageFromMe && (
-                                      <CheckCheck className="h-[15px] w-[15px] shrink-0 text-[#53bdeb]" />
-                                    )}
+                                    {chat.lastMessageFromMe && renderAckIcon(chat.lastMessageAck, true)}
                                     <span className="truncate">
                                       {chat.lastMessagePreview || t.inboxNoMessages}
                                     </span>
@@ -3266,6 +3738,8 @@ export default function App() {
                           ) : (
                             inboxMessages.map((msg, idx) => {
                               const media = inboxMediaMap[msg.id];
+                              const isCallLog = msg.type === 'call_log';
+                              const isSticker = msg.type === 'sticker';
                               const isImageType = msg.hasMedia && (msg.type === 'image' || msg.type === 'sticker');
                               const isVideoType = msg.hasMedia && msg.type === 'video';
                               const isAudioType = msg.hasMedia && (msg.type === 'audio' || msg.type === 'ptt');
@@ -3277,6 +3751,13 @@ export default function App() {
                               const prevDateLabel =
                                 idx > 0 ? formatMessageDateLabel(inboxMessages[idx - 1].timestamp) : '';
                               const showDateDivider = Boolean(dateLabel && dateLabel !== prevDateLabel);
+                              const callInfo = msg.callInfo || {
+                                isVideo: false,
+                                isMissed: false,
+                                isOutgoing: msg.fromMe,
+                                durationSec: 0,
+                              };
+                              const callDuration = formatCallDuration(callInfo.durationSec);
 
                               return (
                                 <div key={msg.id} className="space-y-1.5">
@@ -3289,10 +3770,12 @@ export default function App() {
                                   )}
                                   <div className={`flex ${msg.fromMe ? 'justify-end' : 'justify-start'}`}>
                                     <div
-                                      className={`group relative max-w-[85%] rounded-lg px-2.5 py-1.5 text-[13.5px] leading-[19px] shadow-sm sm:max-w-[68%] ${
-                                        msg.fromMe
-                                          ? 'rounded-tr-none bg-[#005c4b] text-[#e9edef]'
-                                          : 'rounded-tl-none bg-[#202c33] text-[#e9edef]'
+                                      className={`group relative max-w-[85%] rounded-lg px-2.5 py-1.5 text-[13.5px] leading-[19px] sm:max-w-[68%] ${
+                                        isSticker && media?.dataUrl
+                                          ? 'bg-transparent px-1 py-1 text-[#e9edef]'
+                                          : msg.fromMe
+                                            ? 'rounded-tr-none bg-[#005c4b] text-[#e9edef] shadow-sm'
+                                            : 'rounded-tl-none bg-[#202c33] text-[#e9edef] shadow-sm'
                                       }`}
                                     >
                                       {!msg.fromMe && (msg.senderName || msg.senderPhone) && activeChatInfo.isGroup && (
@@ -3313,6 +3796,53 @@ export default function App() {
                                         </div>
                                       )}
 
+                                      {/* Log Panggilan di Riwayat Chat */}
+                                      {isCallLog && (
+                                        <div className="flex items-center gap-3 rounded-lg bg-black/25 px-3 py-2">
+                                          <div
+                                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                                              callInfo.isMissed
+                                                ? 'bg-[#f15c6d]/20 text-[#f15c6d]'
+                                                : 'bg-[#00a884]/20 text-[#00a884]'
+                                            }`}
+                                          >
+                                            {callInfo.isMissed ? (
+                                              <PhoneMissed className="h-4.5 w-4.5" />
+                                            ) : callInfo.isVideo ? (
+                                              <Video className="h-4.5 w-4.5" />
+                                            ) : callInfo.isOutgoing ? (
+                                              <PhoneOutgoing className="h-4.5 w-4.5" />
+                                            ) : (
+                                              <PhoneIncoming className="h-4.5 w-4.5" />
+                                            )}
+                                          </div>
+                                          <div className="min-w-0">
+                                            <p
+                                              className={`text-[13px] font-medium ${
+                                                callInfo.isMissed ? 'text-[#f15c6d]' : 'text-[#e9edef]'
+                                              }`}
+                                            >
+                                              {callInfo.isMissed
+                                                ? callInfo.isVideo
+                                                  ? t.inboxCallMissedVideo
+                                                  : t.inboxCallMissedVoice
+                                                : callInfo.isOutgoing
+                                                  ? callInfo.isVideo
+                                                    ? t.inboxCallOutgoingVideo
+                                                    : t.inboxCallOutgoingVoice
+                                                  : callInfo.isVideo
+                                                    ? t.inboxCallIncomingVideo
+                                                    : t.inboxCallIncomingVoice}
+                                            </p>
+                                            {callDuration && (
+                                              <p className="text-[11px] text-[#aebac1] tabular-nums">
+                                                {callDuration}
+                                              </p>
+                                            )}
+                                          </div>
+                                        </div>
+                                      )}
+
                                       {/* Foto / Stiker */}
                                       {isImageType && (
                                         <div className="mb-1">
@@ -3329,7 +3859,9 @@ export default function App() {
                                                           label: msg.fromMe
                                                             ? t.inboxYou
                                                             : msg.senderName || activeChatInfo.name,
-                                                          subtitle: msg.body || formatMessageTime(msg.timestamp),
+                                                          subtitle:
+                                                            msg.body ||
+                                                            (isSticker ? t.inboxSticker : formatMessageTime(msg.timestamp)),
                                                           waLinkDigits:
                                                             msg.senderPhone ||
                                                             activeChatInfo.phoneDigits ||
@@ -3345,10 +3877,10 @@ export default function App() {
                                             >
                                               <img
                                                 src={media.dataUrl}
-                                                alt={msg.body || t.inboxChatPhoto}
+                                                alt={msg.body || (isSticker ? t.inboxSticker : t.inboxChatPhoto)}
                                                 className={
-                                                  msg.type === 'sticker'
-                                                    ? 'h-32 w-32 object-contain'
+                                                  isSticker
+                                                    ? 'h-36 w-36 bg-transparent object-contain drop-shadow-md'
                                                     : 'max-h-72 max-w-full rounded-md object-contain'
                                                 }
                                               />
@@ -3356,7 +3888,7 @@ export default function App() {
                                           ) : media?.loading ? (
                                             <div className="flex items-center gap-2 rounded-md bg-black/25 px-3 py-2 text-[12px] text-[#d1d7db]">
                                               <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00a884]" />
-                                              {t.inboxLoadingPhoto}
+                                              {isSticker ? t.inboxLoadingSticker : t.inboxLoadingPhoto}
                                             </div>
                                           ) : (
                                             <button
@@ -3364,8 +3896,18 @@ export default function App() {
                                               onClick={() => handleRequestMedia(msg)}
                                               className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-2 text-[12px] text-[#e9edef] hover:bg-black/35"
                                             >
-                                              <ImageIcon className="h-3.5 w-3.5 text-[#00a884]" />
-                                              {media?.error ? t.inboxReloadPhoto : t.inboxLoadPhoto}
+                                              {isSticker ? (
+                                                <Sticker className="h-3.5 w-3.5 text-[#00a884]" />
+                                              ) : (
+                                                <ImageIcon className="h-3.5 w-3.5 text-[#00a884]" />
+                                              )}
+                                              {isSticker
+                                                ? media?.error
+                                                  ? t.inboxReloadSticker
+                                                  : t.inboxLoadSticker
+                                                : media?.error
+                                                  ? t.inboxReloadPhoto
+                                                  : t.inboxLoadPhoto}
                                             </button>
                                           )}
                                           {media?.error && (
@@ -3465,25 +4007,31 @@ export default function App() {
                                         </div>
                                       )}
 
-                                      {msg.body && (
+                                      {!isCallLog && msg.body && (
                                         <p className="whitespace-pre-wrap break-words">{msg.body}</p>
                                       )}
 
-                                      <div className="mt-0.5 flex items-center justify-end gap-2 text-[11px] text-[#ffffff99]">
-                                        <button
-                                          type="button"
-                                          onClick={() => setInboxReplyTarget(msg)}
-                                          className="inline-flex items-center gap-0.5 text-[#ffffff99] opacity-0 transition group-hover:opacity-100 hover:text-[#e9edef] focus:opacity-100"
-                                          title={t.inboxReplyThis}
-                                        >
-                                          <Reply className="h-3 w-3" />
-                                          {t.inboxReply}
-                                        </button>
+                                      <div
+                                        className={`mt-0.5 flex items-center justify-end gap-2 text-[11px] text-[#ffffff99] ${
+                                          isSticker && media?.dataUrl
+                                            ? 'rounded-full bg-[#182229]/85 px-2 py-0.5'
+                                            : ''
+                                        }`}
+                                      >
+                                        {!isCallLog && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setInboxReplyTarget(msg)}
+                                            className="inline-flex items-center gap-0.5 text-[#ffffff99] opacity-0 transition group-hover:opacity-100 hover:text-[#e9edef] focus:opacity-100"
+                                            title={t.inboxReplyThis}
+                                          >
+                                            <Reply className="h-3 w-3" />
+                                            {t.inboxReply}
+                                          </button>
+                                        )}
                                         <span className="inline-flex items-center gap-0.5 tabular-nums">
                                           {formatMessageTime(msg.timestamp)}
-                                          {msg.fromMe && (
-                                            <CheckCheck className="h-[14px] w-[14px] text-[#53bdeb]" />
-                                          )}
+                                          {msg.fromMe && !isCallLog && renderAckIcon(msg.ack ?? 1)}
                                         </span>
                                       </div>
                                     </div>
@@ -3495,11 +4043,52 @@ export default function App() {
                           <div ref={inboxEndRef} />
                         </div>
 
-                        {/* Bar Composer Balasan (#202c33) */}
+                        {/* Bar Composer Balasan & Media (#202c33) */}
                         <form
                           onSubmit={handleSendInboxReply}
-                          className="shrink-0 space-y-2 bg-[#202c33] px-4 py-2.5"
+                          className="relative shrink-0 space-y-2 bg-[#202c33] px-4 py-2.5"
                         >
+                          <input
+                            ref={attachImageInputRef}
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              handleAttachFileSelect('image', e.target.files);
+                              e.target.value = '';
+                            }}
+                          />
+                          <input
+                            ref={attachVideoInputRef}
+                            type="file"
+                            accept="video/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              handleAttachFileSelect('video', e.target.files);
+                              e.target.value = '';
+                            }}
+                          />
+                          <input
+                            ref={attachAudioInputRef}
+                            type="file"
+                            accept="audio/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              handleAttachFileSelect('audio', e.target.files);
+                              e.target.value = '';
+                            }}
+                          />
+                          <input
+                            ref={attachDocInputRef}
+                            type="file"
+                            accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip,.rar,.csv,*/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              handleAttachFileSelect('document', e.target.files);
+                              e.target.value = '';
+                            }}
+                          />
+
                           {inboxReplyTarget && (
                             <div className="flex items-center justify-between gap-2 rounded-lg border-l-4 border-[#00a884] bg-[#182229] px-3 py-1.5 text-[12px] text-[#d1d7db]">
                               <span className="truncate">
@@ -3519,39 +4108,184 @@ export default function App() {
                               </button>
                             </div>
                           )}
-                          <div className="flex items-end gap-2.5">
-                            <textarea
-                              rows={1}
-                              value={inboxReplyText}
-                              onChange={(e) => setInboxReplyText(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' && !e.shiftKey) {
-                                  e.preventDefault();
-                                  handleSendInboxReply();
+
+                          {stagedAttachment && (
+                            <div className="flex items-center justify-between gap-3 rounded-lg border border-[#2f3d45] bg-[#182229] px-3 py-2">
+                              <div className="flex min-w-0 items-center gap-3">
+                                {stagedAttachment.kind === 'image' && stagedAttachment.previewUrl ? (
+                                  <img
+                                    src={stagedAttachment.previewUrl}
+                                    alt={stagedAttachment.filename}
+                                    className="h-12 w-12 shrink-0 rounded object-cover"
+                                  />
+                                ) : stagedAttachment.kind === 'video' && stagedAttachment.previewUrl ? (
+                                  <video
+                                    src={stagedAttachment.previewUrl}
+                                    className="h-12 w-16 shrink-0 rounded bg-black object-cover"
+                                  />
+                                ) : (stagedAttachment.kind === 'audio' || stagedAttachment.kind === 'voice') &&
+                                  stagedAttachment.previewUrl ? (
+                                  <audio
+                                    src={stagedAttachment.previewUrl}
+                                    controls
+                                    className="h-9 max-w-[230px] shrink-0"
+                                  />
+                                ) : (
+                                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#00a884]/20 text-[#00a884]">
+                                    <FileText className="h-5 w-5" />
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <p className="truncate text-[13px] font-medium text-[#e9edef]">
+                                    {stagedAttachment.filename}
+                                  </p>
+                                  <p className="text-[11px] text-[#8696a0] tabular-nums">
+                                    {(stagedAttachment.sizeBytes / 1024).toFixed(1)} KB · {stagedAttachment.mimetype}
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setStagedAttachment(null)}
+                                className="shrink-0 rounded-full p-1 text-[#8696a0] hover:bg-[#2a3942] hover:text-[#e9edef]"
+                                title={t.inboxCancelMedia}
+                                aria-label={t.inboxCancelMedia}
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            </div>
+                          )}
+
+                          {showAttachMenu && (
+                            <div className="absolute bottom-[64px] left-4 z-20 flex w-56 flex-col rounded-xl border border-[#2f3d45] bg-[#233138] p-1.5 shadow-2xl">
+                              <button
+                                type="button"
+                                onClick={() => attachImageInputRef.current?.click()}
+                                className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] text-[#e9edef] hover:bg-[#182229]"
+                              >
+                                <ImageIcon className="h-4 w-4 text-[#00a884]" />
+                                {t.inboxAttachImage}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => attachVideoInputRef.current?.click()}
+                                className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] text-[#e9edef] hover:bg-[#182229]"
+                              >
+                                <Film className="h-4 w-4 text-[#53bdeb]" />
+                                {t.inboxAttachVideo}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => attachAudioInputRef.current?.click()}
+                                className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] text-[#e9edef] hover:bg-[#182229]"
+                              >
+                                <Mic className="h-4 w-4 text-amber-400" />
+                                {t.inboxAttachAudio}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => attachDocInputRef.current?.click()}
+                                className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] text-[#e9edef] hover:bg-[#182229]"
+                              >
+                                <FileText className="h-4 w-4 text-purple-400" />
+                                {t.inboxAttachDocument}
+                              </button>
+                            </div>
+                          )}
+
+                          {isRecordingVoice ? (
+                            <div className="flex items-center justify-between gap-3 rounded-lg bg-[#2a3942] px-3.5 py-2">
+                              <div className="flex items-center gap-2.5">
+                                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />
+                                <span className="text-[13px] font-medium text-[#e9edef]">
+                                  {t.inboxRecordingLabel}
+                                </span>
+                                <span className="text-[13px] font-semibold text-[#00a884] tabular-nums">
+                                  {formatCallDuration(recordingSeconds) || '00:00'}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleStopVoiceRecording(true)}
+                                  className="rounded-full p-2 text-red-400 hover:bg-[#182229]"
+                                  title={t.inboxCancelRecord}
+                                  aria-label={t.inboxCancelRecord}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleStopVoiceRecording(false)}
+                                  className="flex h-9 w-9 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] hover:bg-[#06cf9c]"
+                                  title={t.inboxStopRecord}
+                                  aria-label={t.inboxStopRecord}
+                                >
+                                  <Check className="h-4.5 w-4.5" />
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex items-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setShowAttachMenu((v) => !v)}
+                                disabled={inboxSendingReply || !isSocketConnected || !isWhatsAppReady}
+                                className={`flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full transition ${
+                                  showAttachMenu
+                                    ? 'bg-[#2a3942] text-[#00a884]'
+                                    : 'text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]'
+                                } disabled:opacity-40`}
+                                title={t.inboxAttachTitle}
+                                aria-label={t.inboxAttachTitle}
+                              >
+                                <Paperclip className="h-5 w-5" />
+                              </button>
+                              <textarea
+                                rows={1}
+                                value={inboxReplyText}
+                                onChange={(e) => setInboxReplyText(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' && !e.shiftKey) {
+                                    e.preventDefault();
+                                    handleSendInboxReply();
+                                  }
+                                }}
+                                placeholder={
+                                  stagedAttachment ? t.inboxCaptionPlaceholder : t.inboxTypeMessage
                                 }
-                              }}
-                              placeholder={t.inboxTypeMessage}
-                              className="max-h-28 min-h-[42px] flex-1 resize-none rounded-lg bg-[#2a3942] px-3.5 py-2.5 text-[14px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none focus:ring-1 focus:ring-[#00a884]"
-                            />
-                            <button
-                              type="submit"
-                              disabled={
-                                inboxSendingReply ||
-                                !inboxReplyText.trim() ||
-                                !isSocketConnected ||
-                                !isWhatsAppReady
-                              }
-                              className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] transition hover:bg-[#06cf9c] disabled:opacity-40"
-                              title={t.inboxSendMessage}
-                              aria-label={t.inboxSendMessage}
-                            >
-                              {inboxSendingReply ? (
-                                <Loader2 className="h-4.5 w-4.5 animate-spin" />
-                              ) : (
-                                <Send className="h-4.5 w-4.5" />
-                              )}
-                            </button>
-                          </div>
+                                className="max-h-28 min-h-[42px] flex-1 resize-none rounded-lg bg-[#2a3942] px-3.5 py-2.5 text-[14px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none focus:ring-1 focus:ring-[#00a884]"
+                              />
+                              <button
+                                type="button"
+                                onClick={handleStartVoiceRecording}
+                                disabled={inboxSendingReply || !isSocketConnected || !isWhatsAppReady}
+                                className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full text-[#aebac1] transition hover:bg-[#2a3942] hover:text-[#00a884] disabled:opacity-40"
+                                title={t.inboxRecordVoice}
+                                aria-label={t.inboxRecordVoice}
+                              >
+                                <Mic className="h-5 w-5" />
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={
+                                  inboxSendingReply ||
+                                  (!inboxReplyText.trim() && !stagedAttachment) ||
+                                  !isSocketConnected ||
+                                  !isWhatsAppReady
+                                }
+                                className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] transition hover:bg-[#06cf9c] disabled:opacity-40"
+                                title={stagedAttachment ? t.inboxSendMedia : t.inboxSendMessage}
+                                aria-label={stagedAttachment ? t.inboxSendMedia : t.inboxSendMessage}
+                              >
+                                {inboxSendingReply ? (
+                                  <Loader2 className="h-4.5 w-4.5 animate-spin" />
+                                ) : (
+                                  <Send className="h-4.5 w-4.5" />
+                                )}
+                              </button>
+                            </div>
+                          )}
                         </form>
                       </>
                     )}

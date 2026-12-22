@@ -44,6 +44,32 @@ interface WhatsAppNumberId {
 interface WhatsAppMessageData {
   filename?: string;
   caption?: string;
+  subtype?: string;
+  duration?: number;
+  isVideo?: boolean;
+  body?: string;
+  participants?: string[];
+}
+
+interface CallLogInfo {
+  isVideo: boolean;
+  isMissed: boolean;
+  isOutgoing: boolean;
+  durationSec: number;
+  subtype: string;
+}
+
+interface InboxCallLogEntry {
+  id: string;
+  chatId: string;
+  name: string;
+  phoneDigits: string;
+  profilePicUrl: string | null;
+  timestamp: number;
+  isVideo: boolean;
+  isMissed: boolean;
+  isOutgoing: boolean;
+  durationSec: number;
 }
 
 interface WhatsAppMedia {
@@ -61,6 +87,8 @@ interface WhatsAppMessage {
   fromMe?: boolean;
   timestamp?: number;
   type?: string;
+  ack?: number;
+  duration?: number;
   hasMedia?: boolean;
   hasQuotedMsg?: boolean;
   _data?: WhatsAppMessageData;
@@ -78,7 +106,7 @@ interface WhatsAppChat {
   timestamp?: number;
   lastMessage?: WhatsAppMessage | null;
   fetchMessages?: (options?: { limit?: number }) => Promise<WhatsAppMessage[]>;
-  sendMessage?: (content: string, options?: Record<string, unknown>) => Promise<WhatsAppMessage | unknown>;
+  sendMessage?: (content: unknown, options?: Record<string, unknown>) => Promise<WhatsAppMessage | unknown>;
   sendSeen?: () => Promise<unknown>;
   getContact?: () => Promise<WhatsAppContact | null>;
 }
@@ -92,7 +120,10 @@ interface WhatsAppNumberId {
 }
 
 interface WhatsAppPupPage {
-  evaluate: <T, A = unknown>(fn: (arg: A) => T | Promise<T>, arg: A) => Promise<T>;
+  evaluate: {
+    <T>(fn: () => T | Promise<T>): Promise<T>;
+    <T, A>(fn: (arg: A) => T | Promise<T>, arg: A): Promise<T>;
+  };
 }
 
 interface WhatsAppClientInstance {
@@ -107,12 +138,14 @@ interface WhatsAppClientInstance {
   getProfilePicUrl?: (jid: string) => Promise<string | undefined>;
   getChats?: () => Promise<WhatsAppChat[]>;
   getChatById?: (chatId: string) => Promise<WhatsAppChat | null>;
-  sendMessage: (jid: string, content: string, options?: Record<string, unknown>) => Promise<WhatsAppMessage | unknown>;
+  getMessageById?: (messageId: string) => Promise<WhatsAppMessage | null>;
+  sendMessage: (jid: string, content: unknown, options?: Record<string, unknown>) => Promise<WhatsAppMessage | unknown>;
 }
 
 interface WhatsAppEngineModules {
   Client: new (options: Record<string, unknown>) => WhatsAppClientInstance;
   LocalAuth: new (options: Record<string, unknown>) => unknown;
+  MessageMedia: (new (mimetype: string, data: string, filename?: string | null, filesize?: number | null) => unknown) | null;
   qrcodeTerminal: { generate: (text: string, opts?: { small?: boolean }) => void } | null;
 }
 
@@ -133,6 +166,7 @@ function tryLoadWhatsAppEngine(): WhatsAppEngineModules | null {
       const wweb = loader('whatsapp-web.js') as {
         Client?: WhatsAppEngineModules['Client'];
         LocalAuth?: WhatsAppEngineModules['LocalAuth'];
+        MessageMedia?: WhatsAppEngineModules['MessageMedia'];
       };
       if (wweb?.Client && wweb?.LocalAuth) {
         let qrcodeTerminal: WhatsAppEngineModules['qrcodeTerminal'] = null;
@@ -145,6 +179,7 @@ function tryLoadWhatsAppEngine(): WhatsAppEngineModules | null {
         return {
           Client: wweb.Client,
           LocalAuth: wweb.LocalAuth,
+          MessageMedia: wweb.MessageMedia || null,
           qrcodeTerminal,
         };
       }
@@ -189,6 +224,7 @@ async function startServer() {
   app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
   const io = new Server(server, {
+    maxHttpBufferSize: 32 * 1024 * 1024,
     cors: {
       origin: allowedOrigins,
       methods: ['GET', 'POST'],
@@ -428,6 +464,8 @@ async function startServer() {
   const PROFILE_PIC_TTL_MS = 10 * 60 * 1000;
   const PROFILE_PIC_MISS_TTL_MS = 30 * 1000;
   const MAX_CACHE_ENTRIES = 300;
+  const recentCallLogs: InboxCallLogEntry[] = [];
+  const MAX_CALL_LOG_ENTRIES = 150;
   const IGNORED_INBOX_MSG_TYPES = new Set([
     'e2e_notification',
     'notification_template',
@@ -435,6 +473,33 @@ async function startServer() {
     'gp2',
     'broadcast_notification',
   ]);
+
+  function upsertRecentCallLog(entry: InboxCallLogEntry) {
+    if (!entry.chatId) return;
+    const idx = recentCallLogs.findIndex(
+      (c) =>
+        c.id === entry.id ||
+        (c.chatId === entry.chatId &&
+          Math.abs(c.timestamp - entry.timestamp) <= 4 &&
+          c.isVideo === entry.isVideo),
+    );
+    if (idx >= 0) {
+      const prev = recentCallLogs[idx];
+      recentCallLogs[idx] = {
+        ...prev,
+        ...entry,
+        name: entry.name && !entry.name.startsWith('+') ? entry.name : prev.name || entry.name,
+        profilePicUrl: entry.profilePicUrl || prev.profilePicUrl,
+        durationSec: Math.max(prev.durationSec || 0, entry.durationSec || 0),
+      };
+    } else {
+      recentCallLogs.unshift(entry);
+    }
+    recentCallLogs.sort((a, b) => b.timestamp - a.timestamp);
+    if (recentCallLogs.length > MAX_CALL_LOG_ENTRIES) {
+      recentCallLogs.length = MAX_CALL_LOG_ENTRIES;
+    }
+  }
 
   function isValidChatId(chatId: unknown): chatId is string {
     return (
@@ -907,10 +972,45 @@ async function startServer() {
     return resolvedUrl;
   }
 
+  function extractCallInfo(msg?: WhatsAppMessage | null): CallLogInfo | null {
+    if (!msg || String(msg.type || '') !== 'call_log') return null;
+    const subtype = String(msg._data?.subtype || '').toLowerCase();
+    const isVideo = Boolean(msg._data?.isVideo || subtype.includes('video'));
+    const isMissed = Boolean(
+      subtype.includes('miss') ||
+        subtype.includes('declined') ||
+        subtype.includes('reject') ||
+        subtype.includes('silence') ||
+        subtype.includes('no_answer'),
+    );
+    const isOutgoing = Boolean(msg.fromMe || subtype.includes('outgoing'));
+    const durationSec = Number(msg._data?.duration ?? msg.duration ?? 0) || 0;
+    return {
+      isVideo,
+      isMissed,
+      isOutgoing,
+      durationSec,
+      subtype,
+    };
+  }
+
   function getMessagePreviewText(msg?: WhatsAppMessage | null): string {
     if (!msg) return '';
     const body = typeof msg.body === 'string' ? msg.body.trim() : '';
     const type = String(msg.type || 'chat');
+    if (type === 'call_log') {
+      const info = extractCallInfo(msg);
+      if (info) {
+        if (info.isMissed) {
+          return info.isVideo ? '[Panggilan video tak terjawab]' : '[Panggilan suara tak terjawab]';
+        }
+        if (info.isOutgoing) {
+          return info.isVideo ? '[Panggilan video keluar]' : '[Panggilan suara keluar]';
+        }
+        return info.isVideo ? '[Panggilan video masuk]' : '[Panggilan suara masuk]';
+      }
+      return '[Log Panggilan]';
+    }
     if (type === 'image') return body ? `[Foto] ${body}` : '[Foto]';
     if (type === 'video') return body ? `[Video] ${body}` : '[Video]';
     if (type === 'audio' || type === 'ptt') return '[Pesan Suara]';
@@ -958,6 +1058,12 @@ async function startServer() {
     const profilePicUrl = fetchAvatar && id ? await getCachedProfilePicUrl(id, phoneDigits) : null;
     const lastMsg = chat.lastMessage || null;
     const timestamp = Number(lastMsg?.timestamp || chat.timestamp || 0);
+    const lastMessageAck =
+      lastMsg && lastMsg.fromMe
+        ? typeof lastMsg.ack === 'number'
+          ? lastMsg.ack
+          : 1
+        : null;
 
     return {
       id,
@@ -969,6 +1075,7 @@ async function startServer() {
       timestamp,
       lastMessagePreview: getMessagePreviewText(lastMsg),
       lastMessageFromMe: Boolean(lastMsg?.fromMe),
+      lastMessageAck,
     };
   }
 
@@ -1013,6 +1120,9 @@ async function startServer() {
       }
     }
 
+    const callInfo = extractCallInfo(msg);
+    const ack = typeof msg.ack === 'number' ? msg.ack : fromMe ? 1 : 0;
+
     return {
       id,
       chatId,
@@ -1020,12 +1130,14 @@ async function startServer() {
       fromMe,
       timestamp: Number(msg.timestamp || Math.floor(Date.now() / 1000)),
       type,
+      ack,
       hasMedia: Boolean(msg.hasMedia || ['image', 'video', 'audio', 'ptt', 'sticker', 'document'].includes(type)),
       senderName,
       senderPhone,
       quotedBody,
       quotedId,
       filename: typeof msg._data?.filename === 'string' ? msg._data.filename : null,
+      callInfo,
     };
   }
 
@@ -1355,6 +1467,8 @@ async function startServer() {
           const timestamp = Number(msg.timestamp || Math.floor(Date.now() / 1000));
           const type = String(msg.type || 'chat');
           const preview = getMessagePreviewText(msg);
+          const callInfo = extractCallInfo(msg);
+          const ack = typeof msg.ack === 'number' ? msg.ack : msg.fromMe ? 1 : 0;
           io.emit('inbox_incoming_message', {
             chat: {
               id: chatId,
@@ -1366,6 +1480,7 @@ async function startServer() {
               timestamp,
               lastMessagePreview: preview,
               lastMessageFromMe: Boolean(msg.fromMe),
+              lastMessageAck: msg.fromMe ? ack : null,
             },
             message: {
               id: String(msg.id?._serialized || `${timestamp}-${Math.random().toString(36).slice(2, 8)}`),
@@ -1374,12 +1489,14 @@ async function startServer() {
               fromMe: Boolean(msg.fromMe),
               timestamp,
               type,
+              ack,
               hasMedia: Boolean(msg.hasMedia || ['image', 'video', 'audio', 'ptt', 'sticker', 'document'].includes(type)),
               senderName: '',
               senderPhone: phoneDigits,
               quotedBody: null,
               quotedId: null,
               filename: typeof msg._data?.filename === 'string' ? msg._data.filename : null,
+              callInfo,
             },
           });
           return;
@@ -1411,14 +1528,36 @@ async function startServer() {
               timestamp: serializedMsg.timestamp,
               lastMessagePreview: getMessagePreviewText(msg),
               lastMessageFromMe: Boolean(msg.fromMe),
+              lastMessageAck: msg.fromMe ? serializedMsg.ack : null,
             };
 
         if (!serializedChat.lastMessagePreview) {
           serializedChat.lastMessagePreview = getMessagePreviewText(msg);
           serializedChat.lastMessageFromMe = Boolean(msg.fromMe);
+          serializedChat.lastMessageAck = msg.fromMe ? serializedMsg.ack : null;
         }
         if (serializedMsg.timestamp >= serializedChat.timestamp) {
           serializedChat.timestamp = serializedMsg.timestamp;
+          serializedChat.lastMessagePreview = getMessagePreviewText(msg);
+          serializedChat.lastMessageFromMe = Boolean(msg.fromMe);
+          serializedChat.lastMessageAck = msg.fromMe ? serializedMsg.ack : null;
+        }
+
+        if (serializedMsg.callInfo) {
+          const callEntry: InboxCallLogEntry = {
+            id: serializedMsg.id,
+            chatId: resolvedChatId,
+            name: serializedChat.name,
+            phoneDigits: serializedChat.phoneDigits,
+            profilePicUrl: serializedChat.profilePicUrl,
+            timestamp: serializedMsg.timestamp,
+            isVideo: serializedMsg.callInfo.isVideo,
+            isMissed: serializedMsg.callInfo.isMissed,
+            isOutgoing: serializedMsg.callInfo.isOutgoing,
+            durationSec: serializedMsg.callInfo.durationSec,
+          };
+          upsertRecentCallLog(callEntry);
+          io.emit('inbox_call_log', { call: callEntry });
         }
 
         io.emit('inbox_incoming_message', {
@@ -1428,6 +1567,74 @@ async function startServer() {
       } catch (err: unknown) {
         const errMsg = err instanceof Error ? err.message : String(err);
         console.warn('Peringatan saat memproses pesan masuk:', errMsg);
+      }
+    });
+
+    instance.on('message_ack', (rawMsg: unknown, rawAck: unknown) => {
+      if (client !== instance || !isClientReady) return;
+      const msg = rawMsg as WhatsAppMessage;
+      const chatId = msg.fromMe
+        ? String(msg.to || msg.id?.remote || '')
+        : String(msg.from || msg.id?.remote || '');
+      const messageId = String(msg.id?._serialized || '');
+      const ack = typeof rawAck === 'number' ? rawAck : Number(rawAck ?? msg.ack ?? 0);
+      if (!chatId || !messageId || !Number.isFinite(ack)) return;
+      io.emit('inbox_message_ack', {
+        chatId,
+        messageId,
+        ack,
+      });
+    });
+
+    instance.on('call', async (rawCall: unknown) => {
+      if (client !== instance || !isClientReady || !rawCall || typeof rawCall !== 'object') return;
+      try {
+        const c = rawCall as Record<string, unknown>;
+        const rawFrom = String(c.from || '');
+        if (!isInboxChatId(rawFrom)) return;
+        const isGroup = Boolean(c.isGroup || rawFrom.endsWith('@g.us'));
+        const phoneDigits = extractPhoneDigitsFromChatId(rawFrom, isGroup);
+        const timestamp = Number(c.timestamp || Math.floor(Date.now() / 1000));
+        const isVideo = Boolean(c.isVideo);
+        const isOutgoing = Boolean(c.fromMe);
+        const callId = String(c.id || `call-${rawFrom}-${timestamp}`);
+
+        let displayName = phoneDigits ? `+${phoneDigits}` : rawFrom.split('@')[0] || 'Kontak WhatsApp';
+        let profilePicUrl: string | null = profilePicCache.get(rawFrom)?.url || null;
+        if (!currentScan.isActive && !currentSend.isActive) {
+          try {
+            if (typeof instance.getContactById === 'function') {
+              const contact = await withTimeout(instance.getContactById(rawFrom), 4000, 'call.contact');
+              if (contact) {
+                const candidate = (contact.name || contact.pushname || '').trim();
+                if (candidate) displayName = candidate;
+              }
+            }
+            if (!profilePicUrl) {
+              profilePicUrl = await getCachedProfilePicUrl(rawFrom, phoneDigits);
+            }
+          } catch {
+            // Gunakan nama fallback
+          }
+        }
+
+        const entry: InboxCallLogEntry = {
+          id: callId,
+          chatId: rawFrom,
+          name: displayName,
+          phoneDigits,
+          profilePicUrl,
+          timestamp,
+          isVideo,
+          isMissed: false,
+          isOutgoing,
+          durationSec: 0,
+        };
+        upsertRecentCallLog(entry);
+        io.emit('inbox_call_log', { call: entry });
+      } catch (callErr: unknown) {
+        const msg = callErr instanceof Error ? callErr.message : String(callErr);
+        console.warn('Peringatan saat memproses event call:', msg);
       }
     });
 
@@ -2253,6 +2460,12 @@ async function startServer() {
                 timestamp: Number(chat.lastMessage?.timestamp || chat.timestamp || 0),
                 lastMessagePreview: getMessagePreviewText(chat.lastMessage || null),
                 lastMessageFromMe: Boolean(chat.lastMessage?.fromMe),
+                lastMessageAck:
+                  chat.lastMessage && chat.lastMessage.fromMe
+                    ? typeof chat.lastMessage.ack === 'number'
+                      ? chat.lastMessage.ack
+                      : 1
+                    : null,
               })),
             ),
           );
@@ -2353,6 +2566,7 @@ async function startServer() {
               timestamp: Math.floor(Date.now() / 1000),
               lastMessagePreview: '',
               lastMessageFromMe: false,
+              lastMessageAck: null,
             };
         if (!chatSummary.phoneDigits) chatSummary.phoneDigits = formattedDigits;
         if (!chatSummary.profilePicUrl && profilePicUrl) chatSummary.profilePicUrl = profilePicUrl;
@@ -2462,6 +2676,207 @@ async function startServer() {
       }
     });
 
+    socket.on('inbox_get_calls', async () => {
+      if (!engineAvailable) {
+        socket.emit('inbox_calls', { calls: [], error: ENGINE_UNAVAILABLE_MSG });
+        return;
+      }
+      if (!client || !isClientReady || typeof client.getChats !== 'function') {
+        socket.emit('inbox_calls', {
+          calls: [],
+          error: 'Klien WhatsApp belum siap. Pindai QR Code terlebih dahulu.',
+        });
+        return;
+      }
+      try {
+        const collected = new Map<string, InboxCallLogEntry>();
+        const mergeEntry = (entry: InboxCallLogEntry) => {
+          if (!entry.chatId) return;
+          const dupKey = `${entry.chatId}|${Math.floor(entry.timestamp / 5)}|${entry.isVideo ? 'v' : 'a'}`;
+          const existing = collected.get(entry.id) || collected.get(dupKey);
+          if (existing) {
+            const merged: InboxCallLogEntry = {
+              ...existing,
+              ...entry,
+              name: entry.name && !entry.name.startsWith('+') ? entry.name : existing.name || entry.name,
+              profilePicUrl: entry.profilePicUrl || existing.profilePicUrl,
+              durationSec: Math.max(existing.durationSec || 0, entry.durationSec || 0),
+              isMissed: existing.isMissed || entry.isMissed,
+            };
+            collected.set(entry.id, merged);
+          } else {
+            collected.set(dupKey, entry);
+          }
+        };
+
+        recentCallLogs.forEach((c) => mergeEntry(c));
+
+        const allChats = await withTimeout(client.getChats(), 20000, 'getChatsCalls');
+        const activeChats = allChats
+          .filter((c) => hasRealChatActivity(c))
+          .sort((a, b) => Number(b.lastMessage?.timestamp || b.timestamp || 0) - Number(a.lastMessage?.timestamp || a.timestamp || 0))
+          .slice(0, 30);
+
+        const chatMetaMap = new Map<string, { name: string; phoneDigits: string; profilePicUrl: string | null }>();
+
+        const batchSize = 5;
+        for (let i = 0; i < activeChats.length; i += batchSize) {
+          const batch = activeChats.slice(i, i + batchSize);
+          await Promise.all(
+            batch.map(async (chat) => {
+              const cid = String(chat.id?._serialized || '');
+              if (!cid || !isInboxChatId(cid)) return;
+              const isGroup = Boolean(chat.isGroup || cid.endsWith('@g.us'));
+              const phoneDigits = extractPhoneDigitsFromChatId(cid, isGroup);
+              const name = (typeof chat.name === 'string' ? chat.name.trim() : '') || (phoneDigits ? `+${phoneDigits}` : cid.split('@')[0] || 'Kontak WhatsApp');
+              const profilePicUrl = profilePicCache.get(cid)?.url ?? null;
+              chatMetaMap.set(cid, { name, phoneDigits, profilePicUrl });
+
+              if (chat.lastMessage && String(chat.lastMessage.type || '') === 'call_log') {
+                const info = extractCallInfo(chat.lastMessage);
+                if (info) {
+                  mergeEntry({
+                    id: String(chat.lastMessage.id?._serialized || `call-${cid}-${chat.lastMessage.timestamp || 0}`),
+                    chatId: cid,
+                    name,
+                    phoneDigits,
+                    profilePicUrl,
+                    timestamp: Number(chat.lastMessage.timestamp || chat.timestamp || 0),
+                    isVideo: info.isVideo,
+                    isMissed: info.isMissed,
+                    isOutgoing: info.isOutgoing,
+                    durationSec: info.durationSec,
+                  });
+                }
+              }
+
+              if (typeof chat.fetchMessages === 'function') {
+                try {
+                  const msgs = await withTimeout(chat.fetchMessages({ limit: 25 }), 5000, 'fetchMessagesCalls');
+                  for (const m of msgs) {
+                    if (String(m.type || '') !== 'call_log') continue;
+                    const info = extractCallInfo(m);
+                    if (!info) continue;
+                    mergeEntry({
+                      id: String(m.id?._serialized || `call-${cid}-${m.timestamp || 0}`),
+                      chatId: cid,
+                      name,
+                      phoneDigits,
+                      profilePicUrl,
+                      timestamp: Number(m.timestamp || 0),
+                      isVideo: info.isVideo,
+                      isMissed: info.isMissed,
+                      isOutgoing: info.isOutgoing,
+                      durationSec: info.durationSec,
+                    });
+                  }
+                } catch {
+                  // Abaikan chat yang gagal diambil riwayatnya
+                }
+              }
+            }),
+          );
+        }
+
+        // Fallback baca Store.Call internal WhatsApp Web jika tersedia
+        if (client.pupPage) {
+          try {
+            const storeCalls = await withTimeout(
+              client.pupPage.evaluate(() => {
+                const win = window as unknown as {
+                  Store?: Record<string, Record<string, unknown> | undefined>;
+                  require?: (name: string) => Record<string, unknown> | undefined;
+                };
+                const safeReq = (m: string) => {
+                  try {
+                    return typeof win.require === 'function' ? win.require(m) : null;
+                  } catch {
+                    return null;
+                  }
+                };
+                const callColl =
+                  win.Store?.Call ||
+                  (safeReq('WAWebCallCollection')?.CallCollection as Record<string, unknown> | undefined) ||
+                  null;
+                const models = callColl && typeof (callColl as { getModelsArray?: () => unknown[] }).getModelsArray === 'function'
+                  ? (callColl as { getModelsArray: () => Array<Record<string, unknown>> }).getModelsArray()
+                  : Array.isArray((callColl as { models?: unknown[] } | null)?.models)
+                    ? ((callColl as { models: Array<Record<string, unknown>> }).models)
+                    : [];
+                return models.slice(-60).map((item) => {
+                  const peer = item.peerJid as Record<string, unknown> | string | undefined;
+                  const peerStr =
+                    typeof peer === 'string'
+                      ? peer
+                      : peer && typeof peer._serialized === 'string'
+                        ? peer._serialized
+                        : '';
+                  return {
+                    id: String(item.id || ''),
+                    chatId: peerStr,
+                    timestamp: Number(item.offerTime || item.t || 0),
+                    isVideo: Boolean(item.isVideo),
+                    isOutgoing: Boolean(item.outgoing),
+                    isMissed: Boolean(item.isMissed || item.missed),
+                    durationSec: Number(item.duration || 0),
+                  };
+                });
+              }),
+              5000,
+              'pupPage.Store.Call',
+            );
+            for (const sc of storeCalls) {
+              if (!sc.chatId || !isInboxChatId(sc.chatId)) continue;
+              const meta = chatMetaMap.get(sc.chatId);
+              const digits = meta?.phoneDigits || extractPhoneDigitsFromChatId(sc.chatId, sc.chatId.endsWith('@g.us'));
+              mergeEntry({
+                id: sc.id || `store-call-${sc.chatId}-${sc.timestamp}`,
+                chatId: sc.chatId,
+                name: meta?.name || (digits ? `+${digits}` : sc.chatId.split('@')[0] || 'Kontak WhatsApp'),
+                phoneDigits: digits,
+                profilePicUrl: meta?.profilePicUrl ?? null,
+                timestamp: sc.timestamp > 1e12 ? Math.floor(sc.timestamp / 1000) : sc.timestamp,
+                isVideo: sc.isVideo,
+                isMissed: sc.isMissed,
+                isOutgoing: sc.isOutgoing,
+                durationSec: sc.durationSec,
+              });
+            }
+          } catch {
+            // Abaikan jika Store.Call tidak tersedia
+          }
+        }
+
+        const uniqueMap = new Map<string, InboxCallLogEntry>();
+        for (const item of collected.values()) {
+          const sig = `${item.chatId}|${Math.floor(item.timestamp / 5)}|${item.isVideo ? 'v' : 'a'}`;
+          if (!uniqueMap.has(sig)) {
+            uniqueMap.set(sig, item);
+          }
+        }
+
+        const finalList = Array.from(uniqueMap.values())
+          .sort((a, b) => b.timestamp - a.timestamp)
+          .slice(0, 80);
+
+        // Lengkapi avatar teratas jika belum ada di cache
+        for (const item of finalList.slice(0, 20)) {
+          if (!item.profilePicUrl) {
+            item.profilePicUrl = await getCachedProfilePicUrl(item.chatId, item.phoneDigits).catch(() => null);
+          }
+          upsertRecentCallLog(item);
+        }
+
+        socket.emit('inbox_calls', { calls: finalList });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        socket.emit('inbox_calls', {
+          calls: recentCallLogs,
+          error: `Gagal memuat log panggilan: ${msg}`,
+        });
+      }
+    });
+
     socket.on('inbox_get_media', async (payload: { chatId?: unknown; messageId?: unknown } = {}) => {
       const chatId = typeof payload.chatId === 'string' ? payload.chatId : '';
       const messageId = typeof payload.messageId === 'string' ? payload.messageId : '';
@@ -2474,22 +2889,49 @@ async function startServer() {
         return;
       }
       try {
+        let targetMsg: WhatsAppMessage | null = null;
         const chatObj = await client.getChatById(chatId);
-        if (!chatObj || typeof chatObj.fetchMessages !== 'function') {
-          socket.emit('inbox_media', { chatId, messageId, error: 'Chat tidak ditemukan.' });
-          return;
+        if (chatObj && typeof chatObj.fetchMessages === 'function') {
+          const recent = await chatObj.fetchMessages({ limit: 300 });
+          targetMsg = recent.find((m) => m.id?._serialized === messageId) || null;
         }
-        const recent = await chatObj.fetchMessages({ limit: 150 });
-        const targetMsg = recent.find((m) => m.id?._serialized === messageId);
-        if (!targetMsg || typeof targetMsg.downloadMedia !== 'function') {
+        if (!targetMsg && typeof client.getMessageById === 'function') {
+          try {
+            targetMsg = (await client.getMessageById(messageId)) || null;
+          } catch {
+            targetMsg = null;
+          }
+        }
+        if (!targetMsg) {
           socket.emit('inbox_media', {
             chatId,
             messageId,
-            error: 'Media tidak ditemukan di riwayat chat terbaru.',
+            error: 'Media tidak ditemukan di riwayat chat.',
           });
           return;
         }
-        const media = await targetMsg.downloadMedia();
+
+        let media: WhatsAppMedia | undefined;
+        if (typeof targetMsg.downloadMedia === 'function') {
+          try {
+            media = await withTimeout(targetMsg.downloadMedia(), 25000, 'downloadMedia');
+          } catch {
+            media = undefined;
+          }
+        }
+
+        // Fallback thumbnail base64 untuk stiker/foto jika downloadMedia gagal atau kedaluwarsa
+        if ((!media || !media.data) && (targetMsg.type === 'sticker' || targetMsg.type === 'image')) {
+          const thumbBody = typeof targetMsg._data?.body === 'string' ? targetMsg._data.body.replace(/\s+/g, '') : '';
+          if (thumbBody.length > 64 && /^[A-Za-z0-9+/=]+$/.test(thumbBody)) {
+            media = {
+              mimetype: targetMsg.type === 'sticker' ? 'image/webp' : 'image/jpeg',
+              data: thumbBody,
+              filename: targetMsg._data?.filename || (targetMsg.type === 'sticker' ? 'sticker.webp' : 'image.jpg'),
+            };
+          }
+        }
+
         if (!media || !media.data || !media.mimetype) {
           socket.emit('inbox_media', {
             chatId,
@@ -2507,9 +2949,9 @@ async function startServer() {
           return;
         }
 
-        // Batasi ukuran base64 agar tidak membebani Socket.IO / memori browser
+        // Batasi ukuran base64 agar tetap aman di Socket.IO & browser
         const cleanMime = media.mimetype.split(';')[0].trim().toLowerCase();
-        const maxBase64Chars = cleanMime.startsWith('video/') ? 20_000_000 : 12_000_000;
+        const maxBase64Chars = 28_000_000;
         if (media.data.length > maxBase64Chars) {
           socket.emit('inbox_media', {
             chatId,
@@ -2586,12 +3028,14 @@ async function startServer() {
                   fromMe: true,
                   timestamp: Math.floor(Date.now() / 1000),
                   type: 'chat',
+                  ack: 1,
                   hasMedia: false,
                   senderName: '',
                   senderPhone: '',
                   quotedBody: null,
                   quotedId: quotedMessageId || null,
                   filename: null,
+                  callInfo: null,
                 };
           socket.emit('inbox_message_sent', { chatId, message: sentMsg });
         } catch (err: unknown) {
@@ -2599,6 +3043,143 @@ async function startServer() {
           socket.emit('inbox_send_error', {
             chatId,
             message: `Gagal mengirim balasan: ${msg}`,
+          });
+        }
+      },
+    );
+
+    socket.on(
+      'inbox_send_media',
+      async (
+        payload: {
+          chatId?: unknown;
+          mimetype?: unknown;
+          data?: unknown;
+          filename?: unknown;
+          caption?: unknown;
+          quotedMessageId?: unknown;
+          sendAs?: unknown;
+        } = {},
+      ) => {
+        const chatId = typeof payload.chatId === 'string' ? payload.chatId : '';
+        if (!engineAvailable || !waEngine?.MessageMedia) {
+          socket.emit('inbox_send_error', { chatId, message: ENGINE_UNAVAILABLE_MSG });
+          return;
+        }
+        if (!client || !isClientReady) {
+          socket.emit('inbox_send_error', {
+            chatId,
+            message: 'Klien WhatsApp belum siap. Pindai QR Code terlebih dahulu.',
+          });
+          return;
+        }
+        if (!isValidChatId(chatId)) {
+          socket.emit('inbox_send_error', { chatId, message: 'ID chat tujuan tidak valid.' });
+          return;
+        }
+
+        const rawMime = typeof payload.mimetype === 'string' ? payload.mimetype : '';
+        const cleanMime = rawMime.split(';')[0].trim().toLowerCase();
+        if (!cleanMime || !isSafeMediaMime(cleanMime)) {
+          socket.emit('inbox_send_error', { chatId, message: 'Tipe file/media tidak didukung atau tidak aman.' });
+          return;
+        }
+
+        let rawData = typeof payload.data === 'string' ? payload.data.trim() : '';
+        const dataUrlMatch = /^data:[^;]+;base64,(.+)$/i.exec(rawData);
+        if (dataUrlMatch) {
+          rawData = dataUrlMatch[1];
+        }
+        const cleanBase64 = rawData.replace(/\s+/g, '');
+        if (!cleanBase64 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+          socket.emit('inbox_send_error', { chatId, message: 'Data base64 lampiran tidak valid.' });
+          return;
+        }
+        if (cleanBase64.length > 28_000_000) {
+          socket.emit('inbox_send_error', { chatId, message: 'Ukuran file maksimal adalah 20 MB.' });
+          return;
+        }
+
+        const rawFilename = typeof payload.filename === 'string' ? payload.filename : 'attachment';
+        const safeFilename =
+          rawFilename
+            .replace(/[\\/:*?"<>|\r\n]+/g, '_')
+            .trim()
+            .slice(0, 120) || 'attachment';
+        const caption = typeof payload.caption === 'string' ? payload.caption.trim() : '';
+        const quotedMessageId =
+          typeof payload.quotedMessageId === 'string' && payload.quotedMessageId.trim()
+            ? payload.quotedMessageId.trim()
+            : undefined;
+        const sendAs = typeof payload.sendAs === 'string' ? payload.sendAs : '';
+
+        try {
+          const mediaObj = new waEngine.MessageMedia(cleanMime, cleanBase64, safeFilename);
+          const options: Record<string, unknown> = {};
+          if (caption && sendAs !== 'voice') {
+            options.caption = caption;
+          }
+          if (quotedMessageId) {
+            options.quotedMessageId = quotedMessageId;
+          }
+          if (sendAs === 'document') {
+            options.sendMediaAsDocument = true;
+          } else if (sendAs === 'voice') {
+            options.sendAudioAsVoice = true;
+          }
+
+          let sentRaw: unknown;
+          try {
+            sentRaw = await client.sendMessage(chatId, mediaObj, options);
+          } catch (firstErr: unknown) {
+            const firstMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+            if (options.sendAudioAsVoice && /ffmpeg|voice|opus|evaluation failed|convert/i.test(firstMsg)) {
+              const fallbackOpts: Record<string, unknown> = {};
+              if (quotedMessageId) fallbackOpts.quotedMessageId = quotedMessageId;
+              sentRaw = await client.sendMessage(chatId, mediaObj, fallbackOpts);
+            } else {
+              throw firstErr;
+            }
+          }
+
+          const fallbackType =
+            sendAs === 'voice'
+              ? 'ptt'
+              : sendAs === 'document'
+                ? 'document'
+                : cleanMime.startsWith('video/')
+                  ? 'video'
+                  : cleanMime.startsWith('audio/')
+                    ? 'audio'
+                    : cleanMime.startsWith('image/')
+                      ? 'image'
+                      : 'document';
+
+          const sentMsg =
+            sentRaw && typeof sentRaw === 'object'
+              ? await serializeMessage(sentRaw as WhatsAppMessage, chatId)
+              : {
+                  id: `local-media-${Date.now()}`,
+                  chatId,
+                  body: caption,
+                  fromMe: true,
+                  timestamp: Math.floor(Date.now() / 1000),
+                  type: fallbackType,
+                  ack: 1,
+                  hasMedia: true,
+                  senderName: '',
+                  senderPhone: '',
+                  quotedBody: null,
+                  quotedId: quotedMessageId || null,
+                  filename: safeFilename,
+                  callInfo: null,
+                };
+          socket.emit('inbox_message_sent', { chatId, message: sentMsg });
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err);
+          socket.emit('inbox_send_error', {
+            chatId,
+            message: `Gagal mengirim media: ${msg}`,
           });
         }
       },
@@ -2620,6 +3201,7 @@ async function startServer() {
               throw logoutErr;
             }
           }
+          recentCallLogs.length = 0;
           isClientReady = false;
           isInitializingClient = false;
           latestQrDataUrl = null;
@@ -2649,6 +3231,7 @@ async function startServer() {
         clearReconnectTimer();
         cancelActiveScan('Dihentikan karena sesi dihancurkan.');
         cancelActiveSend('Dihentikan karena sesi dihancurkan.');
+        recentCallLogs.length = 0;
         isClientReady = false;
         isInitializingClient = false;
         latestQrDataUrl = null;

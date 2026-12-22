@@ -15,8 +15,8 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Alat WhatsApp Desktop',
-          short_name: 'Alat WA',
+          name: 'WANTAP',
+          short_name: 'WANTAP',
           description: 'Generator nomor telepon, pemeriksa WhatsApp, dan kirim pesan berurutan yang dapat dipasang langsung di PC.',
           theme_color: '#18181b',
           background_color: '#18181b',

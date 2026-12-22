@@ -137,6 +137,24 @@ export interface TranslationDict {
   inboxFilterAll: string;
   inboxFilterUnread: string;
   inboxFilterGroups: string;
+  inboxFilterCalls: string;
+  inboxCallsTitle: string;
+  inboxNoCalls: string;
+  inboxLoadingCalls: string;
+  inboxCallMissedVoice: string;
+  inboxCallMissedVideo: string;
+  inboxCallIncomingVoice: string;
+  inboxCallIncomingVideo: string;
+  inboxCallOutgoingVoice: string;
+  inboxCallOutgoingVideo: string;
+  inboxCallVoice: string;
+  inboxCallVideo: string;
+  inboxCallOpenChat: string;
+  inboxAckPending: string;
+  inboxAckSent: string;
+  inboxAckDelivered: string;
+  inboxAckRead: string;
+  inboxAckFailed: string;
   inboxNeedQrPrefix: string;
   inboxNeedQrSuffix: string;
   inboxNoChats: string;
@@ -160,6 +178,10 @@ export interface TranslationDict {
   inboxLoadingPhoto: string;
   inboxReloadPhoto: string;
   inboxLoadPhoto: string;
+  inboxSticker: string;
+  inboxLoadingSticker: string;
+  inboxReloadSticker: string;
+  inboxLoadSticker: string;
   inboxDownloadVideo: string;
   inboxDownloadingVideo: string;
   inboxReloadVideo: string;
@@ -173,6 +195,21 @@ export interface TranslationDict {
   inboxReplyingTo: string;
   inboxMessageWord: string;
   inboxCancelQuote: string;
+  inboxAttachTitle: string;
+  inboxAttachImage: string;
+  inboxAttachVideo: string;
+  inboxAttachAudio: string;
+  inboxAttachDocument: string;
+  inboxRecordVoice: string;
+  inboxStopRecord: string;
+  inboxCancelRecord: string;
+  inboxRecordingLabel: string;
+  inboxCaptionPlaceholder: string;
+  inboxSendMedia: string;
+  inboxCancelMedia: string;
+  inboxMediaTooLarge: string;
+  inboxMicDenied: string;
+  inboxVoiceNoteName: string;
   inboxTypeMessage: string;
   inboxSendMessage: string;
   inboxToday: string;
@@ -221,7 +258,7 @@ export interface TranslationDict {
 
 export const TRANSLATIONS: Record<Lang, TranslationDict> = {
   id: {
-    brand: 'ALAT WHATSAPP',
+    brand: 'WANTAP',
     navAria: 'Halaman utama',
     navTools: 'Semua Alat',
     navSend: 'Kirim Pesan',
@@ -349,12 +386,30 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     inboxFilterAll: 'Semua',
     inboxFilterUnread: 'Belum dibaca',
     inboxFilterGroups: 'Grup',
+    inboxFilterCalls: 'Panggilan',
+    inboxCallsTitle: 'Riwayat Panggilan',
+    inboxNoCalls: 'Belum ada log panggilan yang tercatat.',
+    inboxLoadingCalls: 'Memuat log panggilan...',
+    inboxCallMissedVoice: 'Panggilan suara tak terjawab',
+    inboxCallMissedVideo: 'Panggilan video tak terjawab',
+    inboxCallIncomingVoice: 'Panggilan suara masuk',
+    inboxCallIncomingVideo: 'Panggilan video masuk',
+    inboxCallOutgoingVoice: 'Panggilan suara keluar',
+    inboxCallOutgoingVideo: 'Panggilan video keluar',
+    inboxCallVoice: 'Panggilan suara',
+    inboxCallVideo: 'Panggilan video',
+    inboxCallOpenChat: 'Buka chat',
+    inboxAckPending: 'Menunggu dikirim',
+    inboxAckSent: 'Terkirim ke server',
+    inboxAckDelivered: 'Tersampaikan',
+    inboxAckRead: 'Dibaca / diputar',
+    inboxAckFailed: 'Gagal mengirim',
     inboxNeedQrPrefix: 'Pindai QR Code WhatsApp terlebih dahulu di tab',
     inboxNeedQrSuffix: 'untuk membuka chat Anda.',
     inboxNoChats: 'Tidak ada percakapan ditemukan.',
     inboxNoMessages: 'Belum ada pesan',
     inboxWelcomeTitle: 'WhatsApp Web Langsung',
-    inboxWelcomeDesc: 'Pilih percakapan di daftar kiri atau klik ikon tambah kontak untuk membuka nomor HP tertentu. Riwayat chat, foto, video, dan balasan terhubung langsung ke akun WhatsApp Anda.',
+    inboxWelcomeDesc: 'Pilih percakapan di daftar kiri atau klik ikon tambah kontak untuk membuka nomor HP tertentu. Riwayat chat, panggilan, foto, video, stiker, suara, dokumen, dan balasan terhubung langsung ke akun WhatsApp Anda.',
     inboxOpenByPhone: 'Buka Chat via Nomor HP',
     inboxOpenWaWeb: 'Buka web.whatsapp.com',
     inboxIframeNote: 'Halaman resmi web.whatsapp.com memblokir iframe (X-Frame-Options: DENY), sehingga antarmuka ini menampilkan sesi WhatsApp Anda secara langsung.',
@@ -372,6 +427,10 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     inboxLoadingPhoto: 'Memuat foto...',
     inboxReloadPhoto: 'Muat ulang foto',
     inboxLoadPhoto: 'Muat Foto',
+    inboxSticker: 'Stiker',
+    inboxLoadingSticker: 'Memuat stiker...',
+    inboxReloadSticker: 'Muat ulang stiker',
+    inboxLoadSticker: 'Muat Stiker',
     inboxDownloadVideo: 'Unduh Video',
     inboxDownloadingVideo: 'Mengunduh video...',
     inboxReloadVideo: 'Muat ulang Video',
@@ -385,6 +444,21 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     inboxReplyingTo: 'Membalas:',
     inboxMessageWord: 'Pesan',
     inboxCancelQuote: 'Batalkan kutipan',
+    inboxAttachTitle: 'Lampirkan gambar, video, suara, atau dokumen',
+    inboxAttachImage: 'Gambar / Foto',
+    inboxAttachVideo: 'Video',
+    inboxAttachAudio: 'File Suara / Audio',
+    inboxAttachDocument: 'Dokumen',
+    inboxRecordVoice: 'Rekam pesan suara',
+    inboxStopRecord: 'Selesai & lampirkan suara',
+    inboxCancelRecord: 'Batalkan rekaman',
+    inboxRecordingLabel: 'Merekam suara...',
+    inboxCaptionPlaceholder: 'Tambah keterangan (opsional)...',
+    inboxSendMedia: 'Kirim lampiran',
+    inboxCancelMedia: 'Batalkan lampiran',
+    inboxMediaTooLarge: 'Ukuran file maksimal 20 MB.',
+    inboxMicDenied: 'Izin mikrofon ditolak atau tidak tersedia di browser ini.',
+    inboxVoiceNoteName: 'Pesan Suara',
     inboxTypeMessage: 'Ketik pesan',
     inboxSendMessage: 'Kirim pesan',
     inboxToday: 'Hari Ini',
@@ -431,7 +505,7 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     offlineNotice: 'Mode Offline — Antarmuka tersimpan tetap dapat dibuka.',
   },
   en: {
-    brand: 'WHATSAPP TOOL',
+    brand: 'WANTAP',
     navAria: 'Main navigation',
     navTools: 'All Tools',
     navSend: 'Send Message',
@@ -559,12 +633,30 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     inboxFilterAll: 'All',
     inboxFilterUnread: 'Unread',
     inboxFilterGroups: 'Groups',
+    inboxFilterCalls: 'Calls',
+    inboxCallsTitle: 'Call History',
+    inboxNoCalls: 'No call logs recorded yet.',
+    inboxLoadingCalls: 'Loading call logs...',
+    inboxCallMissedVoice: 'Missed voice call',
+    inboxCallMissedVideo: 'Missed video call',
+    inboxCallIncomingVoice: 'Incoming voice call',
+    inboxCallIncomingVideo: 'Incoming video call',
+    inboxCallOutgoingVoice: 'Outgoing voice call',
+    inboxCallOutgoingVideo: 'Outgoing video call',
+    inboxCallVoice: 'Voice call',
+    inboxCallVideo: 'Video call',
+    inboxCallOpenChat: 'Open chat',
+    inboxAckPending: 'Pending',
+    inboxAckSent: 'Sent to server',
+    inboxAckDelivered: 'Delivered',
+    inboxAckRead: 'Read / played',
+    inboxAckFailed: 'Failed to send',
     inboxNeedQrPrefix: 'Scan the WhatsApp QR Code first in the',
     inboxNeedQrSuffix: 'tab to open your chats.',
     inboxNoChats: 'No conversations found.',
     inboxNoMessages: 'No messages yet',
     inboxWelcomeTitle: 'Live WhatsApp Web',
-    inboxWelcomeDesc: 'Pick a conversation on the left or click the add contact icon to open a specific phone number. Chat history, photos, videos, and replies connect directly to your WhatsApp account.',
+    inboxWelcomeDesc: 'Pick a conversation on the left or click the add contact icon to open a specific phone number. Chat history, calls, photos, videos, stickers, voice notes, documents, and replies connect directly to your WhatsApp account.',
     inboxOpenByPhone: 'Open Chat by Phone',
     inboxOpenWaWeb: 'Open web.whatsapp.com',
     inboxIframeNote: 'The official web.whatsapp.com blocks iframes (X-Frame-Options: DENY), so this interface displays your WhatsApp session directly.',
@@ -582,6 +674,10 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     inboxLoadingPhoto: 'Loading photo...',
     inboxReloadPhoto: 'Reload photo',
     inboxLoadPhoto: 'Load Photo',
+    inboxSticker: 'Sticker',
+    inboxLoadingSticker: 'Loading sticker...',
+    inboxReloadSticker: 'Reload sticker',
+    inboxLoadSticker: 'Load Sticker',
     inboxDownloadVideo: 'Download Video',
     inboxDownloadingVideo: 'Downloading video...',
     inboxReloadVideo: 'Reload Video',
@@ -595,6 +691,21 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     inboxReplyingTo: 'Replying to:',
     inboxMessageWord: 'Message',
     inboxCancelQuote: 'Cancel reply quote',
+    inboxAttachTitle: 'Attach image, video, audio, or document',
+    inboxAttachImage: 'Image / Photo',
+    inboxAttachVideo: 'Video',
+    inboxAttachAudio: 'Audio File',
+    inboxAttachDocument: 'Document',
+    inboxRecordVoice: 'Record voice note',
+    inboxStopRecord: 'Stop & attach voice',
+    inboxCancelRecord: 'Cancel recording',
+    inboxRecordingLabel: 'Recording voice...',
+    inboxCaptionPlaceholder: 'Add a caption (optional)...',
+    inboxSendMedia: 'Send attachment',
+    inboxCancelMedia: 'Cancel attachment',
+    inboxMediaTooLarge: 'Maximum file size is 20 MB.',
+    inboxMicDenied: 'Microphone permission denied or unavailable in this browser.',
+    inboxVoiceNoteName: 'Voice Note',
     inboxTypeMessage: 'Type a message',
     inboxSendMessage: 'Send message',
     inboxToday: 'Today',
