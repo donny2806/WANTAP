@@ -1,10 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type FormEvent,
+} from 'react';
 import { io, type Socket } from 'socket.io-client';
 import {
   AlertCircle,
   ArrowRight,
   Check,
   CheckCheck,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -15,8 +25,10 @@ import {
   FileText,
   Film,
   Image as ImageIcon,
+  Info,
   Loader2,
   LogOut,
+  Menu,
   MessageSquare,
   Mic,
   MonitorDown,
@@ -144,8 +156,39 @@ interface InboxCallLogEntry {
 
 type AttachmentKind = 'image' | 'video' | 'audio' | 'voice' | 'document';
 
+interface MessageAckMeta {
+  ack: number;
+  sentAt: number | null;
+  deliveredAt: number | null;
+  readAt: number | null;
+}
+
+interface PresenceInfo {
+  isOnline: boolean;
+  state: 'available' | 'composing' | 'recording' | 'unavailable';
+  lastSeen: number | null;
+}
+
+interface MessageReceiptEntry {
+  id: string;
+  t: number;
+}
+
+interface MessageInfoModalState {
+  loading: boolean;
+  message: InboxMessage;
+  ackMeta: MessageAckMeta | null;
+  delivery: MessageReceiptEntry[];
+  read: MessageReceiptEntry[];
+  played: MessageReceiptEntry[];
+  deliveryRemaining: number;
+  readRemaining: number;
+  error?: string;
+}
+
 interface StagedAttachment {
   kind: AttachmentKind;
+  originalKind: AttachmentKind;
   mimetype: string;
   base64Data: string;
   previewUrl: string | null;
@@ -158,9 +201,11 @@ interface InboxChat {
   name: string;
   phoneDigits: string;
   isGroup: boolean;
+  participantCount?: number | null;
   profilePicUrl: string | null;
   unreadCount: number;
   timestamp: number;
+  lastMessageId?: string | null;
   lastMessagePreview: string;
   lastMessageFromMe: boolean;
   lastMessageAck?: number | null;
@@ -174,6 +219,7 @@ interface InboxMessage {
   timestamp: number;
   type: string;
   ack?: number;
+  ackMeta?: MessageAckMeta | null;
   hasMedia: boolean;
   senderName: string;
   senderPhone: string;
@@ -235,6 +281,28 @@ function formatMessageTime(unixSec: number): string {
   });
 }
 
+function formatClockOnly(unixSec: number | null | undefined, lang: Lang): string {
+  if (!unixSec || !Number.isFinite(unixSec)) return '';
+  return new Date(unixSec * 1000).toLocaleTimeString(lang === 'en' ? 'en-US' : 'id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function formatReceiptDateTime(unixSec: number | null | undefined, lang: Lang): string {
+  if (!unixSec || !Number.isFinite(unixSec)) return '';
+  const date = new Date(unixSec * 1000);
+  const now = new Date();
+  const locale = lang === 'en' ? 'en-US' : 'id-ID';
+  const timeStr = date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const diffDays = Math.round((todayStart - dayStart) / 86400000);
+  if (diffDays === 0) return timeStr;
+  const dateStr = date.toLocaleDateString(locale, { day: '2-digit', month: 'short' });
+  return `${dateStr}, ${timeStr}`;
+}
+
 function getAvatarInitials(name: string): string {
   const cleaned = name.replace(/^\+/, '').trim();
   if (!cleaned) return 'WA';
@@ -279,6 +347,8 @@ export default function App() {
   }, [lang]);
 
   const [activePage, setActivePage] = useState<PageView>('tools');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuRef = useRef<HTMLDivElement | null>(null);
   const [backendUrl, setBackendUrl] = useState<string>(getInitialBackendUrl);
   const [serverDraft, setServerDraft] = useState<string>(getInitialBackendUrl);
   const [serverModalOpen, setServerModalOpen] = useState(false);
@@ -430,6 +500,10 @@ export default function App() {
   const [inboxMediaMap, setInboxMediaMap] = useState<Record<string, InboxMediaItem>>({});
   const [brokenAvatarMap, setBrokenAvatarMap] = useState<Record<string, boolean>>({});
   const [mobileShowChatPanel, setMobileShowChatPanel] = useState(false);
+  const [chatPresenceMap, setChatPresenceMap] = useState<Record<string, PresenceInfo>>({});
+  const [isDraggingMedia, setIsDraggingMedia] = useState(false);
+  const dragCounterRef = useRef(0);
+  const [messageInfoModal, setMessageInfoModal] = useState<MessageInfoModalState | null>(null);
   const activeChatIdRef = useRef<string | null>(null);
   const activePageRef = useRef<PageView>('tools');
   const inboxEndRef = useRef<HTMLDivElement | null>(null);
@@ -527,6 +601,47 @@ export default function App() {
       socketRef.current.emit('inbox_get_calls');
     }
   }, [activePage, isSocketConnected, isWhatsAppReady]);
+
+  // Close mobile dropdown menu on outside click or Escape, and close Message Info modal on Escape
+  useEffect(() => {
+    const handlePointerDown = (e: MouseEvent) => {
+      if (mobileMenuOpen && mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
+        setMobileMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+        setMessageInfoModal(null);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [mobileMenuOpen]);
+
+  // Live refresh presence (online / terakhir dilihat) while a 1-on-1 chat is open
+  useEffect(() => {
+    if (
+      activePage !== 'inbox' ||
+      !activeChatId ||
+      activeChatId.endsWith('@g.us') ||
+      !isSocketConnected ||
+      !isWhatsAppReady ||
+      !socketRef.current
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (socketRef.current && isSocketConnected && isWhatsAppReady && activeChatIdRef.current) {
+        socketRef.current.emit('inbox_get_presence', { chatId: activeChatIdRef.current });
+      }
+    }, 12000);
+    return () => window.clearInterval(timer);
+  }, [activePage, activeChatId, isSocketConnected, isWhatsAppReady]);
 
   // Scroll to bottom on new messages in open chat
   useEffect(() => {
@@ -1003,6 +1118,7 @@ export default function App() {
         chatId?: string;
         chat?: InboxChat;
         messages?: InboxMessage[];
+        presence?: PresenceInfo | null;
         limit?: number;
         hasMore?: boolean;
         error?: string;
@@ -1017,6 +1133,10 @@ export default function App() {
         if (!targetId) return;
         setActiveChatId(targetId);
         setMobileShowChatPanel(true);
+        if (data?.presence) {
+          const p = data.presence;
+          setChatPresenceMap((prev) => ({ ...prev, [targetId]: p }));
+        }
         if (data?.chat) {
           const safeChat: InboxChat = {
             ...data.chat,
@@ -1040,6 +1160,13 @@ export default function App() {
         if (typeof data?.limit === 'number') setInboxLimit(data.limit);
       },
     );
+
+    socket.on('inbox_presence_update', (data: { chatId?: string; presence?: PresenceInfo }) => {
+      const chatId = String(data?.chatId || '');
+      if (!chatId || !data?.presence) return;
+      const p = data.presence;
+      setChatPresenceMap((prev) => ({ ...prev, [chatId]: p }));
+    });
 
     socket.on(
       'inbox_media',
@@ -1110,6 +1237,7 @@ export default function App() {
         const updated: InboxChat = {
           ...existing,
           timestamp: Math.max(existing.timestamp, msg.timestamp),
+          lastMessageId: msg.id,
           lastMessagePreview: preview,
           lastMessageFromMe: true,
           lastMessageAck: msg.ack ?? 1,
@@ -1125,23 +1253,95 @@ export default function App() {
       setInboxError(data?.message || 'Gagal mengirim pesan.');
     });
 
-    socket.on('inbox_message_ack', (data: { chatId?: string; messageId?: string; ack?: number }) => {
-      const chatId = String(data?.chatId || '');
-      const messageId = String(data?.messageId || '');
-      const ack = Number(data?.ack);
-      if (!chatId || !messageId || !Number.isFinite(ack)) return;
-      if (activeChatIdRef.current === chatId) {
-        setInboxMessages((prev) =>
-          prev.map((m) => (m.id === messageId ? { ...m, ack } : m)),
+    socket.on(
+      'inbox_message_ack',
+      (data: {
+        chatId?: string;
+        messageId?: string;
+        ack?: number;
+        sentAt?: number | null;
+        deliveredAt?: number | null;
+        readAt?: number | null;
+      }) => {
+        const chatId = String(data?.chatId || '');
+        const messageId = String(data?.messageId || '');
+        const ack = Number(data?.ack);
+        if (!chatId || !messageId || !Number.isFinite(ack)) return;
+        const patchAckMeta = (prevMeta?: MessageAckMeta | null): MessageAckMeta => ({
+          ack: Math.max(prevMeta?.ack ?? 0, ack),
+          sentAt: data?.sentAt ?? prevMeta?.sentAt ?? null,
+          deliveredAt: data?.deliveredAt ?? prevMeta?.deliveredAt ?? null,
+          readAt: data?.readAt ?? prevMeta?.readAt ?? null,
+        });
+        if (activeChatIdRef.current === chatId) {
+          setInboxMessages((prev) =>
+            prev.map((m) =>
+              m.id === messageId
+                ? { ...m, ack: Math.max(m.ack ?? 0, ack), ackMeta: patchAckMeta(m.ackMeta) }
+                : m,
+            ),
+          );
+        }
+        setMessageInfoModal((prev) =>
+          prev && prev.message.id === messageId
+            ? {
+                ...prev,
+                message: { ...prev.message, ack: Math.max(prev.message.ack ?? 0, ack) },
+                ackMeta: patchAckMeta(prev.ackMeta),
+              }
+            : prev,
         );
-      }
-      setInboxChats((prev) =>
-        prev.map((c) => {
-          if (c.id !== chatId || !c.lastMessageFromMe) return c;
-          return { ...c, lastMessageAck: ack };
-        }),
-      );
-    });
+        setInboxChats((prev) =>
+          prev.map((c) => {
+            if (c.id !== chatId || !c.lastMessageFromMe) return c;
+            if (c.lastMessageId && c.lastMessageId !== messageId) return c;
+            return { ...c, lastMessageAck: ack };
+          }),
+        );
+      },
+    );
+
+    socket.on(
+      'inbox_message_info',
+      (data: {
+        chatId?: string;
+        messageId?: string;
+        ackMeta?: MessageAckMeta | null;
+        delivery?: MessageReceiptEntry[];
+        read?: MessageReceiptEntry[];
+        played?: MessageReceiptEntry[];
+        deliveryRemaining?: number;
+        readRemaining?: number;
+        error?: string;
+      }) => {
+        const messageId = String(data?.messageId || '');
+        if (!messageId) return;
+        if (data?.ackMeta) {
+          const meta = data.ackMeta;
+          setInboxMessages((prev) =>
+            prev.map((m) =>
+              m.id === messageId
+                ? { ...m, ack: Math.max(m.ack ?? 0, meta.ack), ackMeta: meta }
+                : m,
+            ),
+          );
+        }
+        setMessageInfoModal((prev) => {
+          if (!prev || prev.message.id !== messageId) return prev;
+          return {
+            ...prev,
+            loading: false,
+            ackMeta: data?.ackMeta || prev.ackMeta,
+            delivery: Array.isArray(data?.delivery) ? data.delivery : prev.delivery,
+            read: Array.isArray(data?.read) ? data.read : prev.read,
+            played: Array.isArray(data?.played) ? data.played : prev.played,
+            deliveryRemaining: Number(data?.deliveryRemaining ?? prev.deliveryRemaining ?? 0),
+            readRemaining: Number(data?.readRemaining ?? prev.readRemaining ?? 0),
+            error: data?.error,
+          };
+        });
+      },
+    );
 
     socket.on('inbox_calls', (data: { calls?: InboxCallLogEntry[]; error?: string }) => {
       setInboxLoadingCalls(false);
@@ -1761,14 +1961,26 @@ export default function App() {
     socketRef.current.emit('inbox_get_media', { chatId: msg.chatId, messageId: msg.id });
   };
 
-  const handleAttachFileSelect = (kind: AttachmentKind, files: FileList | null) => {
-    setShowAttachMenu(false);
-    const file = files?.[0];
-    if (!file) return;
+  const detectAttachmentKind = (file: File): AttachmentKind => {
+    const mime = String(file.type || '').toLowerCase();
+    const name = String(file.name || '').toLowerCase();
+    if (mime.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif|bmp)$/i.test(name)) return 'image';
+    if (mime.startsWith('video/') || /\.(mp4|mov|webm|mkv|avi|3gp)$/i.test(name)) return 'video';
+    if (mime.startsWith('audio/') || /\.(mp3|ogg|wav|m4a|opus|aac)$/i.test(name)) return 'audio';
+    return 'document';
+  };
+
+  const stageAttachmentFile = (file: File, forcedKind?: AttachmentKind) => {
     if (file.size > 20 * 1024 * 1024) {
       setInboxError(t.inboxMediaTooLarge);
       return;
     }
+    const lowerMime = String(file.type || '').split(';')[0].trim().toLowerCase();
+    if (lowerMime === 'image/svg+xml' || lowerMime === 'text/html' || /\.(svg|html?)$/i.test(file.name || '')) {
+      setInboxError(t.inboxFileUnsupported);
+      return;
+    }
+    const kind = forcedKind ?? detectAttachmentKind(file);
     setInboxError('');
     const reader = new FileReader();
     reader.onload = () => {
@@ -1784,18 +1996,105 @@ export default function App() {
             : kind === 'audio' || kind === 'voice'
               ? 'audio/webm'
               : 'application/octet-stream';
-      const mimetype = (file.type || fallbackMime).split(';')[0].trim().toLowerCase();
+      const mimetype = (lowerMime || fallbackMime);
       setStagedAttachment({
         kind,
+        originalKind: kind,
         mimetype,
         base64Data,
         previewUrl:
           kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'voice' ? result : null,
-        filename: file.name,
+        filename: file.name || `lampiran-${Date.now()}`,
         sizeBytes: file.size,
       });
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleAttachFileSelect = (kind: AttachmentKind, files: FileList | null) => {
+    setShowAttachMenu(false);
+    const file = files?.[0];
+    if (!file) return;
+    stageAttachmentFile(file, kind);
+  };
+
+  const handleInboxDragEnter = (e: DragEvent<HTMLElement>) => {
+    if (!activeChatId || !isWhatsAppReady) return;
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current += 1;
+    setIsDraggingMedia(true);
+  };
+
+  const handleInboxDragOver = (e: DragEvent<HTMLElement>) => {
+    if (!activeChatId || !isWhatsAppReady) return;
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleInboxDragLeave = (e: DragEvent<HTMLElement>) => {
+    if (!activeChatId || !isWhatsAppReady) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) {
+      setIsDraggingMedia(false);
+    }
+  };
+
+  const handleInboxDrop = (e: DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = 0;
+    setIsDraggingMedia(false);
+    if (!activeChatId || !isWhatsAppReady) return;
+    const file = e.dataTransfer?.files?.[0];
+    if (file) {
+      stageAttachmentFile(file);
+    }
+  };
+
+  const handleComposerPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (item.kind === 'file') {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          stageAttachmentFile(file);
+          return;
+        }
+      }
+    }
+  };
+
+  const handleOpenMessageInfo = (msg: InboxMessage) => {
+    if (!msg.fromMe) return;
+    const fallbackMeta: MessageAckMeta = {
+      ack: typeof msg.ack === 'number' ? msg.ack : 1,
+      sentAt: msg.ackMeta?.sentAt ?? msg.timestamp ?? null,
+      deliveredAt: msg.ackMeta?.deliveredAt ?? null,
+      readAt: msg.ackMeta?.readAt ?? null,
+    };
+    const canFetch = Boolean(socketRef.current && isSocketConnected && isWhatsAppReady);
+    setMessageInfoModal({
+      loading: canFetch,
+      message: msg,
+      ackMeta: fallbackMeta,
+      delivery: [],
+      read: [],
+      played: [],
+      deliveryRemaining: 0,
+      readRemaining: 0,
+    });
+    if (canFetch && socketRef.current) {
+      socketRef.current.emit('inbox_get_message_info', { chatId: msg.chatId, messageId: msg.id });
+    }
   };
 
   const stopMicTracksAndTimer = () => {
@@ -1855,6 +2154,7 @@ export default function App() {
           const ext = finalMime.includes('ogg') ? 'ogg' : 'webm';
           setStagedAttachment({
             kind: 'voice',
+            originalKind: 'voice',
             mimetype: finalMime,
             base64Data: result.slice(commaIdx + 1),
             previewUrl: result,
@@ -1921,55 +2221,131 @@ export default function App() {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  const renderAckIcon = (ack?: number | null, compact = false) => {
+  const formatPresenceLabel = (presence?: PresenceInfo | null): string | null => {
+    if (!presence) return null;
+    if (presence.state === 'composing') return t.inboxTypingNow;
+    if (presence.state === 'recording') return t.inboxRecordingVoiceNow;
+    if (presence.isOnline || presence.state === 'available') return t.inboxOnlineNow;
+    if (presence.lastSeen && presence.lastSeen > 0) {
+      const d = new Date(presence.lastSeen * 1000);
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const seenDayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      const diffDays = Math.round((todayStart - seenDayStart) / 86400000);
+      const timeStr = d.toLocaleTimeString(lang === 'en' ? 'en-US' : 'id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      if (diffDays === 0) return t.inboxLastSeenToday(timeStr);
+      if (diffDays === 1) return t.inboxLastSeenYesterday(timeStr);
+      const dtStr = d.toLocaleString(lang === 'en' ? 'en-US' : 'id-ID', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      return t.inboxLastSeenDate(dtStr);
+    }
+    return null;
+  };
+
+  const buildAckTooltip = (ackVal: number, ackMeta?: MessageAckMeta | null): string => {
+    const base =
+      ackVal < 0
+        ? t.inboxAckFailed
+        : ackVal === 0
+          ? t.inboxAckPending
+          : ackVal === 1
+            ? t.inboxAckSent
+            : ackVal === 2
+              ? t.inboxAckDelivered
+              : t.inboxAckRead;
+    const parts: string[] = [base];
+    if (ackMeta?.deliveredAt) {
+      parts.push(`${t.inboxDeliveredAtLabel}: ${formatReceiptDateTime(ackMeta.deliveredAt, lang)}`);
+    }
+    if (ackMeta?.readAt) {
+      parts.push(`${t.inboxReadAtLabel}: ${formatReceiptDateTime(ackMeta.readAt, lang)}`);
+    }
+    return parts.join(' · ');
+  };
+
+  const renderAckIcon = (
+    ack?: number | null,
+    compact = false,
+    ackMeta?: MessageAckMeta | null,
+  ) => {
     const val = typeof ack === 'number' ? ack : 1;
     const cls = compact ? 'h-[15px] w-[15px]' : 'h-[14px] w-[14px]';
+    const titleText = buildAckTooltip(val, ackMeta);
     if (val < 0) {
       return (
-        <span title={t.inboxAckFailed} className="inline-flex shrink-0 items-center text-red-400">
+        <span title={titleText} className="inline-flex shrink-0 items-center text-red-400">
           <AlertCircle className={cls} />
         </span>
       );
     }
     if (val === 0) {
       return (
-        <span title={t.inboxAckPending} className="inline-flex shrink-0 items-center text-[#8696a0]">
+        <span title={titleText} className="inline-flex shrink-0 items-center text-[#8696a0]">
           <Clock className={compact ? 'h-[13px] w-[13px]' : 'h-[12px] w-[12px]'} />
         </span>
       );
     }
     if (val === 1) {
       return (
-        <span title={t.inboxAckSent} className="inline-flex shrink-0 items-center text-[#8696a0]">
+        <span title={titleText} className="inline-flex shrink-0 items-center text-[#8696a0]">
           <Check className={cls} />
         </span>
       );
     }
     if (val === 2) {
       return (
-        <span title={t.inboxAckDelivered} className="inline-flex shrink-0 items-center text-[#8696a0]">
+        <span title={titleText} className="inline-flex shrink-0 items-center text-[#9ca9b0]">
           <CheckCheck className={cls} />
         </span>
       );
     }
     return (
-      <span title={t.inboxAckRead} className="inline-flex shrink-0 items-center text-[#53bdeb]">
+      <span title={titleText} className="inline-flex shrink-0 items-center text-[#53bdeb]">
         <CheckCheck className={cls} />
       </span>
     );
   };
 
-  return (
-    <div className="relative min-h-screen bg-[#18181b] text-[#d1fae5]">
-      <div className="relative z-10 flex min-h-screen flex-col">
-        {/* Top Bar */}
-        <header className="sticky top-0 z-30 border-b border-[#184a27] bg-[#040c06]/95 backdrop-blur">
-          <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6">
-            <span className="whitespace-nowrap text-base font-bold tracking-wider text-[#00ff66]">
-              {t.brand}
-            </span>
+  const activePageLabel =
+    activePage === 'tools'
+      ? t.navTools
+      : activePage === 'send'
+        ? t.navSend
+        : activePage === 'inbox'
+          ? totalUnreadInbox > 0
+            ? `${t.navInbox} (${totalUnreadInbox})`
+            : t.navInbox
+          : t.navFixes;
 
-            <nav className="flex items-center gap-1 rounded-lg border border-[#184a27] bg-[#07150a] p-1" aria-label={t.navAria}>
+  return (
+    <div className="relative min-h-screen overflow-x-hidden bg-[#18181b] text-[#d1fae5]">
+      <div className="relative z-10 flex min-h-screen flex-col">
+        {/* Top Bar (Desktop 3-zone + Mobile WANTAP Dropdown) */}
+        <header className="sticky top-0 z-30 border-b border-[#184a27] bg-[#040c06]/95 backdrop-blur">
+          <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-3 sm:h-16 sm:gap-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="whitespace-nowrap text-base font-bold tracking-wider text-[#00ff66]">
+                {t.brand}
+              </span>
+              {activePage === 'inbox' && totalUnreadInbox > 0 && (
+                <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#00a884] px-1.5 text-[11px] font-bold text-[#111b21] tabular-nums md:hidden">
+                  {totalUnreadInbox}
+                </span>
+              )}
+            </div>
+
+            {/* Desktop Navigation */}
+            <nav
+              className="hidden items-center gap-1 rounded-lg border border-[#184a27] bg-[#07150a] p-1 md:flex"
+              aria-label={t.navAria}
+            >
               <button
                 type="button"
                 onClick={() => setActivePage('tools')}
@@ -2016,6 +2392,7 @@ export default function App() {
               </button>
             </nav>
 
+            {/* Right Utilities (Desktop full + Mobile compact Dropdown trigger) */}
             <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
               <div
                 className="inline-flex items-center rounded-lg border border-[#1e5c31] bg-[#07150a] p-0.5 text-[11px] font-bold"
@@ -2041,14 +2418,14 @@ export default function App() {
                   EN
                 </button>
               </div>
-              <span className="hidden text-xs text-[#6ee7a0] tabular-nums sm:inline">
+              <span className="hidden text-xs text-[#6ee7a0] tabular-nums lg:inline">
                 {t.online}: {onlineCount}
               </span>
               {!isAppInstalled && (
                 <button
                   type="button"
                   onClick={handleInstallClick}
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#00ff66] px-3 py-1.5 text-xs font-bold text-[#031207] transition-colors hover:bg-[#34ff85]"
+                  className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#00ff66] px-3 py-1.5 text-xs font-bold text-[#031207] transition-colors hover:bg-[#34ff85] md:inline-flex"
                 >
                   <MonitorDown className="h-3.5 w-3.5" />
                   {t.installPc}
@@ -2061,16 +2438,125 @@ export default function App() {
                   setServerError('');
                   setServerModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-medium text-[#86efac] transition-colors hover:border-[#00ff66] hover:text-[#00ff66]"
+                className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-medium text-[#86efac] transition-colors hover:border-[#00ff66] hover:text-[#00ff66] md:inline-flex"
               >
                 <Server className="h-3.5 w-3.5" />
                 {t.serverUrl}
               </button>
+
+              {/* Mobile Dropdown Menu Button inside WANTAP Header */}
+              <div ref={mobileMenuRef} className="relative md:hidden">
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen((v) => !v)}
+                  aria-expanded={mobileMenuOpen}
+                  aria-haspopup="menu"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-[#07150a] px-3 py-1.5 text-xs font-semibold text-[#ecfdf5] transition-colors hover:border-[#00ff66]"
+                >
+                  <Menu className="h-4 w-4 text-[#00ff66]" />
+                  <span className="max-w-[110px] truncate">{activePageLabel}</span>
+                  {totalUnreadInbox > 0 && (
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-[#00ff66]" />
+                  )}
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 text-[#86efac] transition-transform ${
+                      mobileMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {mobileMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-[calc(100%+8px)] z-50 w-64 overflow-hidden rounded-xl border border-[#1e5c31] bg-[#061409] p-1.5 shadow-2xl"
+                  >
+                    <div className="space-y-1">
+                      {(
+                        [
+                          { id: 'tools', label: t.navTools, badge: 0 },
+                          { id: 'send', label: t.navSend, badge: 0 },
+                          { id: 'inbox', label: t.navInbox, badge: totalUnreadInbox },
+                          { id: 'fixes', label: t.navFixes, badge: 0 },
+                        ] as const
+                      ).map((item) => {
+                        const active = activePage === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setActivePage(item.id);
+                              setMobileMenuOpen(false);
+                            }}
+                            className={`flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 py-2 text-left text-xs font-semibold transition-colors ${
+                              active
+                                ? 'bg-[#00ff66] text-[#031207]'
+                                : 'text-[#d1fae5] hover:bg-[#0d2814] hover:text-[#ecfdf5]'
+                            }`}
+                          >
+                            <span>{item.label}</span>
+                            {item.badge > 0 && (
+                              <span
+                                className={`flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums ${
+                                  active
+                                    ? 'bg-[#031207] text-[#00ff66]'
+                                    : 'bg-[#00a884] text-[#111b21]'
+                                }`}
+                              >
+                                {item.badge}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="my-1.5 border-t border-[#184a27]" />
+
+                    <div className="space-y-1">
+                      {!isAppInstalled && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMobileMenuOpen(false);
+                            handleInstallClick();
+                          }}
+                          className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3.5 py-2 text-left text-xs font-semibold text-[#00ff66] hover:bg-[#0d2814]"
+                        >
+                          <MonitorDown className="h-4 w-4" />
+                          <span>{t.installPc}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          setServerDraft(backendUrl);
+                          setServerError('');
+                          setServerModalOpen(true);
+                        }}
+                        className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 py-2 text-left text-xs font-medium text-[#86efac] hover:bg-[#0d2814]"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Server className="h-4 w-4" />
+                          {t.serverUrl}
+                        </span>
+                        <span className="text-[11px] text-[#6ee7a0]/80 tabular-nums">
+                          {t.online}: {onlineCount}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6">
+        <main className="mx-auto w-full max-w-[1440px] flex-1 p-3 sm:p-6">
           {activePage === 'tools' ? (
             <div className="space-y-6">
               {/* Bar Status Koneksi & QR Code */}
@@ -3573,12 +4059,28 @@ export default function App() {
                     </div>
                   </aside>
 
-                  {/* Panel Percakapan Kanan Ala WhatsApp Web */}
+                  {/* Panel Percakapan Kanan Ala WhatsApp Web + Drag & Drop */}
                   <section
+                    onDragEnter={handleInboxDragEnter}
+                    onDragOver={handleInboxDragOver}
+                    onDragLeave={handleInboxDragLeave}
+                    onDrop={handleInboxDrop}
                     className={`${
                       mobileShowChatPanel ? 'flex' : 'hidden lg:flex'
-                    } h-full min-h-0 flex-col overflow-hidden bg-[#222e35]`}
+                    } relative h-full min-h-0 flex-col overflow-hidden bg-[#222e35]`}
                   >
+                    {isDraggingMedia && activeChatId && (
+                      <div className="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#0b141a]/90 p-6 text-center backdrop-blur-sm">
+                        <div className="flex max-w-sm flex-col items-center rounded-2xl border-2 border-dashed border-[#00a884] bg-[#182229] px-6 py-8 shadow-2xl">
+                          <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-[#00a884]/20 text-[#00a884]">
+                            <Upload className="h-7 w-7" />
+                          </div>
+                          <p className="text-sm font-semibold text-[#e9edef]">{t.inboxDropTitle}</p>
+                          <p className="mt-1.5 text-xs text-[#8696a0]">{t.inboxDropSubtitle}</p>
+                        </div>
+                      </div>
+                    )}
+
                     {!activeChatId || !activeChatInfo ? (
                       <div className="flex flex-1 flex-col items-center justify-center border-b-[6px] border-[#00a884] bg-[#222e35] p-8 text-center">
                         <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-full bg-[#111b21] text-[#00a884]">
@@ -3613,13 +4115,13 @@ export default function App() {
                       </div>
                     ) : (
                       <>
-                        {/* Header Chat (#202c33) */}
-                        <div className="flex h-[59px] shrink-0 items-center justify-between gap-3 bg-[#202c33] px-4">
-                          <div className="flex min-w-0 items-center gap-3">
+                        {/* Header Chat (#202c33) dengan Status Online / Terakhir Dilihat */}
+                        <div className="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#202c33] px-3 sm:gap-3 sm:px-4">
+                          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
                             <button
                               type="button"
                               onClick={() => setMobileShowChatPanel(false)}
-                              className="rounded-full p-1.5 text-[#aebac1] hover:bg-[#2a3942] lg:hidden"
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] lg:hidden"
                               aria-label={t.inboxBackToList}
                             >
                               <ChevronLeft className="h-5 w-5" />
@@ -3669,21 +4171,53 @@ export default function App() {
                               <h3 className="truncate text-[15px] font-medium text-[#e9edef]">
                                 {activeChatInfo.name}
                               </h3>
-                              {activeChatInfo.phoneDigits ? (
-                                <a
-                                  href={`https://wa.me/${activeChatInfo.phoneDigits}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-[12px] text-[#8696a0] hover:text-[#00a884] hover:underline tabular-nums"
-                                >
-                                  +{activeChatInfo.phoneDigits}
-                                  <ExternalLink className="h-3 w-3" />
-                                </a>
-                              ) : (
-                                <p className="text-[12px] text-[#8696a0]">
-                                  {activeChatInfo.isGroup ? t.inboxGroup : t.inboxContact}
-                                </p>
-                              )}
+                              {(() => {
+                                const livePresence = chatPresenceMap[activeChatInfo.id];
+                                const presenceStr = activeChatInfo.isGroup
+                                  ? activeChatInfo.participantCount && activeChatInfo.participantCount > 0
+                                    ? `${t.inboxGroup} · ${t.inboxParticipantsCount(activeChatInfo.participantCount)}`
+                                    : t.inboxGroup
+                                  : formatPresenceLabel(livePresence);
+                                const isActiveState = Boolean(
+                                  !activeChatInfo.isGroup &&
+                                    livePresence &&
+                                    (livePresence.isOnline ||
+                                      livePresence.state === 'available' ||
+                                      livePresence.state === 'composing' ||
+                                      livePresence.state === 'recording'),
+                                );
+                                return (
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                                    {presenceStr && (
+                                      <span
+                                        className={`truncate ${
+                                          isActiveState ? 'font-medium text-[#00a884]' : 'text-[#8696a0]'
+                                        }`}
+                                      >
+                                        {presenceStr}
+                                      </span>
+                                    )}
+                                    {presenceStr && activeChatInfo.phoneDigits && (
+                                      <span aria-hidden="true" className="text-[#54656f]">·</span>
+                                    )}
+                                    {activeChatInfo.phoneDigits ? (
+                                      <a
+                                        href={`https://wa.me/${activeChatInfo.phoneDigits}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 text-[#8696a0] hover:text-[#00a884] hover:underline tabular-nums"
+                                      >
+                                        +{activeChatInfo.phoneDigits}
+                                        <ExternalLink className="h-3 w-3" />
+                                      </a>
+                                    ) : !presenceStr ? (
+                                      <span className="text-[#8696a0]">
+                                        {activeChatInfo.isGroup ? t.inboxGroup : t.inboxContact}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                );
+                              })()}
                             </div>
                           </div>
 
@@ -3699,7 +4233,7 @@ export default function App() {
                                 });
                               }}
                               disabled={inboxLoadingMessages}
-                              className="flex h-9 w-9 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef] disabled:opacity-40"
+                              className="flex h-10 w-10 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef] disabled:opacity-40"
                               title={t.inboxReloadMessages}
                             >
                               <RefreshCw className={`h-[18px] w-[18px] ${inboxLoadingMessages ? 'animate-spin' : ''}`} />
@@ -3708,7 +4242,7 @@ export default function App() {
                         </div>
 
                         {/* Area Riwayat Pesan dengan Wallpaper Gelap WhatsApp Web */}
-                        <div className="wa-chat-wallpaper wa-scroll relative min-h-0 flex-1 space-y-1.5 overflow-y-auto px-4 py-4 sm:px-10">
+                        <div className="wa-chat-wallpaper wa-scroll relative min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 py-4 sm:px-10">
                           {inboxHasMore && (
                             <div className="flex justify-center pb-2">
                               <button
@@ -4011,42 +4545,65 @@ export default function App() {
                                         <p className="whitespace-pre-wrap break-words">{msg.body}</p>
                                       )}
 
-                                      <div
-                                        className={`mt-0.5 flex items-center justify-end gap-2 text-[11px] text-[#ffffff99] ${
-                                          isSticker && media?.dataUrl
-                                            ? 'rounded-full bg-[#182229]/85 px-2 py-0.5'
-                                            : ''
-                                        }`}
-                                      >
-                                        {!isCallLog && (
+                                        <div
+                                          className={`mt-0.5 flex flex-wrap items-center justify-end gap-2 text-[11px] text-[#ffffff99] ${
+                                            isSticker && media?.dataUrl
+                                              ? 'rounded-full bg-[#182229]/85 px-2 py-0.5'
+                                              : ''
+                                          }`}
+                                        >
+                                          {!isCallLog && (
+                                            <button
+                                              type="button"
+                                              onClick={() => setInboxReplyTarget(msg)}
+                                              className="inline-flex items-center gap-0.5 text-[#ffffff99] opacity-75 transition sm:opacity-0 sm:group-hover:opacity-100 hover:text-[#e9edef] focus:opacity-100"
+                                              title={t.inboxReplyThis}
+                                            >
+                                              <Reply className="h-3 w-3" />
+                                              {t.inboxReply}
+                                            </button>
+                                          )}
+                                          {msg.fromMe && !isCallLog ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleOpenMessageInfo(msg)}
+                                              title={buildAckTooltip(msg.ack ?? 1, msg.ackMeta)}
+                                              className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[#ffffffb3] transition hover:bg-white/10 hover:text-[#e9edef] tabular-nums"
+                                            >
+                                              <span>{formatMessageTime(msg.timestamp)}</span>
+                                              {renderAckIcon(msg.ack ?? 1, false, msg.ackMeta)}
+                                              <Info className="h-2.5 w-2.5 opacity-60 sm:opacity-0 sm:group-hover:opacity-80" />
+                                            </button>
+                                          ) : (
+                                            <span className="inline-flex items-center gap-0.5 tabular-nums">
+                                              {formatMessageTime(msg.timestamp)}
+                                            </span>
+                                          )}
+                                        </div>
+                                        {msg.fromMe && !isCallLog && idx === inboxMessages.length - 1 && (msg.ackMeta?.readAt || msg.ackMeta?.deliveredAt) && (
                                           <button
                                             type="button"
-                                            onClick={() => setInboxReplyTarget(msg)}
-                                            className="inline-flex items-center gap-0.5 text-[#ffffff99] opacity-0 transition group-hover:opacity-100 hover:text-[#e9edef] focus:opacity-100"
-                                            title={t.inboxReplyThis}
+                                            onClick={() => handleOpenMessageInfo(msg)}
+                                            className="mt-0.5 block w-full text-right text-[10px] text-[#ffffff80] hover:text-[#e9edef] tabular-nums"
                                           >
-                                            <Reply className="h-3 w-3" />
-                                            {t.inboxReply}
+                                            {msg.ackMeta?.readAt
+                                              ? `${t.inboxReadAtLabel} ${formatClockOnly(msg.ackMeta.readAt, lang)}`
+                                              : `${t.inboxDeliveredAtLabel} ${formatClockOnly(msg.ackMeta?.deliveredAt, lang)}`}
                                           </button>
                                         )}
-                                        <span className="inline-flex items-center gap-0.5 tabular-nums">
-                                          {formatMessageTime(msg.timestamp)}
-                                          {msg.fromMe && !isCallLog && renderAckIcon(msg.ack ?? 1)}
-                                        </span>
                                       </div>
                                     </div>
                                   </div>
-                                </div>
-                              );
-                            })
-                          )}
-                          <div ref={inboxEndRef} />
-                        </div>
+                                );
+                              })
+                            )}
+                            <div ref={inboxEndRef} />
+                          </div>
 
                         {/* Bar Composer Balasan & Media (#202c33) */}
                         <form
                           onSubmit={handleSendInboxReply}
-                          className="relative shrink-0 space-y-2 bg-[#202c33] px-4 py-2.5"
+                          className="relative shrink-0 space-y-2 bg-[#202c33] px-3 py-2.5 sm:px-4"
                         >
                           <input
                             ref={attachImageInputRef}
@@ -4110,49 +4667,96 @@ export default function App() {
                           )}
 
                           {stagedAttachment && (
-                            <div className="flex items-center justify-between gap-3 rounded-lg border border-[#2f3d45] bg-[#182229] px-3 py-2">
-                              <div className="flex min-w-0 items-center gap-3">
-                                {stagedAttachment.kind === 'image' && stagedAttachment.previewUrl ? (
-                                  <img
-                                    src={stagedAttachment.previewUrl}
-                                    alt={stagedAttachment.filename}
-                                    className="h-12 w-12 shrink-0 rounded object-cover"
-                                  />
-                                ) : stagedAttachment.kind === 'video' && stagedAttachment.previewUrl ? (
+                            <div className="rounded-xl border border-[#2f3d45] bg-[#182229] p-3">
+                              <div className="mb-2 flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#00a884]">
+                                  {t.inboxPreviewTitle}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setStagedAttachment(null)}
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[#8696a0] hover:bg-[#2a3942] hover:text-[#e9edef]"
+                                  title={t.inboxCancelMedia}
+                                  aria-label={t.inboxCancelMedia}
+                                >
+                                  <X className="h-4 w-4" />
+                                </button>
+                              </div>
+                              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                                {stagedAttachment.originalKind === 'image' && stagedAttachment.previewUrl ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openPhotoPreview(
+                                        [
+                                          {
+                                            url: stagedAttachment.previewUrl as string,
+                                            label: stagedAttachment.filename,
+                                            subtitle: `${(stagedAttachment.sizeBytes / 1024).toFixed(1)} KB`,
+                                            allowDataImage: true,
+                                          },
+                                        ],
+                                        0,
+                                      )
+                                    }
+                                    title={t.inboxZoomPhoto}
+                                    className="w-fit shrink-0 cursor-zoom-in overflow-hidden rounded-lg border border-[#2f3d45]"
+                                  >
+                                    <img
+                                      src={stagedAttachment.previewUrl}
+                                      alt={stagedAttachment.filename}
+                                      className="max-h-36 max-w-[220px] object-contain"
+                                    />
+                                  </button>
+                                ) : stagedAttachment.originalKind === 'video' && stagedAttachment.previewUrl ? (
                                   <video
                                     src={stagedAttachment.previewUrl}
-                                    className="h-12 w-16 shrink-0 rounded bg-black object-cover"
+                                    controls
+                                    preload="metadata"
+                                    className="max-h-40 max-w-full rounded-lg border border-[#2f3d45] bg-black sm:max-w-[240px]"
                                   />
-                                ) : (stagedAttachment.kind === 'audio' || stagedAttachment.kind === 'voice') &&
+                                ) : (stagedAttachment.originalKind === 'audio' || stagedAttachment.originalKind === 'voice') &&
                                   stagedAttachment.previewUrl ? (
                                   <audio
                                     src={stagedAttachment.previewUrl}
                                     controls
-                                    className="h-9 max-w-[230px] shrink-0"
+                                    className="h-10 max-w-full sm:max-w-[260px]"
                                   />
                                 ) : (
-                                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#00a884]/20 text-[#00a884]">
-                                    <FileText className="h-5 w-5" />
+                                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[#00a884]/20 text-[#00a884]">
+                                    <FileText className="h-6 w-6" />
                                   </div>
                                 )}
-                                <div className="min-w-0">
+                                <div className="min-w-0 flex-1 space-y-1.5">
                                   <p className="truncate text-[13px] font-medium text-[#e9edef]">
                                     {stagedAttachment.filename}
                                   </p>
                                   <p className="text-[11px] text-[#8696a0] tabular-nums">
                                     {(stagedAttachment.sizeBytes / 1024).toFixed(1)} KB · {stagedAttachment.mimetype}
                                   </p>
+                                  {(stagedAttachment.originalKind === 'image' ||
+                                    stagedAttachment.originalKind === 'video') && (
+                                    <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] text-[#d1d7db] hover:text-[#e9edef]">
+                                      <input
+                                        type="checkbox"
+                                        checked={stagedAttachment.kind === 'document'}
+                                        onChange={(e) =>
+                                          setStagedAttachment((prev) =>
+                                            prev
+                                              ? {
+                                                  ...prev,
+                                                  kind: e.target.checked ? 'document' : prev.originalKind,
+                                                }
+                                              : prev,
+                                          )
+                                        }
+                                        className="h-3.5 w-3.5 rounded accent-[#00a884]"
+                                      />
+                                      <span>{t.inboxSendAsDocToggle}</span>
+                                    </label>
+                                  )}
                                 </div>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => setStagedAttachment(null)}
-                                className="shrink-0 rounded-full p-1 text-[#8696a0] hover:bg-[#2a3942] hover:text-[#e9edef]"
-                                title={t.inboxCancelMedia}
-                                aria-label={t.inboxCancelMedia}
-                              >
-                                <X className="h-4 w-4" />
-                              </button>
                             </div>
                           )}
 
@@ -4245,6 +4849,7 @@ export default function App() {
                                 rows={1}
                                 value={inboxReplyText}
                                 onChange={(e) => setInboxReplyText(e.target.value)}
+                                onPaste={handleComposerPaste}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter' && !e.shiftKey) {
                                     e.preventDefault();
@@ -4779,6 +5384,157 @@ export default function App() {
           </div>
         );
       })()}
+
+      {/* Dialog Info Pesan (Centang Biru & Abu-Abu — Waktu Tersampaikan & Dibaca) */}
+      {messageInfoModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="msgInfoTitle"
+          onClick={() => setMessageInfoModal(null)}
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-xl border border-[#2f3d45] bg-[#111b21] text-[#e9edef] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#222e35] bg-[#202c33] px-4 py-3">
+              <h3 id="msgInfoTitle" className="text-sm font-semibold text-[#e9edef]">
+                {t.inboxMsgInfoTitle}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setMessageInfoModal(null)}
+                aria-label={t.close}
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="max-h-[75vh] space-y-4 overflow-y-auto p-4">
+              {/* Preview pesan */}
+              <div className="rounded-lg bg-[#005c4b] px-3 py-2 text-[13px] text-[#e9edef]">
+                <p className="line-clamp-3 whitespace-pre-wrap break-words">
+                  {messageInfoModal.message.body || `[${messageInfoModal.message.type}]`}
+                </p>
+                <div className="mt-1 flex items-center justify-end gap-1.5 text-[11px] text-[#ffffff99] tabular-nums">
+                  <span>{formatReceiptDateTime(messageInfoModal.message.timestamp, lang)}</span>
+                  {renderAckIcon(messageInfoModal.ackMeta?.ack ?? messageInfoModal.message.ack ?? 1, false, messageInfoModal.ackMeta)}
+                </div>
+              </div>
+
+              {messageInfoModal.loading && (
+                <div className="flex items-center gap-2 rounded-lg bg-[#202c33] px-3 py-2 text-xs text-[#aebac1]">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#00a884]" />
+                  <span>{t.inboxLoadingMsgInfo}</span>
+                </div>
+              )}
+
+              {messageInfoModal.error && (
+                <div className="rounded-lg border border-red-500/40 bg-red-950/50 px-3 py-2 text-xs text-red-200">
+                  {messageInfoModal.error}
+                </div>
+              )}
+
+              {/* Ringkasan status 3 tahap */}
+              <div className="space-y-2 rounded-xl border border-[#222e35] bg-[#182229] p-3">
+                <div className="flex items-center justify-between gap-3 py-1">
+                  <div className="flex items-center gap-2.5 text-xs">
+                    <CheckCheck className="h-4 w-4 text-[#53bdeb]" />
+                    <span className="font-medium text-[#e9edef]">{t.inboxReadAtLabel}</span>
+                  </div>
+                  <span className="text-xs text-[#aebac1] tabular-nums">
+                    {messageInfoModal.ackMeta?.readAt
+                      ? formatReceiptDateTime(messageInfoModal.ackMeta.readAt, lang)
+                      : t.inboxWaitingReceipt}
+                  </span>
+                </div>
+
+                <div className="border-t border-[#222e35]" />
+
+                <div className="flex items-center justify-between gap-3 py-1">
+                  <div className="flex items-center gap-2.5 text-xs">
+                    <CheckCheck className="h-4 w-4 text-[#9ca9b0]" />
+                    <span className="font-medium text-[#e9edef]">{t.inboxDeliveredAtLabel}</span>
+                  </div>
+                  <span className="text-xs text-[#aebac1] tabular-nums">
+                    {messageInfoModal.ackMeta?.deliveredAt
+                      ? formatReceiptDateTime(messageInfoModal.ackMeta.deliveredAt, lang)
+                      : t.inboxWaitingReceipt}
+                  </span>
+                </div>
+
+                <div className="border-t border-[#222e35]" />
+
+                <div className="flex items-center justify-between gap-3 py-1">
+                  <div className="flex items-center gap-2.5 text-xs">
+                    <Check className="h-4 w-4 text-[#8696a0]" />
+                    <span className="font-medium text-[#e9edef]">{t.inboxSentAtLabel}</span>
+                  </div>
+                  <span className="text-xs text-[#aebac1] tabular-nums">
+                    {formatReceiptDateTime(
+                      messageInfoModal.ackMeta?.sentAt ?? messageInfoModal.message.timestamp,
+                      lang,
+                    ) || '-'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Detail per penerima (khusus grup bila tersedia) */}
+              {(messageInfoModal.read.length > 0 || messageInfoModal.played.length > 0) && (
+                <div className="space-y-1.5 rounded-xl border border-[#222e35] bg-[#182229] p-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#53bdeb]">
+                    {t.inboxReadByRecipients}
+                  </p>
+                  <div className="divide-y divide-[#222e35]">
+                    {[...messageInfoModal.read, ...messageInfoModal.played].slice(0, 15).map((r, i) => (
+                      <div key={`${r.id}-${i}`} className="flex items-center justify-between py-1.5 text-xs">
+                        <span className="truncate text-[#e9edef] tabular-nums">
+                          +{r.id.split('@')[0] || r.id}
+                        </span>
+                        <span className="shrink-0 text-[#8696a0] tabular-nums">
+                          {formatReceiptDateTime(r.t, lang) || '-'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {messageInfoModal.readRemaining > 0 && (
+                    <p className="pt-1 text-[11px] text-[#8696a0]">
+                      {t.inboxRemainingCount(messageInfoModal.readRemaining)}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {messageInfoModal.delivery.length > 0 && (
+                <div className="space-y-1.5 rounded-xl border border-[#222e35] bg-[#182229] p-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9ca9b0]">
+                    {t.inboxDeliveredToRecipients}
+                  </p>
+                  <div className="divide-y divide-[#222e35]">
+                    {messageInfoModal.delivery.slice(0, 15).map((r, i) => (
+                      <div key={`${r.id}-${i}`} className="flex items-center justify-between py-1.5 text-xs">
+                        <span className="truncate text-[#e9edef] tabular-nums">
+                          +{r.id.split('@')[0] || r.id}
+                        </span>
+                        <span className="shrink-0 text-[#8696a0] tabular-nums">
+                          {formatReceiptDateTime(r.t, lang) || '-'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {messageInfoModal.deliveryRemaining > 0 && (
+                    <p className="pt-1 text-[11px] text-[#8696a0]">
+                      {t.inboxRemainingCount(messageInfoModal.deliveryRemaining)}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Indikator Mode Offline */}
       {!isOnline && (

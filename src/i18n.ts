@@ -214,6 +214,29 @@ export interface TranslationDict {
   inboxSendMessage: string;
   inboxToday: string;
   inboxYesterday: string;
+  menuLabel: string;
+  inboxDropTitle: string;
+  inboxDropSubtitle: string;
+  inboxSendAsDocToggle: string;
+  inboxFileUnsupported: string;
+  inboxPreviewTitle: string;
+  inboxOnlineNow: string;
+  inboxTypingNow: string;
+  inboxRecordingVoiceNow: string;
+  inboxLastSeenToday: (time: string) => string;
+  inboxLastSeenYesterday: (time: string) => string;
+  inboxLastSeenDate: (dateTime: string) => string;
+  inboxParticipantsCount: (n: number) => string;
+  inboxMsgInfoTitle: string;
+  inboxSentAtLabel: string;
+  inboxDeliveredAtLabel: string;
+  inboxReadAtLabel: string;
+  inboxWaitingReceipt: string;
+  inboxLoadingMsgInfo: string;
+  inboxViewMsgInfo: string;
+  inboxReadByRecipients: string;
+  inboxDeliveredToRecipients: string;
+  inboxRemainingCount: (n: number) => string;
   fixesRunTitle: string;
   fixesRunIntro: string;
   fixesStandaloneIntro: string;
@@ -463,6 +486,29 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     inboxSendMessage: 'Kirim pesan',
     inboxToday: 'Hari Ini',
     inboxYesterday: 'Kemarin',
+    menuLabel: 'Menu',
+    inboxDropTitle: 'Lepaskan file di sini untuk pratinjau & kirim',
+    inboxDropSubtitle: 'Mendukung foto, video, pesan suara/audio, atau dokumen (maks. 20 MB)',
+    inboxSendAsDocToggle: 'Kirim sebagai dokumen',
+    inboxFileUnsupported: 'Format file tidak didukung atau berisiko (SVG/HTML ditolak).',
+    inboxPreviewTitle: 'Pratinjau Lampiran',
+    inboxOnlineNow: 'online',
+    inboxTypingNow: 'sedang mengetik...',
+    inboxRecordingVoiceNow: 'sedang merekam suara...',
+    inboxLastSeenToday: (time) => `terakhir dilihat hari ini pukul ${time}`,
+    inboxLastSeenYesterday: (time) => `terakhir dilihat kemarin pukul ${time}`,
+    inboxLastSeenDate: (dateTime) => `terakhir dilihat ${dateTime}`,
+    inboxParticipantsCount: (n) => `${n} peserta`,
+    inboxMsgInfoTitle: 'Info Pesan',
+    inboxSentAtLabel: 'Terkirim ke server',
+    inboxDeliveredAtLabel: 'Tersampaikan',
+    inboxReadAtLabel: 'Dilihat / Dibaca',
+    inboxWaitingReceipt: 'Menunggu konfirmasi penerima',
+    inboxLoadingMsgInfo: 'Memuat info waktu pengiriman...',
+    inboxViewMsgInfo: 'Lihat info waktu terkirim & dibaca',
+    inboxReadByRecipients: 'Dibaca oleh',
+    inboxDeliveredToRecipients: 'Tersampaikan ke',
+    inboxRemainingCount: (n) => `dan ${n} peserta lain menunggu`,
     fixesRunTitle: 'Cara Menjalankan Otomatis (Windows / Linux / macOS)',
     fixesRunIntro: 'Di proyek utama, cukup jalankan perintah berikut. Skrip otomatis mendeteksi OS dan browser bawaan (Chrome, Edge, Brave, atau Chromium), memasang modul WhatsApp jika belum ada, dan mengompilasi ulang seluruh kode:',
     fixesStandaloneIntro: 'Jika Anda memakai 3 file terpisah di bawah ini (folder fixed-standalone), masuk dulu ke folder tersebut lalu jalankan npm install && npm start. Setelah berjalan, buka http://localhost:3000 langsung di browser komputer Anda, atau klik URL Server lalu pilih Pakai localhost:3000.',
@@ -710,6 +756,29 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     inboxSendMessage: 'Send message',
     inboxToday: 'Today',
     inboxYesterday: 'Yesterday',
+    menuLabel: 'Menu',
+    inboxDropTitle: 'Drop files here to preview & send',
+    inboxDropSubtitle: 'Supports photos, videos, voice/audio notes, or documents (max. 20 MB)',
+    inboxSendAsDocToggle: 'Send as document',
+    inboxFileUnsupported: 'Unsupported or unsafe file format (SVG/HTML blocked).',
+    inboxPreviewTitle: 'Attachment Preview',
+    inboxOnlineNow: 'online',
+    inboxTypingNow: 'typing...',
+    inboxRecordingVoiceNow: 'recording audio...',
+    inboxLastSeenToday: (time) => `last seen today at ${time}`,
+    inboxLastSeenYesterday: (time) => `last seen yesterday at ${time}`,
+    inboxLastSeenDate: (dateTime) => `last seen ${dateTime}`,
+    inboxParticipantsCount: (n) => `${n} participants`,
+    inboxMsgInfoTitle: 'Message Info',
+    inboxSentAtLabel: 'Sent to server',
+    inboxDeliveredAtLabel: 'Delivered',
+    inboxReadAtLabel: 'Read / Viewed',
+    inboxWaitingReceipt: 'Waiting for recipient receipt',
+    inboxLoadingMsgInfo: 'Loading delivery & read receipts...',
+    inboxViewMsgInfo: 'View delivery & read timestamps',
+    inboxReadByRecipients: 'Read by',
+    inboxDeliveredToRecipients: 'Delivered to',
+    inboxRemainingCount: (n) => `and ${n} more remaining`,
     fixesRunTitle: 'Quick Automatic Setup (Windows / Linux / macOS)',
     fixesRunIntro: 'In the main project, simply run these commands. The script detects your OS and installed browser (Chrome, Edge, Brave, or Chromium), installs the WhatsApp module if missing, and rebuilds the app:',
     fixesStandaloneIntro: 'If you use the 3 standalone files below (fixed-standalone folder), enter that folder and run npm install && npm start. Once running, open http://localhost:3000 directly or click Server URL and choose Use localhost:3000.',

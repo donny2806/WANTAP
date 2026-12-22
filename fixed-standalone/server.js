@@ -266,6 +266,8 @@ const profilePicCache = new Map();
 const PROFILE_PIC_TTL_MS = 10 * 60 * 1000;
 const PROFILE_PIC_MISS_TTL_MS = 30 * 1000;
 const MAX_CACHE_ENTRIES = 300;
+const messageAckMetaMap = new Map();
+const MAX_ACK_META_ENTRIES = 5000;
 const recentCallLogs = [];
 const MAX_CALL_LOG_ENTRIES = 150;
 const IGNORED_INBOX_MSG_TYPES = new Set([
@@ -275,6 +277,198 @@ const IGNORED_INBOX_MSG_TYPES = new Set([
   'gp2',
   'broadcast_notification',
 ]);
+
+function normalizeUnixSec(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n > 1e12 ? Math.floor(n / 1000) : Math.floor(n);
+}
+
+function recordMessageAckMeta(messageId, ack, eventTimestamp = null, msgSentTimestamp = null) {
+  const existing = messageAckMetaMap.get(messageId) || {
+    ack: 0,
+    sentAt: null,
+    deliveredAt: null,
+    readAt: null,
+  };
+  const evTs = normalizeUnixSec(eventTimestamp);
+  const msgTs = normalizeUnixSec(msgSentTimestamp);
+  const next = {
+    ack: Math.max(existing.ack, ack),
+    sentAt: existing.sentAt != null ? existing.sentAt : (ack >= 1 ? (msgTs != null ? msgTs : evTs) : null),
+    deliveredAt: existing.deliveredAt != null ? existing.deliveredAt : (ack >= 2 ? evTs : null),
+    readAt: existing.readAt != null ? existing.readAt : (ack >= 3 ? evTs : null),
+  };
+  if (ack >= 3 && !next.readAt && evTs) next.readAt = evTs;
+  if (ack >= 2 && !next.deliveredAt && evTs) next.deliveredAt = evTs;
+  if (ack >= 1 && !next.sentAt && (msgTs || evTs)) next.sentAt = msgTs != null ? msgTs : evTs;
+
+  if (!messageAckMetaMap.has(messageId) && messageAckMetaMap.size >= MAX_ACK_META_ENTRIES) {
+    const oldestKey = messageAckMetaMap.keys().next().value;
+    if (oldestKey) messageAckMetaMap.delete(oldestKey);
+  }
+  messageAckMetaMap.set(messageId, next);
+  return next;
+}
+
+function mapReceiptList(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList
+    .map((item) => {
+      const rawId =
+        typeof (item && item.id) === 'string'
+          ? item.id
+          : item && item.id && typeof item.id._serialized === 'string'
+            ? item.id._serialized
+            : item && item.id && typeof item.id.user === 'string'
+              ? `${item.id.user}@c.us`
+              : '';
+      const t = normalizeUnixSec(item && item.t) || 0;
+      return { id: rawId, t };
+    })
+    .filter((r) => Boolean(r.id) || r.t > 0)
+    .sort((a, b) => a.t - b.t);
+}
+
+async function extractMetaFromMsgInfo(msg) {
+  const id = String((msg && msg.id && msg.id._serialized) || '');
+  if (!id || !msg.fromMe || typeof msg.getInfo !== 'function') return null;
+  try {
+    const info = await withTimeout(msg.getInfo(), 1800, 'msg.getInfo');
+    if (!info) return null;
+    const delivery = mapReceiptList(info.delivery);
+    const read = mapReceiptList(info.read);
+    const played = mapReceiptList(info.played);
+    const firstDeliv = delivery.find((r) => r.t > 0);
+    const firstRead = read.find((r) => r.t > 0) || played.find((r) => r.t > 0);
+    const earliestDelivery = firstDeliv ? firstDeliv.t : null;
+    const earliestRead = firstRead ? firstRead.t : null;
+    const ack = typeof msg.ack === 'number' ? msg.ack : 1;
+    const base = recordMessageAckMeta(id, ack, null, msg.timestamp != null ? msg.timestamp : null);
+    const merged = {
+      ack: Math.max(base.ack, earliestRead ? 3 : earliestDelivery ? 2 : ack),
+      sentAt: base.sentAt != null ? base.sentAt : normalizeUnixSec(msg.timestamp),
+      deliveredAt: earliestDelivery != null ? earliestDelivery : (base.deliveredAt != null ? base.deliveredAt : earliestRead),
+      readAt: earliestRead != null ? earliestRead : base.readAt,
+    };
+    messageAckMetaMap.set(id, merged);
+    return {
+      ackMeta: merged,
+      delivery,
+      read,
+      played,
+      deliveryRemaining: Number(info.deliveryRemaining || 0),
+      readRemaining: Number(info.readRemaining || 0),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchContactPresence(targetJid) {
+  if (!client || !isClientReady || !client.pupPage || !targetJid || targetJid.endsWith('@g.us')) {
+    return null;
+  }
+  try {
+    const presence = await withTimeout(
+      client.pupPage.evaluate(async (jid) => {
+        const safeReq = (mod) => {
+          try {
+            return typeof window.require === 'function' ? window.require(mod) : null;
+          } catch {
+            return null;
+          }
+        };
+        const widFactory = safeReq('WAWebWidFactory') || (window.Store && window.Store.WidFactory) || null;
+        const presCollMod = safeReq('WAWebPresenceCollection');
+        const presenceStore =
+          (window.Store && window.Store.Presence) ||
+          (presCollMod && presCollMod.PresenceCollection) ||
+          null;
+        const presenceBridge = safeReq('WAWebPresenceBridge') || null;
+        const chatPresenceBridge = safeReq('WAWebChatPresenceBridge') || null;
+        if (!presenceStore) return null;
+
+        let wid = jid;
+        if (widFactory && typeof widFactory.createWid === 'function') {
+          try {
+            wid = widFactory.createWid(jid);
+          } catch {
+            wid = jid;
+          }
+        }
+
+        const readEntry = () => {
+          try {
+            if (typeof presenceStore.get === 'function') {
+              return presenceStore.get(wid) || presenceStore.get(jid) || null;
+            }
+          } catch {
+            // Abaikan
+          }
+          return null;
+        };
+
+        let entry = readEntry();
+        if (!entry || !entry.hasData) {
+          try {
+            if (presenceBridge && typeof presenceBridge.subscribePresence === 'function') {
+              await Promise.race([
+                presenceBridge.subscribePresence(wid),
+                new Promise((r) => setTimeout(r, 900)),
+              ]);
+            } else if (chatPresenceBridge && typeof chatPresenceBridge.subscribePresence === 'function') {
+              await Promise.race([
+                chatPresenceBridge.subscribePresence(wid),
+                new Promise((r) => setTimeout(r, 900)),
+              ]);
+            } else if (typeof presenceStore.find === 'function') {
+              entry = (await Promise.race([
+                presenceStore.find(wid),
+                new Promise((r) => setTimeout(() => r(null), 900)),
+              ])) || entry;
+            }
+          } catch {
+            // Opsional
+          }
+          entry = readEntry() || entry;
+        }
+        if (!entry) return null;
+
+        const chatstate = entry.chatstate || null;
+        const rawType = String(
+          (chatstate && chatstate.type) || entry.type || (entry.isOnline ? 'available' : 'unavailable'),
+        ).toLowerCase();
+        const rawLastSeen = Number(
+          (chatstate && chatstate.t != null ? chatstate.t : (entry.t != null ? entry.t : entry.lastSeen)) || 0,
+        );
+        const isOnline = Boolean(
+          entry.isOnline || rawType === 'available' || rawType === 'composing' || rawType === 'recording',
+        );
+        const state =
+          rawType === 'composing'
+            ? 'composing'
+            : rawType === 'recording'
+              ? 'recording'
+              : isOnline
+                ? 'available'
+                : 'unavailable';
+        const lastSeen =
+          Number.isFinite(rawLastSeen) && rawLastSeen > 0
+            ? rawLastSeen > 1e12
+              ? Math.floor(rawLastSeen / 1000)
+              : Math.floor(rawLastSeen)
+            : null;
+        return { isOnline, state, lastSeen };
+      }, targetJid),
+      2500,
+      'pupPage.presence',
+    );
+    return presence;
+  } catch {
+    return null;
+  }
+}
 
 function upsertRecentCallLog(entry) {
   if (!entry || !entry.chatId) return;
@@ -744,15 +938,21 @@ async function serializeChat(chat, fetchAvatar = true) {
         ? lastMsg.ack
         : 1
       : null;
+  const participantCount =
+    isGroup && Array.isArray(chat.participants) ? chat.participants.length : null;
+  const lastMessageId =
+    lastMsg && lastMsg.id && lastMsg.id._serialized ? String(lastMsg.id._serialized) : null;
 
   return {
     id,
     name: displayName,
     phoneDigits,
     isGroup,
+    participantCount,
     profilePicUrl,
     unreadCount: Number(chat.unreadCount || 0),
     timestamp,
+    lastMessageId,
     lastMessagePreview: getMessagePreviewText(lastMsg),
     lastMessageFromMe: Boolean(lastMsg && lastMsg.fromMe),
     lastMessageAck,
@@ -802,15 +1002,18 @@ async function serializeMessage(msg, chatId) {
 
   const callInfo = extractCallInfo(msg);
   const ack = typeof msg.ack === 'number' ? msg.ack : fromMe ? 1 : 0;
+  const msgTs = Number(msg.timestamp || Math.floor(Date.now() / 1000));
+  const ackMeta = fromMe ? recordMessageAckMeta(id, ack, null, msgTs) : null;
 
   return {
     id,
     chatId,
     body: typeof msg.body === 'string' ? msg.body : '',
     fromMe,
-    timestamp: Number(msg.timestamp || Math.floor(Date.now() / 1000)),
+    timestamp: msgTs,
     type,
     ack,
+    ackMeta,
     hasMedia: Boolean(msg.hasMedia || ['image', 'video', 'audio', 'ptt', 'sticker', 'document'].includes(type)),
     senderName,
     senderPhone,
@@ -1107,6 +1310,9 @@ async function initializeWhatsAppClient({ forceRestart = false } = {}) {
     cancelActiveScan('Koneksi WhatsApp terputus.');
     cancelActiveSend('Koneksi WhatsApp terputus.');
     profilePicCache.clear();
+    if (isLogout) {
+      messageAckMetaMap.clear();
+    }
     isClientReady = false;
     isInitializingClient = false;
     latestQrDataUrl = null;
@@ -1140,27 +1346,32 @@ async function initializeWhatsAppClient({ forceRestart = false } = {}) {
         const cachedEntry = profilePicCache.get(chatId);
         const callInfo = extractCallInfo(msg);
         const ack = typeof msg.ack === 'number' ? msg.ack : msg.fromMe ? 1 : 0;
+        const msgId = String((msg.id && msg.id._serialized) || `${timestamp}-${Math.random().toString(36).slice(2, 8)}`);
+        const ackMeta = msg.fromMe ? recordMessageAckMeta(msgId, ack, null, timestamp) : null;
         io.emit('inbox_incoming_message', {
           chat: {
             id: chatId,
             name: phoneDigits ? `+${phoneDigits}` : chatId.split('@')[0] || 'Kontak WhatsApp',
             phoneDigits,
             isGroup,
+            participantCount: null,
             profilePicUrl: cachedEntry ? cachedEntry.url : null,
             unreadCount: msg.fromMe ? 0 : 1,
             timestamp,
+            lastMessageId: msgId,
             lastMessagePreview: getMessagePreviewText(msg),
             lastMessageFromMe: Boolean(msg.fromMe),
             lastMessageAck: msg.fromMe ? ack : null,
           },
           message: {
-            id: String((msg.id && msg.id._serialized) || `${timestamp}-${Math.random().toString(36).slice(2, 8)}`),
+            id: msgId,
             chatId,
             body: typeof msg.body === 'string' ? msg.body : '',
             fromMe: Boolean(msg.fromMe),
             timestamp,
             type,
             ack,
+            ackMeta,
             hasMedia: Boolean(msg.hasMedia || ['image', 'video', 'audio', 'ptt', 'sticker', 'document'].includes(type)),
             senderName: '',
             senderPhone: phoneDigits,
@@ -1194,20 +1405,24 @@ async function initializeWhatsAppClient({ forceRestart = false } = {}) {
               : resolvedChatId.split('@')[0] || 'Kontak WhatsApp',
             phoneDigits: extractPhoneDigitsFromChatId(resolvedChatId, resolvedChatId.endsWith('@g.us')),
             isGroup: resolvedChatId.endsWith('@g.us'),
+            participantCount: null,
             profilePicUrl: await getCachedProfilePicUrl(resolvedChatId),
             unreadCount: msg.fromMe ? 0 : 1,
             timestamp: serializedMsg.timestamp,
+            lastMessageId: serializedMsg.id,
             lastMessagePreview: getMessagePreviewText(msg),
             lastMessageFromMe: Boolean(msg.fromMe),
             lastMessageAck: msg.fromMe ? serializedMsg.ack : null,
           };
       if (!serializedChat.lastMessagePreview) {
+        serializedChat.lastMessageId = serializedMsg.id;
         serializedChat.lastMessagePreview = getMessagePreviewText(msg);
         serializedChat.lastMessageFromMe = Boolean(msg.fromMe);
         serializedChat.lastMessageAck = msg.fromMe ? serializedMsg.ack : null;
       }
       if (serializedMsg.timestamp >= serializedChat.timestamp) {
         serializedChat.timestamp = serializedMsg.timestamp;
+        serializedChat.lastMessageId = serializedMsg.id;
         serializedChat.lastMessagePreview = getMessagePreviewText(msg);
         serializedChat.lastMessageFromMe = Boolean(msg.fromMe);
         serializedChat.lastMessageAck = msg.fromMe ? serializedMsg.ack : null;
@@ -1242,7 +1457,20 @@ async function initializeWhatsAppClient({ forceRestart = false } = {}) {
     const messageId = String((msg.id && msg.id._serialized) || '');
     const ack = typeof rawAck === 'number' ? rawAck : Number(rawAck != null ? rawAck : msg.ack || 0);
     if (!chatId || !messageId || !Number.isFinite(ack)) return;
-    io.emit('inbox_message_ack', { chatId, messageId, ack });
+    const ackMeta = recordMessageAckMeta(
+      messageId,
+      ack,
+      Math.floor(Date.now() / 1000),
+      msg.timestamp != null ? msg.timestamp : null,
+    );
+    io.emit('inbox_message_ack', {
+      chatId,
+      messageId,
+      ack,
+      sentAt: ackMeta.sentAt,
+      deliveredAt: ackMeta.deliveredAt,
+      readAt: ackMeta.readAt,
+    });
   });
 
   instance.on('call', async (rawCall) => {
@@ -2064,9 +2292,11 @@ io.on('connection', (socket) => {
             name: `+${formattedDigits}`,
             phoneDigits: formattedDigits,
             isGroup: false,
+            participantCount: null,
             profilePicUrl,
             unreadCount: 0,
             timestamp: Math.floor(Date.now() / 1000),
+            lastMessageId: null,
             lastMessagePreview: '',
             lastMessageFromMe: false,
             lastMessageAck: null,
@@ -2079,8 +2309,23 @@ io.on('connection', (socket) => {
         try { rawMessages = await chatObj.fetchMessages({ limit }); } catch { rawMessages = []; }
       }
       rawMessages.sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
-      const messages = await Promise.all(rawMessages.map((m) => serializeMessage(m, resolvedJid)));
-      socket.emit('inbox_messages', { chatId: resolvedJid, chat: chatSummary, messages, limit, hasMore: rawMessages.length >= limit });
+      const [messages, presence] = await Promise.all([
+        Promise.all(rawMessages.map((m) => serializeMessage(m, resolvedJid))),
+        fetchContactPresence(resolvedJid),
+      ]);
+      const newestOutgoingRaw = [...rawMessages].reverse().find((m) => m.fromMe);
+      if (newestOutgoingRaw) {
+        const infoRes = await extractMetaFromMsgInfo(newestOutgoingRaw);
+        if (infoRes) {
+          const newestId = newestOutgoingRaw.id && newestOutgoingRaw.id._serialized;
+          const target = messages.find((m) => m.id === newestId);
+          if (target) {
+            target.ackMeta = infoRes.ackMeta;
+            target.ack = Math.max(target.ack, infoRes.ackMeta.ack);
+          }
+        }
+      }
+      socket.emit('inbox_messages', { chatId: resolvedJid, chat: chatSummary, messages, presence, limit, hasMore: rawMessages.length >= limit });
     } catch (err) {
       socket.emit('inbox_messages', { chatId: '', messages: [], limit: 40, hasMore: false, error: `Gagal membuka chat: ${err.message}` });
     }
@@ -2105,12 +2350,91 @@ io.on('connection', (socket) => {
         return;
       }
       if (typeof chatObj.sendSeen === 'function') chatObj.sendSeen().catch(() => {});
-      const [chatSummary, rawMessages] = await Promise.all([serializeChat(chatObj, true), chatObj.fetchMessages({ limit })]);
+      const [chatSummary, rawMessages, presence] = await Promise.all([
+        serializeChat(chatObj, true),
+        chatObj.fetchMessages({ limit }),
+        fetchContactPresence(chatId),
+      ]);
       rawMessages.sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
       const messages = await Promise.all(rawMessages.map((m) => serializeMessage(m, chatId)));
-      socket.emit('inbox_messages', { chatId, chat: chatSummary, messages, limit, hasMore: rawMessages.length >= limit });
+      const newestOutgoingRaw = [...rawMessages].reverse().find((m) => m.fromMe);
+      if (newestOutgoingRaw) {
+        const infoRes = await extractMetaFromMsgInfo(newestOutgoingRaw);
+        if (infoRes) {
+          const newestId = newestOutgoingRaw.id && newestOutgoingRaw.id._serialized;
+          const target = messages.find((m) => m.id === newestId);
+          if (target) {
+            target.ackMeta = infoRes.ackMeta;
+            target.ack = Math.max(target.ack, infoRes.ackMeta.ack);
+          }
+        }
+      }
+      socket.emit('inbox_messages', { chatId, chat: chatSummary, messages, presence, limit, hasMore: rawMessages.length >= limit });
     } catch (err) {
       socket.emit('inbox_messages', { chatId, messages: [], limit, hasMore: false, error: `Gagal memuat riwayat pesan: ${err.message}` });
+    }
+  });
+
+  socket.on('inbox_get_presence', async (payload = {}) => {
+    const chatId = typeof payload.chatId === 'string' ? payload.chatId : '';
+    if (!client || !isClientReady || !isValidChatId(chatId)) return;
+    const presence = await fetchContactPresence(chatId);
+    if (presence) {
+      socket.emit('inbox_presence_update', { chatId, presence });
+    }
+  });
+
+  socket.on('inbox_get_message_info', async (payload = {}) => {
+    const chatId = typeof payload.chatId === 'string' ? payload.chatId : '';
+    const messageId = typeof payload.messageId === 'string' ? payload.messageId : '';
+    if (!client || !isClientReady) {
+      socket.emit('inbox_message_info', { chatId, messageId, error: 'Klien WhatsApp belum siap.' });
+      return;
+    }
+    if (!isValidChatId(chatId) || !messageId) {
+      socket.emit('inbox_message_info', { chatId, messageId, error: 'Parameter pesan tidak valid.' });
+      return;
+    }
+    try {
+      let targetMsg = null;
+      if (typeof client.getChatById === 'function') {
+        const chatObj = await client.getChatById(chatId);
+        if (chatObj && typeof chatObj.fetchMessages === 'function') {
+          const recent = await chatObj.fetchMessages({ limit: 200 });
+          targetMsg = recent.find((m) => m.id && m.id._serialized === messageId) || null;
+        }
+      }
+      if (!targetMsg && typeof client.getMessageById === 'function') {
+        try { targetMsg = (await client.getMessageById(messageId)) || null; } catch { targetMsg = null; }
+      }
+      if (!targetMsg) {
+        socket.emit('inbox_message_info', {
+          chatId,
+          messageId,
+          ackMeta: messageAckMetaMap.get(messageId) || null,
+          delivery: [],
+          read: [],
+          played: [],
+          deliveryRemaining: 0,
+          readRemaining: 0,
+        });
+        return;
+      }
+      const infoRes = await extractMetaFromMsgInfo(targetMsg);
+      const ack = typeof targetMsg.ack === 'number' ? targetMsg.ack : 1;
+      const fallbackMeta = (infoRes && infoRes.ackMeta) || recordMessageAckMeta(messageId, ack, null, targetMsg.timestamp != null ? targetMsg.timestamp : null);
+      socket.emit('inbox_message_info', {
+        chatId,
+        messageId,
+        ackMeta: fallbackMeta,
+        delivery: infoRes ? infoRes.delivery : [],
+        read: infoRes ? infoRes.read : [],
+        played: infoRes ? infoRes.played : [],
+        deliveryRemaining: infoRes ? infoRes.deliveryRemaining : 0,
+        readRemaining: infoRes ? infoRes.readRemaining : 0,
+      });
+    } catch (err) {
+      socket.emit('inbox_message_info', { chatId, messageId, error: `Gagal mengambil info pesan: ${err.message}` });
     }
   });
 
@@ -2397,7 +2721,8 @@ io.on('connection', (socket) => {
       socket.emit('inbox_send_error', { chatId, message: 'Tipe file/media tidak didukung atau tidak aman.' });
       return;
     }
-    let rawData = typeof payload.data === 'string' ? payload.data.trim() : '';
+    const rawInputData = typeof payload.data === 'string' ? payload.data : (typeof payload.dataUrl === 'string' ? payload.dataUrl : '');
+    let rawData = rawInputData.trim();
     const dataUrlMatch = /^data:[^;]+;base64,(.+)$/i.exec(rawData);
     if (dataUrlMatch) rawData = dataUrlMatch[1];
     const cleanBase64 = rawData.replace(/\s+/g, '');
@@ -2413,7 +2738,13 @@ io.on('connection', (socket) => {
     const safeFilename = rawFilename.replace(/[\\/:*?"<>|\r\n]+/g, '_').trim().slice(0, 120) || 'attachment';
     const caption = typeof payload.caption === 'string' ? payload.caption.trim() : '';
     const quotedMessageId = typeof payload.quotedMessageId === 'string' && payload.quotedMessageId.trim() ? payload.quotedMessageId.trim() : undefined;
-    const sendAs = typeof payload.sendAs === 'string' ? payload.sendAs : '';
+    const sendAs = typeof payload.sendAs === 'string'
+      ? payload.sendAs
+      : payload.sendAsDocument
+        ? 'document'
+        : payload.sendAsVoice
+          ? 'voice'
+          : '';
 
     try {
       const mediaObj = new MessageMedia(cleanMime, cleanBase64, safeFilename);
@@ -2442,7 +2773,7 @@ io.on('connection', (socket) => {
 
       const sentMsg = sentRaw && typeof sentRaw === 'object'
         ? await serializeMessage(sentRaw, chatId)
-        : { id: `local-media-${Date.now()}`, chatId, body: caption, fromMe: true, timestamp: Math.floor(Date.now() / 1000), type: fallbackType, ack: 1, hasMedia: true, senderName: '', senderPhone: '', quotedBody: null, quotedId: quotedMessageId || null, filename: safeFilename, callInfo: null };
+        : { id: `local-media-${Date.now()}`, chatId, body: caption, fromMe: true, timestamp: Math.floor(Date.now() / 1000), type: fallbackType, ack: 1, ackMeta: null, hasMedia: true, senderName: '', senderPhone: '', quotedBody: null, quotedId: quotedMessageId || null, filename: safeFilename, callInfo: null };
       socket.emit('inbox_message_sent', { chatId, message: sentMsg });
     } catch (err) {
       socket.emit('inbox_send_error', { chatId, message: `Gagal mengirim media: ${err.message}` });
@@ -2462,6 +2793,7 @@ io.on('connection', (socket) => {
           }
         }
         recentCallLogs.length = 0;
+        messageAckMetaMap.clear();
         isClientReady = false;
         isInitializingClient = false;
         latestQrDataUrl = null;
@@ -2490,6 +2822,7 @@ io.on('connection', (socket) => {
       cancelActiveScan('Dihentikan karena sesi dihancurkan.');
       cancelActiveSend('Dihentikan karena sesi dihancurkan.');
       recentCallLogs.length = 0;
+      messageAckMetaMap.clear();
       isClientReady = false;
       isInitializingClient = false;
       latestQrDataUrl = null;

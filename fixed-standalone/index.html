@@ -66,22 +66,45 @@
     }
   </style>
 </head>
-<body class="min-h-screen relative">
+<body class="min-h-screen relative overflow-x-hidden">
   <div class="relative z-10 min-h-screen flex flex-col">
     <header class="sticky top-0 z-30 border-b border-[#184a27] bg-[#040c06]/95 backdrop-blur">
-      <div class="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-        <span class="text-base font-bold tracking-wider text-[#00ff66] whitespace-nowrap">WANTAP</span>
-        <nav class="flex items-center gap-1 rounded-lg border border-[#184a27] bg-[#07150a] p-1" aria-label="Navigasi utama">
+      <div class="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-base font-bold tracking-wider text-[#00ff66] whitespace-nowrap">WANTAP</span>
+          <span id="mobileUnreadDot" class="hidden md:hidden px-1.5 py-0.5 rounded-full bg-[#00a884] text-[#111b21] text-[10px] font-bold tabular-nums">0</span>
+        </div>
+        <nav class="hidden md:flex items-center gap-1 rounded-lg border border-[#184a27] bg-[#07150a] p-1" aria-label="Navigasi utama">
           <button id="tabToolsBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#00ff66] text-[#031207] whitespace-nowrap">Semua Alat</button>
           <button id="tabSendBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap">Kirim Pesan</button>
           <button id="tabInboxBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap">Pesan Masuk</button>
         </nav>
-        <div class="flex items-center gap-3 shrink-0">
+        <div class="hidden md:flex items-center gap-3 shrink-0">
           <div class="inline-flex items-center rounded-lg border border-[#1e5c31] bg-[#07150a] p-0.5 text-[11px] font-bold" role="group" aria-label="Language">
             <button id="langIdBtn" type="button" class="rounded-md px-2 py-1 bg-[#00ff66] text-[#031207]">ID</button>
             <button id="langEnBtn" type="button" class="rounded-md px-2 py-1 text-[#86efac] hover:text-[#ecfdf5]">EN</button>
           </div>
           <span id="onlineClientsCount" class="text-xs text-[#6ee7a0] tabular-nums whitespace-nowrap">Online: 0</span>
+        </div>
+        <button id="mobileMenuBtn" type="button" aria-expanded="false" aria-controls="mobileDropdownMenu"
+          class="md:hidden min-h-[44px] inline-flex items-center gap-2 rounded-lg border border-[#1e5c31] bg-[#07150a] px-3 py-2 text-xs font-semibold text-[#86efac] hover:border-[#00ff66]">
+          <span aria-hidden="true">☰</span>
+          <span id="mobileMenuLabel">Menu</span>
+          <span id="mobileMenuChevron" class="text-[10px]">▾</span>
+        </button>
+      </div>
+      <div id="mobileDropdownMenu" class="hidden md:hidden border-t border-[#184a27] bg-[#040c06] px-4 py-3 space-y-2.5 shadow-xl">
+        <div class="flex flex-col gap-1.5">
+          <button id="mTabToolsBtn" type="button" class="w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg bg-[#00ff66] text-[#031207]">Semua Alat</button>
+          <button id="mTabSendBtn" type="button" class="w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg text-[#86efac] bg-[#07150a] hover:bg-[#0d2814]">Kirim Pesan</button>
+          <button id="mTabInboxBtn" type="button" class="w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg text-[#86efac] bg-[#07150a] hover:bg-[#0d2814]">Pesan Masuk</button>
+        </div>
+        <div class="flex items-center justify-between gap-3 pt-2 border-t border-[#184a27]/70">
+          <div class="inline-flex items-center rounded-lg border border-[#1e5c31] bg-[#07150a] p-0.5 text-[11px] font-bold" role="group" aria-label="Language">
+            <button id="mLangIdBtn" type="button" class="min-h-[36px] rounded-md px-3 py-1 bg-[#00ff66] text-[#031207]">ID</button>
+            <button id="mLangEnBtn" type="button" class="min-h-[36px] rounded-md px-3 py-1 text-[#86efac] hover:text-[#ecfdf5]">EN</button>
+          </div>
+          <span id="mOnlineClientsCount" class="text-xs text-[#6ee7a0] tabular-nums whitespace-nowrap">Online: 0</span>
         </div>
       </div>
     </header>
@@ -445,7 +468,7 @@
             <p id="inboxLoadingPct" class="mt-2.5 text-[11px] font-medium text-[#00a884] tabular-nums">10%</p>
           </div>
           <div class="grid h-full min-h-0 overflow-hidden grid-cols-1 lg:grid-cols-[360px_1fr]">
-            <aside class="flex h-full min-h-0 overflow-hidden flex-col border-b lg:border-b-0 lg:border-r border-[#222e35] bg-[#111b21]">
+            <aside id="inboxSidebar" class="flex h-full min-h-0 overflow-hidden flex-col border-b lg:border-b-0 lg:border-r border-[#222e35] bg-[#111b21]">
               <div class="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#202c33] px-4">
                 <h2 class="text-[16px] font-semibold text-[#e9edef]">Chat</h2>
                 <div class="flex items-center gap-1.5">
@@ -470,35 +493,44 @@
                 <p class="p-6 text-center text-[13px] text-[#8696a0]">Pindai QR Code WhatsApp untuk memuat daftar chat.</p>
               </div>
             </aside>
-            <div class="flex h-full min-h-0 overflow-hidden flex-col bg-[#222e35]">
-              <div id="inboxChatHeader" class="hidden flex h-[59px] shrink-0 items-center justify-between gap-3 bg-[#202c33] px-4">
-                <div class="flex items-center gap-3 min-w-0">
+            <div id="inboxChatPane" class="hidden lg:flex relative h-full min-h-0 overflow-hidden flex-col bg-[#222e35]">
+              <div id="inboxDropOverlay" class="hidden absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#0b141a]/92 border-2 border-dashed border-[#00a884] rounded-lg m-2 pointer-events-none text-center p-6 backdrop-blur-[1px]">
+                <div class="flex h-14 w-14 items-center justify-center rounded-full bg-[#00a884]/20 text-2xl mb-3">📎</div>
+                <p id="inboxDropTitle" class="text-sm font-semibold text-[#e9edef]">Lepas file di sini untuk pratinjau</p>
+                <p id="inboxDropSubtitle" class="mt-1 text-xs text-[#8696a0] max-w-xs">Mendukung gambar, video, audio, atau dokumen (maks. 20 MB)</p>
+              </div>
+              <div id="inboxChatHeader" class="hidden flex min-h-[59px] shrink-0 items-center justify-between gap-3 bg-[#202c33] px-3 sm:px-4 py-1.5">
+                <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <button id="inboxBackToListBtn" type="button" aria-label="Kembali ke daftar chat" class="lg:hidden min-h-[40px] min-w-[36px] px-2 flex items-center justify-center rounded-lg text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef] text-lg font-bold">‹</button>
                   <img id="inboxHeaderPic" alt="Foto profil" referrerpolicy="no-referrer" class="hidden w-10 h-10 rounded-full object-cover cursor-zoom-in shrink-0" />
                   <div id="inboxHeaderInitials" class="w-10 h-10 rounded-full bg-[#6a7175]/35 flex items-center justify-center text-sm font-medium text-[#d1d7db] shrink-0">WA</div>
                   <div class="min-w-0">
                     <h3 id="inboxHeaderName" class="text-[15px] font-medium text-[#e9edef] truncate"></h3>
-                    <a id="inboxHeaderWaLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden text-[12px] text-[#8696a0] hover:text-[#00a884] hover:underline tabular-nums"></a>
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                      <span id="inboxHeaderPresence" class="hidden truncate"></span>
+                      <a id="inboxHeaderWaLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden text-[#8696a0] hover:text-[#00a884] hover:underline tabular-nums"></a>
+                    </div>
                   </div>
                 </div>
-                <button id="inboxLoadMoreBtn" type="button" class="hidden px-3 py-1 text-xs rounded-full bg-[#2a3942] text-[#e9edef] hover:bg-[#374248]">Riwayat Lama</button>
+                <button id="inboxLoadMoreBtn" type="button" class="hidden shrink-0 px-3 py-1.5 text-xs rounded-full bg-[#2a3942] text-[#e9edef] hover:bg-[#374248]">Riwayat Lama</button>
               </div>
-              <div id="inboxMessagesBox" class="wa-chat-wallpaper min-h-0 flex-1 overflow-y-auto p-4 sm:px-10 space-y-2">
+              <div id="inboxMessagesBox" class="wa-chat-wallpaper min-h-0 flex-1 overflow-y-auto p-3 sm:px-10 space-y-2">
                 <div class="py-16 text-center space-y-2">
                   <p class="text-xl font-light text-[#e9edef]">WhatsApp Web Langsung</p>
-                  <p class="text-xs text-[#8696a0] max-w-md mx-auto">Pilih percakapan di kiri atau masukkan nomor HP. Halaman resmi web.whatsapp.com memblokir iframe (X-Frame-Options: DENY).</p>
+                  <p class="text-xs text-[#8696a0] max-w-md mx-auto">Pilih percakapan di kiri atau masukkan nomor HP. Anda juga dapat menyeret (drag & drop) foto, video, atau dokumen ke area ini.</p>
                 </div>
               </div>
-              <form id="inboxReplyForm" class="hidden relative shrink-0 bg-[#202c33] px-4 py-2.5 space-y-2">
+              <form id="inboxReplyForm" class="hidden relative shrink-0 bg-[#202c33] px-3 sm:px-4 py-2.5 space-y-2">
                 <input id="inboxAttachImgInput" type="file" accept="image/*" class="hidden" />
                 <input id="inboxAttachVidInput" type="file" accept="video/*" class="hidden" />
                 <input id="inboxAttachAudInput" type="file" accept="audio/*" class="hidden" />
                 <input id="inboxAttachDocInput" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z,application/*,text/*" class="hidden" />
 
                 <div id="inboxAttachMenu" class="hidden absolute bottom-full left-4 mb-2 z-20 w-52 rounded-xl border border-[#2a3942] bg-[#233138] p-1.5 shadow-xl space-y-0.5">
-                  <button type="button" data-attach-kind="image" id="attachImgMenuBtn" class="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[#e9edef] hover:bg-[#2a3942]">🖼 Gambar / Foto</button>
-                  <button type="button" data-attach-kind="video" id="attachVidMenuBtn" class="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[#e9edef] hover:bg-[#2a3942]">🎬 Video</button>
-                  <button type="button" data-attach-kind="audio" id="attachAudMenuBtn" class="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[#e9edef] hover:bg-[#2a3942]">🎵 Suara / Audio</button>
-                  <button type="button" data-attach-kind="document" id="attachDocMenuBtn" class="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[#e9edef] hover:bg-[#2a3942]">📄 Dokumen</button>
+                  <button type="button" data-attach-kind="image" id="attachImgMenuBtn" class="w-full min-h-[40px] flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[#e9edef] hover:bg-[#2a3942]">🖼 Gambar / Foto</button>
+                  <button type="button" data-attach-kind="video" id="attachVidMenuBtn" class="w-full min-h-[40px] flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[#e9edef] hover:bg-[#2a3942]">🎬 Video</button>
+                  <button type="button" data-attach-kind="audio" id="attachAudMenuBtn" class="w-full min-h-[40px] flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[#e9edef] hover:bg-[#2a3942]">🎵 Suara / Audio</button>
+                  <button type="button" data-attach-kind="document" id="attachDocMenuBtn" class="w-full min-h-[40px] flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[#e9edef] hover:bg-[#2a3942]">📄 Dokumen</button>
                 </div>
 
                 <div id="inboxReplyQuoteBar" class="hidden flex items-center justify-between gap-2 rounded-lg border-l-4 border-[#00a884] bg-[#182229] px-3 py-1.5 text-[12px] text-[#d1d7db]">
@@ -506,16 +538,25 @@
                   <button id="inboxCancelQuoteBtn" type="button" class="text-[#8696a0] hover:text-[#e9edef]">✕</button>
                 </div>
 
-                <div id="inboxStagedPreviewBar" class="hidden flex items-center justify-between gap-3 rounded-lg border border-[#2a3942] bg-[#182229] px-3 py-2">
-                  <div class="flex items-center gap-2.5 min-w-0">
-                    <img id="inboxStagedImg" alt="Lampiran" class="hidden h-10 w-10 rounded object-cover shrink-0" />
-                    <span id="inboxStagedIcon" class="flex h-10 w-10 items-center justify-center rounded bg-[#233138] text-sm shrink-0">📎</span>
-                    <div class="min-w-0">
-                      <p id="inboxStagedName" class="text-xs font-medium text-[#e9edef] truncate"></p>
-                      <p id="inboxStagedMeta" class="text-[11px] text-[#8696a0] truncate"></p>
+                <div id="inboxStagedPreviewBar" class="hidden rounded-lg border border-[#2a3942] bg-[#182229] p-2.5 space-y-2">
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0 flex-1">
+                      <img id="inboxStagedImg" alt="Lampiran" class="hidden h-16 w-16 rounded-md object-cover shrink-0 cursor-zoom-in border border-white/10" />
+                      <span id="inboxStagedIcon" class="flex h-11 w-11 items-center justify-center rounded-md bg-[#233138] text-lg shrink-0">📎</span>
+                      <div class="min-w-0 flex-1">
+                        <p id="inboxStagedPreviewLabel" class="text-[10px] font-semibold uppercase tracking-wide text-[#00a884]">Pratinjau Lampiran</p>
+                        <p id="inboxStagedName" class="text-xs font-medium text-[#e9edef] truncate"></p>
+                        <p id="inboxStagedMeta" class="text-[11px] text-[#8696a0] truncate"></p>
+                      </div>
                     </div>
+                    <button id="inboxCancelMediaBtn" type="button" class="rounded-md px-2 py-1 text-xs text-[#8696a0] hover:bg-[#2a3942] hover:text-[#e9edef]">✕</button>
                   </div>
-                  <button id="inboxCancelMediaBtn" type="button" class="rounded-md px-2 py-1 text-xs text-[#8696a0] hover:bg-[#2a3942] hover:text-[#e9edef]">✕</button>
+                  <video id="inboxStagedVideo" controls class="hidden max-h-44 w-full rounded-md bg-black"></video>
+                  <audio id="inboxStagedAudio" controls class="hidden w-full"></audio>
+                  <label id="inboxSendAsDocWrap" class="hidden inline-flex items-center gap-2 text-[11px] text-[#d1d7db] cursor-pointer select-none">
+                    <input id="inboxSendAsDocToggle" type="checkbox" class="rounded border-[#2a3942] bg-[#111b21] text-[#00a884] focus:ring-0" />
+                    <span id="inboxSendAsDocLabel">Kirim sebagai dokumen</span>
+                  </label>
                 </div>
 
                 <div id="inboxVoiceRecBar" class="hidden flex items-center justify-between gap-3 rounded-lg border border-red-500/40 bg-[#2a1a1d] px-3 py-2">
@@ -531,10 +572,10 @@
                 </div>
 
                 <div class="flex items-end gap-2">
-                  <button id="inboxAttachToggleBtn" type="button" title="Lampirkan file" class="h-[42px] w-[42px] shrink-0 flex items-center justify-center rounded-full bg-[#2a3942] text-[#aebac1] hover:text-[#e9edef] hover:bg-[#374248]">📎</button>
-                  <textarea id="inboxReplyInput" rows="1" placeholder="Ketik pesan" class="flex-1 px-3.5 py-2.5 text-[14px] rounded-lg bg-[#2a3942] text-[#e9edef] placeholder-[#8696a0] min-h-[42px] max-h-28 resize-none focus:outline-none"></textarea>
-                  <button id="inboxMicBtn" type="button" title="Rekam pesan suara" class="h-[42px] w-[42px] shrink-0 flex items-center justify-center rounded-full bg-[#2a3942] text-[#aebac1] hover:text-[#e9edef] hover:bg-[#374248]">🎤</button>
-                  <button id="inboxSendBtn" type="submit" class="h-[42px] px-4 text-xs font-semibold bg-[#00a884] text-[#111b21] rounded-full hover:bg-[#06cf9c] shrink-0">Kirim</button>
+                  <button id="inboxAttachToggleBtn" type="button" title="Lampirkan file" class="h-[44px] w-[44px] shrink-0 flex items-center justify-center rounded-full bg-[#2a3942] text-[#aebac1] hover:text-[#e9edef] hover:bg-[#374248]">📎</button>
+                  <textarea id="inboxReplyInput" rows="1" placeholder="Ketik pesan" class="flex-1 px-3.5 py-2.5 text-[14px] rounded-lg bg-[#2a3942] text-[#e9edef] placeholder-[#8696a0] min-h-[44px] max-h-28 resize-none focus:outline-none"></textarea>
+                  <button id="inboxMicBtn" type="button" title="Rekam pesan suara" class="h-[44px] w-[44px] shrink-0 flex items-center justify-center rounded-full bg-[#2a3942] text-[#aebac1] hover:text-[#e9edef] hover:bg-[#374248]">🎤</button>
+                  <button id="inboxSendBtn" type="submit" class="h-[44px] px-4 text-xs font-semibold bg-[#00a884] text-[#111b21] rounded-full hover:bg-[#06cf9c] shrink-0">Kirim</button>
                 </div>
               </form>
             </div>
@@ -599,6 +640,50 @@
             Tutup
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dialog Info Pesan (Waktu Tersampaikan & Dilihat / Dibaca) -->
+  <div id="msgInfoModal" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="msgInfoTitle">
+    <div id="msgInfoCard" class="wa-web-shell rounded-xl max-w-md w-full border border-[#2a3942] overflow-hidden shadow-2xl">
+      <div class="flex items-center justify-between gap-3 border-b border-[#222e35] bg-[#202c33] px-4 py-3">
+        <h3 id="msgInfoTitle" class="text-sm font-semibold text-[#e9edef]">Info Pesan</h3>
+        <button id="msgInfoCloseBtn" type="button" class="w-8 h-8 rounded-lg text-[#8696a0] hover:bg-[#2a3942] hover:text-[#e9edef] font-bold">✕</button>
+      </div>
+      <div class="p-4 space-y-3 max-h-[75vh] overflow-y-auto">
+        <div class="rounded-lg bg-[#005c4b] px-3 py-2 text-xs text-[#e9edef] break-words">
+          <p id="msgInfoPreview" class="line-clamp-3"></p>
+        </div>
+        <p id="msgInfoStatusText" class="hidden text-xs text-[#8696a0]"></p>
+        <div class="space-y-2 rounded-lg border border-[#222e35] bg-[#182229] p-3 text-xs">
+          <div class="flex items-center justify-between gap-3">
+            <span class="flex items-center gap-2 text-[#d1d7db]"><span class="font-bold text-[#8696a0]">✓</span> <span id="msgInfoSentLabel">Terkirim ke server</span></span>
+            <span id="msgInfoSentAt" class="text-[#8696a0] tabular-nums">-</span>
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <span class="flex items-center gap-2 text-[#d1d7db]"><span class="font-bold text-[#8696a0]">✓✓</span> <span id="msgInfoDeliveredLabel">Tersampaikan</span></span>
+            <span id="msgInfoDeliveredAt" class="text-[#8696a0] tabular-nums">-</span>
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <span class="flex items-center gap-2 text-[#d1d7db]"><span class="font-bold text-[#53bdeb]">✓✓</span> <span id="msgInfoReadLabel">Dilihat / Dibaca</span></span>
+            <span id="msgInfoReadAt" class="text-[#8696a0] tabular-nums">-</span>
+          </div>
+        </div>
+        <div id="msgInfoGroupWrap" class="hidden space-y-2.5 text-xs">
+          <div id="msgInfoGroupReadSection" class="hidden space-y-1">
+            <p id="msgInfoGroupReadTitle" class="text-[11px] font-semibold text-[#53bdeb]">Dibaca oleh</p>
+            <div id="msgInfoGroupReadList" class="space-y-1 rounded-lg bg-[#182229] p-2"></div>
+          </div>
+          <div id="msgInfoGroupDeliveredSection" class="hidden space-y-1">
+            <p id="msgInfoGroupDeliveredTitle" class="text-[11px] font-semibold text-[#8696a0]">Tersampaikan ke</p>
+            <div id="msgInfoGroupDeliveredList" class="space-y-1 rounded-lg bg-[#182229] p-2"></div>
+          </div>
+          <p id="msgInfoGroupRemaining" class="hidden text-[11px] text-[#8696a0]"></p>
+        </div>
+      </div>
+      <div class="flex justify-end border-t border-[#222e35] bg-[#202c33] px-4 py-2.5">
+        <button id="msgInfoFooterCloseBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-[#2a3942] text-[#e9edef] hover:bg-[#374248]">Tutup</button>
       </div>
     </div>
   </div>
@@ -958,7 +1043,58 @@
     let isBulkSending = false, bulkSendTotal = 0, bulkSendDone = 0;
     let massCounter = 0, instantCounter = 0;
 
+    let activeTab = 'tools';
+    let inboxPresenceIntervalId = null;
+
+    function closeMobileMenu() {
+      byId('mobileDropdownMenu').classList.add('hidden');
+      byId('mobileMenuBtn').setAttribute('aria-expanded', 'false');
+      byId('mobileMenuChevron').textContent = '▾';
+    }
+
+    byId('mobileMenuBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const menu = byId('mobileDropdownMenu');
+      const willOpen = menu.classList.contains('hidden');
+      menu.classList.toggle('hidden', !willOpen);
+      byId('mobileMenuBtn').setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      byId('mobileMenuChevron').textContent = willOpen ? '▴' : '▾';
+    });
+
+    document.addEventListener('click', (e) => {
+      const headerEl = byId('mobileDropdownMenu')?.closest('header');
+      if (headerEl && !headerEl.contains(e.target)) closeMobileMenu();
+    });
+
+    function updateMobileInboxPaneVisibility() {
+      const sidebar = byId('inboxSidebar');
+      const pane = byId('inboxChatPane');
+      if (!sidebar || !pane) return;
+      const hasChat = Boolean(inboxActiveChatId && inboxActiveChat);
+      sidebar.className = `${hasChat ? 'hidden lg:flex' : 'flex'} h-full min-h-0 overflow-hidden flex-col border-b lg:border-b-0 lg:border-r border-[#222e35] bg-[#111b21]`;
+      pane.className = `${hasChat ? 'flex' : 'hidden lg:flex'} relative h-full min-h-0 overflow-hidden flex-col bg-[#222e35]`;
+    }
+
+    function stopInboxPresencePolling() {
+      if (inboxPresenceIntervalId) {
+        clearInterval(inboxPresenceIntervalId);
+        inboxPresenceIntervalId = null;
+      }
+    }
+
+    function startInboxPresencePolling(chatId) {
+      stopInboxPresencePolling();
+      if (!chatId || chatId.endsWith('@g.us')) return;
+      inboxPresenceIntervalId = setInterval(() => {
+        if (activeTab === 'inbox' && inboxActiveChatId === chatId && isSocketConnected && isWhatsAppReady) {
+          socket.emit('inbox_get_presence', { chatId });
+        }
+      }, 12000);
+    }
+
     function switchTab(tab) {
+      activeTab = tab;
+      closeMobileMenu();
       const showSend = tab === 'send';
       const showInbox = tab === 'inbox';
       byId('toolsSection').classList.toggle('hidden', showSend || showInbox);
@@ -969,15 +1105,33 @@
       byId('tabToolsBtn').className = (!showSend && !showInbox) ? activeCls : idleCls;
       byId('tabSendBtn').className = showSend ? activeCls : idleCls;
       byId('tabInboxBtn').className = showInbox ? activeCls : idleCls;
-      if (showInbox && isSocketConnected && isWhatsAppReady) {
-        showInboxLoader(10, 'Menghubungkan ke sesi WhatsApp...');
-        socket.emit('inbox_get_chats');
-        socket.emit('inbox_get_calls');
+
+      const mActiveCls = 'w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg bg-[#00ff66] text-[#031207]';
+      const mIdleCls = 'w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg text-[#86efac] bg-[#07150a] hover:bg-[#0d2814]';
+      byId('mTabToolsBtn').className = (!showSend && !showInbox) ? mActiveCls : mIdleCls;
+      byId('mTabSendBtn').className = showSend ? mActiveCls : mIdleCls;
+      byId('mTabInboxBtn').className = showInbox ? mActiveCls : mIdleCls;
+
+      if (showInbox) {
+        updateMobileInboxPaneVisibility();
+        if (isSocketConnected && isWhatsAppReady) {
+          showInboxLoader(10, isEn() ? 'Connecting to WhatsApp session...' : 'Menghubungkan ke sesi WhatsApp...');
+          socket.emit('inbox_get_chats');
+          socket.emit('inbox_get_calls');
+          if (inboxActiveChatId && !inboxActiveChatId.endsWith('@g.us')) {
+            startInboxPresencePolling(inboxActiveChatId);
+          }
+        }
+      } else {
+        stopInboxPresencePolling();
       }
     }
     byId('tabToolsBtn').addEventListener('click', () => switchTab('tools'));
     byId('tabSendBtn').addEventListener('click', () => switchTab('send'));
     byId('tabInboxBtn').addEventListener('click', () => switchTab('inbox'));
+    byId('mTabToolsBtn').addEventListener('click', () => switchTab('tools'));
+    byId('mTabSendBtn').addEventListener('click', () => switchTab('send'));
+    byId('mTabInboxBtn').addEventListener('click', () => switchTab('inbox'));
 
     function getBulkNumbers() {
       return byId('bulkSendNumbers').value.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -1127,7 +1281,11 @@
       setConnectionDisplay('Terputus', 'text-red-400', null, 'Koneksi terputus', 'Pastikan server Node.js berjalan.');
       updateButtonStates();
     });
-    socket.on('client_count_update', (data) => { byId('onlineClientsCount').textContent = `Online: ${data.count}`; });
+    socket.on('client_count_update', (data) => {
+      const txt = `Online: ${data.count}`;
+      byId('onlineClientsCount').textContent = txt;
+      if (byId('mOnlineClientsCount')) byId('mOnlineClientsCount').textContent = txt;
+    });
     socket.on('qr_code', (data) => {
       isWhatsAppReady = false;
       setConnectionDisplay('Menunggu Pindai QR', 'text-amber-400', data.qrCodeUrl, 'QR belum tersedia', 'Buka WhatsApp di ponsel > Perangkat Tertaut lalu pindai QR Code.');
@@ -1497,13 +1655,20 @@
       }
     });
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeMobileMenu();
+        if (!byId('msgInfoModal').classList.contains('hidden')) {
+          closeMessageInfoModal();
+          return;
+        }
+      }
       if (byId('photoModal').classList.contains('hidden')) return;
       if (e.key === 'Escape') closePhotoModal();
       else if (e.key === 'ArrowLeft') stepPhotoGallery(-1);
       else if (e.key === 'ArrowRight') stepPhotoGallery(1);
     });
 
-    // --- WhatsApp Inbox (Pesan Masuk, Log Panggilan, Media & Stiker) ---
+    // --- WhatsApp Inbox (Pesan Masuk, Log Panggilan, Drag-Drop Media, Presence & Info Pesan) ---
     let inboxChats = [];
     let inboxCalls = [];
     let inboxLoadingCalls = false;
@@ -1515,7 +1680,10 @@
     let inboxReplyQuotedId = null;
     let inboxFilter = 'all';
     const inboxMediaCache = {};
+    const inboxPresenceMap = {};
     let stagedAttachment = null;
+    let inboxDragCounter = 0;
+    let activeMsgInfoState = null;
     let mediaRecorder = null;
     let recStream = null;
     let recTimerId = null;
@@ -1538,6 +1706,22 @@
       return new Date(sec * 1000).toLocaleString(isEn() ? 'en-US' : 'id-ID', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     }
 
+    function fmtReceiptTimestamp(sec) {
+      if (!sec) return '-';
+      return new Date(sec * 1000).toLocaleString(isEn() ? 'en-US' : 'id-ID', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+    }
+
+    function fmtClockShort(sec) {
+      if (!sec) return '';
+      return new Date(sec * 1000).toLocaleTimeString(isEn() ? 'en-US' : 'id-ID', { hour: '2-digit', minute: '2-digit' });
+    }
+
     function fmtDateDivider(sec) {
       if (!sec) return '';
       const d = new Date(sec * 1000);
@@ -1558,32 +1742,194 @@
       return `${rem}${isEn() ? 's' : 'd'}`;
     }
 
-    function createAckBadge(ackValue, extraClass = '') {
-      const ack = typeof ackValue === 'number' ? ackValue : 1;
-      const span = document.createElement('span');
-      if (ack < 0) {
-        span.className = `text-red-400 font-bold ${extraClass}`;
-        span.title = isEn() ? 'Failed' : 'Gagal';
-        span.textContent = '!';
-      } else if (ack === 0) {
-        span.className = `text-[#8696a0] ${extraClass}`;
-        span.title = isEn() ? 'Pending' : 'Menunggu';
-        span.textContent = '🕒';
-      } else if (ack === 1) {
-        span.className = `text-[#8696a0] font-semibold ${extraClass}`;
-        span.title = isEn() ? 'Sent' : 'Terkirim';
-        span.textContent = '✓';
-      } else if (ack === 2) {
-        span.className = `text-[#8696a0] font-semibold ${extraClass}`;
-        span.title = isEn() ? 'Delivered' : 'Diterima';
-        span.textContent = '✓✓';
-      } else {
-        span.className = `text-[#53bdeb] font-semibold ${extraClass}`;
-        span.title = isEn() ? 'Read' : 'Dibaca';
-        span.textContent = '✓✓';
+    function formatPresenceLabel(chat, presence) {
+      if (chat && chat.isGroup) {
+        if (typeof chat.participantCount === 'number' && chat.participantCount > 0) {
+          return { text: isEn() ? `${chat.participantCount} participants` : `${chat.participantCount} peserta`, active: false };
+        }
+        return null;
       }
-      return span;
+      if (!presence) return null;
+      if (presence.state === 'composing') return { text: isEn() ? 'typing...' : 'sedang mengetik...', active: true };
+      if (presence.state === 'recording') return { text: isEn() ? 'recording audio...' : 'merekam suara...', active: true };
+      if (presence.isOnline || presence.state === 'available') return { text: isEn() ? 'online' : 'online', active: true };
+      if (presence.lastSeen && presence.lastSeen > 0) {
+        const d = new Date(presence.lastSeen * 1000);
+        const now = new Date();
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+        const diffDays = Math.round((todayStart - dayStart) / 86400000);
+        const timeStr = d.toLocaleTimeString(isEn() ? 'en-US' : 'id-ID', { hour: '2-digit', minute: '2-digit' });
+        if (diffDays === 0) return { text: isEn() ? `last seen today at ${timeStr}` : `terakhir dilihat hari ini pukul ${timeStr}`, active: false };
+        if (diffDays === 1) return { text: isEn() ? `last seen yesterday at ${timeStr}` : `terakhir dilihat kemarin pukul ${timeStr}`, active: false };
+        const dateStr = d.toLocaleDateString(isEn() ? 'en-US' : 'id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+        return { text: isEn() ? `last seen ${dateStr}` : `terakhir dilihat ${dateStr}`, active: false };
+      }
+      return null;
     }
+
+    function buildAckTooltip(ack, ackMeta) {
+      const parts = [];
+      if (ack < 0) return isEn() ? 'Failed' : 'Gagal';
+      if (ack === 0) return isEn() ? 'Pending' : 'Menunggu';
+      if (ackMeta && ackMeta.sentAt) parts.push(`${isEn() ? 'Sent' : 'Terkirim'}: ${fmtReceiptTimestamp(ackMeta.sentAt)}`);
+      if (ackMeta && ackMeta.deliveredAt) parts.push(`${isEn() ? 'Delivered' : 'Tersampaikan'}: ${fmtReceiptTimestamp(ackMeta.deliveredAt)}`);
+      else if (ack >= 2) parts.push(isEn() ? 'Delivered' : 'Tersampaikan');
+      if (ackMeta && ackMeta.readAt) parts.push(`${isEn() ? 'Read' : 'Dilihat'}: ${fmtReceiptTimestamp(ackMeta.readAt)}`);
+      else if (ack >= 3) parts.push(isEn() ? 'Read' : 'Dilihat / Dibaca');
+      if (parts.length > 0) return parts.join(' • ');
+      if (ack === 1) return isEn() ? 'Sent' : 'Terkirim';
+      if (ack === 2) return isEn() ? 'Delivered' : 'Tersampaikan';
+      return isEn() ? 'Read' : 'Dilihat / Dibaca';
+    }
+
+    function createAckBadge(ackValue, ackMeta = null, extraClass = '', clickableMsg = null) {
+      const ack = typeof ackValue === 'number' ? ackValue : 1;
+      const el = clickableMsg ? document.createElement('button') : document.createElement('span');
+      if (clickableMsg) {
+        el.type = 'button';
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openMessageInfoModal(clickableMsg);
+        });
+      }
+      const hoverCls = clickableMsg ? ' hover:underline cursor-pointer' : '';
+      if (ack < 0) {
+        el.className = `text-red-400 font-bold ${extraClass}${hoverCls}`;
+        el.textContent = '!';
+      } else if (ack === 0) {
+        el.className = `text-[#8696a0] ${extraClass}${hoverCls}`;
+        el.textContent = '🕒';
+      } else if (ack === 1) {
+        el.className = `text-[#8696a0] font-semibold ${extraClass}${hoverCls}`;
+        el.textContent = '✓';
+      } else if (ack === 2) {
+        el.className = `text-[#8696a0] font-semibold ${extraClass}${hoverCls}`;
+        el.textContent = '✓✓';
+      } else {
+        el.className = `text-[#53bdeb] font-semibold ${extraClass}${hoverCls}`;
+        el.textContent = '✓✓';
+      }
+      el.title = buildAckTooltip(ack, ackMeta);
+      return el;
+    }
+
+    function closeMessageInfoModal() {
+      byId('msgInfoModal').classList.add('hidden');
+      activeMsgInfoState = null;
+    }
+
+    function renderMessageInfoModal() {
+      const st = activeMsgInfoState;
+      if (!st) return;
+      const msg = st.message;
+      const ackMeta = st.ackMeta || msg.ackMeta || {};
+      byId('msgInfoPreview').textContent = msg.body || `[${msg.type || 'media'}]`;
+      const statusEl = byId('msgInfoStatusText');
+      if (st.error) {
+        statusEl.textContent = st.error;
+        statusEl.className = 'text-xs text-red-400';
+        statusEl.classList.remove('hidden');
+      } else if (st.loading) {
+        statusEl.textContent = isEn() ? 'Loading receipt details...' : 'Memuat detail waktu pengiriman...';
+        statusEl.className = 'text-xs text-[#8696a0]';
+        statusEl.classList.remove('hidden');
+      } else {
+        statusEl.classList.add('hidden');
+      }
+
+      const waitTxt = isEn() ? 'Waiting' : 'Menunggu';
+      byId('msgInfoSentAt').textContent = fmtReceiptTimestamp(ackMeta.sentAt || msg.timestamp);
+      byId('msgInfoDeliveredAt').textContent = ackMeta.deliveredAt ? fmtReceiptTimestamp(ackMeta.deliveredAt) : (msg.ack >= 2 ? (isEn() ? 'Delivered' : 'Tersampaikan') : waitTxt);
+      byId('msgInfoReadAt').textContent = ackMeta.readAt ? fmtReceiptTimestamp(ackMeta.readAt) : (msg.ack >= 3 ? (isEn() ? 'Read' : 'Dibaca') : waitTxt);
+
+      const groupWrap = byId('msgInfoGroupWrap');
+      const hasGroupLists = (st.read && st.read.length > 0) || (st.delivery && st.delivery.length > 0) || st.deliveryRemaining > 0 || st.readRemaining > 0;
+      groupWrap.classList.toggle('hidden', !hasGroupLists);
+
+      const rSec = byId('msgInfoGroupReadSection');
+      const rList = byId('msgInfoGroupReadList');
+      rList.textContent = '';
+      if (st.read && st.read.length > 0) {
+        rSec.classList.remove('hidden');
+        st.read.forEach((entry) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between gap-2 text-[#d1d7db]';
+          const left = document.createElement('span');
+          left.className = 'truncate tabular-nums';
+          left.textContent = entry.id ? entry.id.split('@')[0] : '-';
+          const right = document.createElement('span');
+          right.className = 'shrink-0 text-[#8696a0] tabular-nums';
+          right.textContent = fmtReceiptTimestamp(entry.t);
+          row.appendChild(left);
+          row.appendChild(right);
+          rList.appendChild(row);
+        });
+      } else {
+        rSec.classList.add('hidden');
+      }
+
+      const dSec = byId('msgInfoGroupDeliveredSection');
+      const dList = byId('msgInfoGroupDeliveredList');
+      dList.textContent = '';
+      if (st.delivery && st.delivery.length > 0) {
+        dSec.classList.remove('hidden');
+        st.delivery.forEach((entry) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between gap-2 text-[#d1d7db]';
+          const left = document.createElement('span');
+          left.className = 'truncate tabular-nums';
+          left.textContent = entry.id ? entry.id.split('@')[0] : '-';
+          const right = document.createElement('span');
+          right.className = 'shrink-0 text-[#8696a0] tabular-nums';
+          right.textContent = fmtReceiptTimestamp(entry.t);
+          row.appendChild(left);
+          row.appendChild(right);
+          dList.appendChild(row);
+        });
+      } else {
+        dSec.classList.add('hidden');
+      }
+
+      const remEl = byId('msgInfoGroupRemaining');
+      if (st.readRemaining > 0 || st.deliveryRemaining > 0) {
+        remEl.textContent = isEn()
+          ? `Remaining: ${st.readRemaining} unread, ${st.deliveryRemaining} undelivered`
+          : `Sisa penerima: ${st.readRemaining} belum membaca, ${st.deliveryRemaining} belum tersampaikan`;
+        remEl.classList.remove('hidden');
+      } else {
+        remEl.classList.add('hidden');
+      }
+    }
+
+    function openMessageInfoModal(msg) {
+      if (!msg || !msg.fromMe) return;
+      activeMsgInfoState = {
+        message: msg,
+        ackMeta: msg.ackMeta || null,
+        delivery: [],
+        read: [],
+        played: [],
+        deliveryRemaining: 0,
+        readRemaining: 0,
+        loading: true,
+        error: '',
+      };
+      byId('msgInfoModal').classList.remove('hidden');
+      renderMessageInfoModal();
+      if (isSocketConnected && isWhatsAppReady) {
+        socket.emit('inbox_get_message_info', { chatId: msg.chatId, messageId: msg.id });
+      } else {
+        activeMsgInfoState.loading = false;
+        renderMessageInfoModal();
+      }
+    }
+
+    byId('msgInfoCloseBtn').addEventListener('click', closeMessageInfoModal);
+    byId('msgInfoFooterCloseBtn').addEventListener('click', closeMessageInfoModal);
+    byId('msgInfoModal').addEventListener('click', (e) => {
+      if (e.target === byId('msgInfoModal')) closeMessageInfoModal();
+    });
 
     function renderCallLogSidebar(listEl, q) {
       if (inboxLoadingCalls && inboxCalls.length === 0) {
@@ -1675,7 +2021,14 @@
 
       const totalUnread = inboxChats.reduce((s, c) => s + (c.unreadCount > 0 ? c.unreadCount : 0), 0);
       const inboxLabel = isEn() ? 'Inbox' : 'Pesan Masuk';
-      byId('tabInboxBtn').textContent = totalUnread > 0 ? `${inboxLabel} (${totalUnread})` : inboxLabel;
+      const badgeLabel = totalUnread > 0 ? `${inboxLabel} (${totalUnread})` : inboxLabel;
+      byId('tabInboxBtn').textContent = badgeLabel;
+      if (byId('mTabInboxBtn')) byId('mTabInboxBtn').textContent = badgeLabel;
+      const mDot = byId('mobileUnreadDot');
+      if (mDot) {
+        mDot.textContent = String(totalUnread);
+        mDot.classList.toggle('hidden', totalUnread <= 0);
+      }
 
       if (inboxFilter === 'calls') {
         renderCallLogSidebar(listEl, q);
@@ -1734,7 +2087,7 @@
         const prev = document.createElement('p');
         prev.className = 'text-[12px] text-[#8696a0] truncate';
         if (chat.lastMessageFromMe) {
-          prev.appendChild(createAckBadge(typeof chat.lastMessageAck === 'number' ? chat.lastMessageAck : 1, 'mr-1'));
+          prev.appendChild(createAckBadge(typeof chat.lastMessageAck === 'number' ? chat.lastMessageAck : 1, null, 'mr-1'));
         }
         prev.appendChild(document.createTextNode(chat.lastMessagePreview || (isEn() ? 'No messages yet' : 'Belum ada pesan')));
         bottom.appendChild(prev);
@@ -1777,6 +2130,16 @@
         initEl.textContent = String(chat.name || 'WA').replace(/^\+/, '').trim().slice(0, 2).toUpperCase() || 'WA';
         initEl.classList.remove('hidden');
       }
+      const presEl = byId('inboxHeaderPresence');
+      const presFormatted = formatPresenceLabel(chat, inboxPresenceMap[chat.id] || null);
+      if (presFormatted) {
+        presEl.textContent = presFormatted.text;
+        presEl.className = presFormatted.active ? 'truncate text-[#00a884] font-medium' : 'truncate text-[#8696a0]';
+        presEl.classList.remove('hidden');
+      } else {
+        presEl.classList.add('hidden');
+        presEl.textContent = '';
+      }
       const waLink = byId('inboxHeaderWaLink');
       if (chat.phoneDigits && /^[0-9]+$/.test(chat.phoneDigits)) {
         waLink.href = `https://wa.me/${chat.phoneDigits}`;
@@ -1786,6 +2149,7 @@
         waLink.classList.add('hidden');
       }
       byId('inboxLoadMoreBtn').classList.toggle('hidden', !inboxHasMore);
+      updateMobileInboxPaneVisibility();
     }
 
     function triggerMediaDownload(dataUrl, filename) {
@@ -2004,9 +2368,31 @@
         foot.appendChild(rBtn);
         foot.appendChild(tSpan);
         if (msg.fromMe) {
-          foot.appendChild(createAckBadge(typeof msg.ack === 'number' ? msg.ack : 1));
+          foot.appendChild(createAckBadge(typeof msg.ack === 'number' ? msg.ack : 1, msg.ackMeta || null, '', msg));
         }
         bubble.appendChild(foot);
+
+        const lastOutgoingId = (() => {
+          for (let k = inboxMessages.length - 1; k >= 0; k -= 1) {
+            if (inboxMessages[k].fromMe) return inboxMessages[k].id;
+          }
+          return null;
+        })();
+        if (msg.fromMe && msg.id === lastOutgoingId && msg.ackMeta) {
+          const summaryParts = [];
+          if (msg.ackMeta.readAt) {
+            summaryParts.push(`${isEn() ? 'Read' : 'Dilihat'} ${fmtClockShort(msg.ackMeta.readAt)}`);
+          } else if (msg.ackMeta.deliveredAt) {
+            summaryParts.push(`${isEn() ? 'Delivered' : 'Tersampaikan'} ${fmtClockShort(msg.ackMeta.deliveredAt)}`);
+          }
+          if (summaryParts.length > 0) {
+            const sub = document.createElement('div');
+            sub.className = 'mt-0.5 text-right text-[9.5px] text-[#8696a0]/90 tabular-nums';
+            sub.textContent = summaryParts[0];
+            bubble.appendChild(sub);
+          }
+        }
+
         wrap.appendChild(bubble);
         box.appendChild(wrap);
       });
@@ -2031,8 +2417,20 @@
       setInboxError('');
       renderInboxHeader(chat);
       renderInboxChatList();
+      updateMobileInboxPaneVisibility();
+      startInboxPresencePolling(chat.id);
       socket.emit('inbox_get_messages', { chatId: chat.id, limit: 40 });
     }
+
+    byId('inboxBackToListBtn').addEventListener('click', () => {
+      inboxActiveChatId = null;
+      inboxActiveChat = null;
+      stopInboxPresencePolling();
+      byId('inboxChatHeader').classList.add('hidden');
+      byId('inboxReplyForm').classList.add('hidden');
+      updateMobileInboxPaneVisibility();
+      renderInboxChatList();
+    });
 
     function openInboxChatByPhone(rawPhone) {
       switchTab('inbox');
@@ -2060,6 +2458,12 @@
       byId('inboxStagedPreviewBar').classList.add('hidden');
       byId('inboxStagedImg').classList.add('hidden');
       byId('inboxStagedImg').removeAttribute('src');
+      byId('inboxStagedVideo').classList.add('hidden');
+      byId('inboxStagedVideo').removeAttribute('src');
+      byId('inboxStagedAudio').classList.add('hidden');
+      byId('inboxStagedAudio').removeAttribute('src');
+      byId('inboxSendAsDocWrap').classList.add('hidden');
+      byId('inboxSendAsDocToggle').checked = false;
       byId('inboxStagedIcon').classList.remove('hidden');
       byId('inboxStagedName').textContent = '';
       byId('inboxStagedMeta').textContent = '';
@@ -2067,6 +2471,47 @@
         const el = byId(id);
         if (el) el.value = '';
       });
+    }
+
+    function updateStagedPreviewUi() {
+      if (!stagedAttachment) return;
+      const effectiveKind = stagedAttachment.sendAsDocument ? 'document' : stagedAttachment.originalKind;
+      stagedAttachment.kind = effectiveKind;
+      const previewImg = byId('inboxStagedImg');
+      const previewVid = byId('inboxStagedVideo');
+      const previewAud = byId('inboxStagedAudio');
+      const previewIcon = byId('inboxStagedIcon');
+      const docWrap = byId('inboxSendAsDocWrap');
+      const docToggle = byId('inboxSendAsDocToggle');
+
+      previewImg.classList.add('hidden');
+      previewVid.classList.add('hidden');
+      previewAud.classList.add('hidden');
+      previewIcon.classList.add('hidden');
+
+      if (!stagedAttachment.sendAsDocument && stagedAttachment.originalKind === 'image' && stagedAttachment.dataUrl.toLowerCase().startsWith('data:image/')) {
+        previewImg.src = stagedAttachment.dataUrl;
+        previewImg.classList.remove('hidden');
+        previewImg.onclick = () => openPhotoGallery([{
+          url: stagedAttachment.dataUrl,
+          label: stagedAttachment.filename,
+          subtitle: isEn() ? 'Attachment Preview' : 'Pratinjau Lampiran',
+          allowDataImage: true,
+        }], 0);
+      } else if (!stagedAttachment.sendAsDocument && stagedAttachment.originalKind === 'video') {
+        previewVid.src = stagedAttachment.dataUrl;
+        previewVid.classList.remove('hidden');
+      } else if (!stagedAttachment.sendAsDocument && (stagedAttachment.originalKind === 'audio' || stagedAttachment.originalKind === 'voice')) {
+        previewAud.src = stagedAttachment.dataUrl;
+        previewAud.classList.remove('hidden');
+      } else {
+        previewIcon.classList.remove('hidden');
+        previewIcon.textContent = effectiveKind === 'video' ? '🎬' : (effectiveKind === 'audio' || effectiveKind === 'voice') ? '🎵' : '📄';
+      }
+
+      const canToggleDoc = stagedAttachment.originalKind === 'image' || stagedAttachment.originalKind === 'video';
+      docWrap.classList.toggle('hidden', !canToggleDoc);
+      docToggle.checked = Boolean(stagedAttachment.sendAsDocument);
     }
 
     function stageMediaData(dataUrl, mimetype, filename, kind) {
@@ -2079,25 +2524,34 @@
         mimetype: mimetype || 'application/octet-stream',
         filename: filename || 'file',
         kind: kind || 'document',
+        originalKind: kind || 'document',
         sendAsDocument: kind === 'document',
         sendAsVoice: kind === 'voice',
       };
       setInboxError('');
       byId('inboxAttachMenu').classList.add('hidden');
-      const previewImg = byId('inboxStagedImg');
-      const previewIcon = byId('inboxStagedIcon');
-      if (kind === 'image' && dataUrl.toLowerCase().startsWith('data:image/')) {
-        previewImg.src = dataUrl;
-        previewImg.classList.remove('hidden');
-        previewIcon.classList.add('hidden');
-      } else {
-        previewImg.classList.add('hidden');
-        previewIcon.classList.remove('hidden');
-        previewIcon.textContent = kind === 'video' ? '🎬' : (kind === 'audio' || kind === 'voice') ? '🎵' : '📄';
-      }
       byId('inboxStagedName').textContent = stagedAttachment.filename;
       byId('inboxStagedMeta').textContent = stagedAttachment.mimetype;
+      updateStagedPreviewUi();
       byId('inboxStagedPreviewBar').classList.remove('hidden');
+    }
+
+    byId('inboxSendAsDocToggle').addEventListener('change', (e) => {
+      if (!stagedAttachment) return;
+      stagedAttachment.sendAsDocument = Boolean(e.target.checked);
+      updateStagedPreviewUi();
+    });
+
+    function detectMediaKind(file) {
+      const mime = String((file && file.type) || '').toLowerCase();
+      if (mime.startsWith('image/')) return 'image';
+      if (mime.startsWith('video/')) return 'video';
+      if (mime.startsWith('audio/')) return 'audio';
+      const lowerName = String((file && file.name) || '').toLowerCase();
+      if (/\.(png|jpe?g|webp|gif|bmp)$/.test(lowerName)) return 'image';
+      if (/\.(mp4|mov|webm|mkv|avi|3gp)$/.test(lowerName)) return 'video';
+      if (/\.(mp3|ogg|opus|wav|m4a|aac)$/.test(lowerName)) return 'audio';
+      return 'document';
     }
 
     function handleAttachFileSelect(file, kind) {
@@ -2111,14 +2565,60 @@
         setInboxError(isEn() ? 'Unsupported or unsafe file format.' : 'Format file tidak didukung atau tidak aman.');
         return;
       }
+      const resolvedKind = kind || detectMediaKind(file);
       const reader = new FileReader();
       reader.onload = () => {
         if (typeof reader.result === 'string') {
-          stageMediaData(reader.result, file.type || 'application/octet-stream', file.name || 'attachment', kind);
+          stageMediaData(reader.result, file.type || 'application/octet-stream', file.name || 'attachment', resolvedKind);
         }
       };
       reader.readAsDataURL(file);
     }
+
+    const chatPaneEl = byId('inboxChatPane');
+    const dropOverlayEl = byId('inboxDropOverlay');
+    chatPaneEl.addEventListener('dragenter', (e) => {
+      if (!inboxActiveChatId) return;
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+        e.preventDefault();
+        inboxDragCounter += 1;
+        dropOverlayEl.classList.remove('hidden');
+      }
+    });
+    chatPaneEl.addEventListener('dragover', (e) => {
+      if (!inboxActiveChatId) return;
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }
+    });
+    chatPaneEl.addEventListener('dragleave', (e) => {
+      if (!inboxActiveChatId) return;
+      inboxDragCounter = Math.max(0, inboxDragCounter - 1);
+      if (inboxDragCounter === 0) dropOverlayEl.classList.add('hidden');
+    });
+    chatPaneEl.addEventListener('drop', (e) => {
+      if (!inboxActiveChatId) return;
+      e.preventDefault();
+      inboxDragCounter = 0;
+      dropOverlayEl.classList.add('hidden');
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) handleAttachFileSelect(file, detectMediaKind(file));
+    });
+    byId('inboxReplyInput').addEventListener('paste', (e) => {
+      if (!inboxActiveChatId || !e.clipboardData) return;
+      const items = Array.from(e.clipboardData.items || []);
+      for (const item of items) {
+        if (item.kind === 'file') {
+          const f = item.getAsFile();
+          if (f) {
+            e.preventDefault();
+            handleAttachFileSelect(f, detectMediaKind(f));
+            return;
+          }
+        }
+      }
+    });
 
     function stopVoiceRecording(cancel) {
       recCancelled = Boolean(cancel);
@@ -2212,6 +2712,9 @@
       if (data && data.error) { setInboxError(data.error); return; }
       setInboxError('');
       if (data && data.chatId) inboxActiveChatId = data.chatId;
+      if (data && data.chatId && data.presence) {
+        inboxPresenceMap[data.chatId] = data.presence;
+      }
       if (data && data.chat) {
         inboxActiveChat = data.chat;
         const idx = inboxChats.findIndex((c) => c.id === data.chat.id);
@@ -2222,9 +2725,29 @@
       inboxHasMore = Boolean(data && data.hasMore);
       if (data && typeof data.limit === 'number') inboxLimit = data.limit;
       if (inboxActiveChat) renderInboxHeader(inboxActiveChat);
+      if (data && data.chatId) startInboxPresencePolling(data.chatId);
       renderInboxChatList();
       renderInboxMessages(true);
       inboxMessages.filter((m) => (m.type === 'image' || m.type === 'sticker') && !inboxMediaCache[m.id]).slice(-12).forEach((m) => requestInboxMedia(m));
+    });
+    socket.on('inbox_presence_update', (data) => {
+      if (!data || !data.chatId || !data.presence) return;
+      inboxPresenceMap[data.chatId] = data.presence;
+      if (inboxActiveChat && inboxActiveChat.id === data.chatId) {
+        renderInboxHeader(inboxActiveChat);
+      }
+    });
+    socket.on('inbox_message_info', (data) => {
+      if (!data || !data.messageId || !activeMsgInfoState || activeMsgInfoState.message.id !== data.messageId) return;
+      activeMsgInfoState.loading = false;
+      activeMsgInfoState.error = data.error || '';
+      if (data.ackMeta) activeMsgInfoState.ackMeta = data.ackMeta;
+      activeMsgInfoState.delivery = Array.isArray(data.delivery) ? data.delivery : [];
+      activeMsgInfoState.read = Array.isArray(data.read) ? data.read : [];
+      activeMsgInfoState.played = Array.isArray(data.played) ? data.played : [];
+      activeMsgInfoState.deliveryRemaining = Number(data.deliveryRemaining || 0);
+      activeMsgInfoState.readRemaining = Number(data.readRemaining || 0);
+      renderMessageInfoModal();
     });
     socket.on('inbox_media', (data) => {
       if (!data || !data.messageId) return;
@@ -2243,6 +2766,7 @@
         if (idx >= 0) {
           inboxChats[idx] = {
             ...inboxChats[idx],
+            lastMessageId: data.message.id,
             lastMessagePreview: data.message.body || `[${data.message.type}]`,
             lastMessageFromMe: true,
             lastMessageAck: typeof data.message.ack === 'number' ? data.message.ack : 1,
@@ -2262,16 +2786,38 @@
     });
     socket.on('inbox_message_ack', (data) => {
       if (!data || !data.messageId || typeof data.ack !== 'number') return;
+      const mergedAckMeta = {
+        ack: data.ack,
+        sentAt: data.sentAt != null ? data.sentAt : null,
+        deliveredAt: data.deliveredAt != null ? data.deliveredAt : null,
+        readAt: data.readAt != null ? data.readAt : null,
+      };
       let msgChanged = false;
       inboxMessages.forEach((m) => {
         if (m.id === data.messageId) {
-          m.ack = data.ack;
+          m.ack = Math.max(typeof m.ack === 'number' ? m.ack : 0, data.ack);
+          m.ackMeta = {
+            ack: Math.max((m.ackMeta && m.ackMeta.ack) || 0, data.ack),
+            sentAt: (m.ackMeta && m.ackMeta.sentAt) != null ? m.ackMeta.sentAt : mergedAckMeta.sentAt,
+            deliveredAt: (m.ackMeta && m.ackMeta.deliveredAt) != null ? m.ackMeta.deliveredAt : mergedAckMeta.deliveredAt,
+            readAt: (m.ackMeta && m.ackMeta.readAt) != null ? m.ackMeta.readAt : mergedAckMeta.readAt,
+          };
           msgChanged = true;
         }
       });
       if (msgChanged) renderInboxMessages(false);
+      if (activeMsgInfoState && activeMsgInfoState.message.id === data.messageId) {
+        activeMsgInfoState.message.ack = Math.max(activeMsgInfoState.message.ack || 0, data.ack);
+        activeMsgInfoState.ackMeta = {
+          ack: Math.max((activeMsgInfoState.ackMeta && activeMsgInfoState.ackMeta.ack) || 0, data.ack),
+          sentAt: (activeMsgInfoState.ackMeta && activeMsgInfoState.ackMeta.sentAt) != null ? activeMsgInfoState.ackMeta.sentAt : mergedAckMeta.sentAt,
+          deliveredAt: (activeMsgInfoState.ackMeta && activeMsgInfoState.ackMeta.deliveredAt) != null ? activeMsgInfoState.ackMeta.deliveredAt : mergedAckMeta.deliveredAt,
+          readAt: (activeMsgInfoState.ackMeta && activeMsgInfoState.ackMeta.readAt) != null ? activeMsgInfoState.ackMeta.readAt : mergedAckMeta.readAt,
+        };
+        renderMessageInfoModal();
+      }
       const cIdx = inboxChats.findIndex((c) => c.id === data.chatId);
-      if (cIdx >= 0 && inboxChats[cIdx].lastMessageFromMe) {
+      if (cIdx >= 0 && inboxChats[cIdx].lastMessageFromMe && (!inboxChats[cIdx].lastMessageId || inboxChats[cIdx].lastMessageId === data.messageId)) {
         inboxChats[cIdx].lastMessageAck = data.ack;
         renderInboxChatList();
       }
@@ -2363,15 +2909,15 @@
       if (!inboxActiveChatId) return;
       const text = byId('inboxReplyInput').value.trim();
       if (stagedAttachment) {
+        const sendAs = stagedAttachment.sendAsDocument ? 'document' : stagedAttachment.sendAsVoice ? 'voice' : '';
         socket.emit('inbox_send_media', {
           chatId: inboxActiveChatId,
-          dataUrl: stagedAttachment.dataUrl,
+          data: stagedAttachment.dataUrl,
           mimetype: stagedAttachment.mimetype,
           filename: stagedAttachment.filename,
           caption: text,
           quotedMessageId: inboxReplyQuotedId || undefined,
-          sendAsDocument: stagedAttachment.sendAsDocument,
-          sendAsVoice: stagedAttachment.sendAsVoice,
+          sendAs,
         });
         return;
       }
@@ -2392,6 +2938,9 @@
         tabToolsBtn: 'Semua Alat',
         tabSendBtn: 'Kirim Pesan',
         tabInboxBtn: 'Pesan Masuk',
+        mTabToolsBtn: 'Semua Alat',
+        mTabSendBtn: 'Kirim Pesan',
+        mobileMenuLabel: 'Menu',
         refreshQrButton: 'Segarkan QR',
         logoutWhatsappButton: 'Logout Sesi',
         destroySessionButton: 'Hancurkan Sesi',
@@ -2413,11 +2962,25 @@
         inboxCancelRecBtn: 'Batal',
         inboxStopRecBtn: 'Selesai',
         inboxSendBtn: 'Kirim',
+        inboxDropTitle: 'Lepas file di sini untuk pratinjau',
+        inboxDropSubtitle: 'Mendukung gambar, video, audio, atau dokumen (maks. 20 MB)',
+        inboxStagedPreviewLabel: 'Pratinjau Lampiran',
+        inboxSendAsDocLabel: 'Kirim sebagai dokumen',
+        msgInfoTitle: 'Info Pesan',
+        msgInfoSentLabel: 'Terkirim ke server',
+        msgInfoDeliveredLabel: 'Tersampaikan',
+        msgInfoReadLabel: 'Dilihat / Dibaca',
+        msgInfoGroupReadTitle: 'Dibaca oleh',
+        msgInfoGroupDeliveredTitle: 'Tersampaikan ke',
+        msgInfoFooterCloseBtn: 'Tutup',
       },
       en: {
         tabToolsBtn: 'All Tools',
         tabSendBtn: 'Send Message',
         tabInboxBtn: 'Inbox',
+        mTabToolsBtn: 'All Tools',
+        mTabSendBtn: 'Send Message',
+        mobileMenuLabel: 'Menu',
         refreshQrButton: 'Refresh QR',
         logoutWhatsappButton: 'Logout Session',
         destroySessionButton: 'Destroy Session',
@@ -2439,6 +3002,17 @@
         inboxCancelRecBtn: 'Cancel',
         inboxStopRecBtn: 'Done',
         inboxSendBtn: 'Send',
+        inboxDropTitle: 'Drop file here to preview',
+        inboxDropSubtitle: 'Supports images, videos, audio, or documents (max 20 MB)',
+        inboxStagedPreviewLabel: 'Attachment Preview',
+        inboxSendAsDocLabel: 'Send as document',
+        msgInfoTitle: 'Message Info',
+        msgInfoSentLabel: 'Sent to server',
+        msgInfoDeliveredLabel: 'Delivered',
+        msgInfoReadLabel: 'Seen / Read',
+        msgInfoGroupReadTitle: 'Read by',
+        msgInfoGroupDeliveredTitle: 'Delivered to',
+        msgInfoFooterCloseBtn: 'Close',
       },
     };
     function applyStandaloneLang(lang) {
@@ -2446,22 +3020,26 @@
       localStorage.setItem('wa_tool_lang', currentLang);
       document.documentElement.lang = currentLang;
       const dict = STANDALONE_I18N[currentLang];
-      const idBtn = byId('langIdBtn');
-      const enBtn = byId('langEnBtn');
-      if (idBtn && enBtn) {
-        idBtn.className = currentLang === 'id'
-          ? 'rounded-md px-2 py-1 bg-[#00ff66] text-[#031207]'
-          : 'rounded-md px-2 py-1 text-[#86efac] hover:text-[#ecfdf5]';
-        enBtn.className = currentLang === 'en'
-          ? 'rounded-md px-2 py-1 bg-[#00ff66] text-[#031207]'
-          : 'rounded-md px-2 py-1 text-[#86efac] hover:text-[#ecfdf5]';
+      const activeLangCls = 'rounded-md px-2 py-1 bg-[#00ff66] text-[#031207]';
+      const idleLangCls = 'rounded-md px-2 py-1 text-[#86efac] hover:text-[#ecfdf5]';
+      if (byId('langIdBtn') && byId('langEnBtn')) {
+        byId('langIdBtn').className = currentLang === 'id' ? activeLangCls : idleLangCls;
+        byId('langEnBtn').className = currentLang === 'en' ? activeLangCls : idleLangCls;
+      }
+      if (byId('mLangIdBtn') && byId('mLangEnBtn')) {
+        byId('mLangIdBtn').className = `min-h-[36px] ${currentLang === 'id' ? 'rounded-md px-3 py-1 bg-[#00ff66] text-[#031207]' : 'rounded-md px-3 py-1 text-[#86efac] hover:text-[#ecfdf5]'}`;
+        byId('mLangEnBtn').className = `min-h-[36px] ${currentLang === 'en' ? 'rounded-md px-3 py-1 bg-[#00ff66] text-[#031207]' : 'rounded-md px-3 py-1 text-[#86efac] hover:text-[#ecfdf5]'}`;
       }
       [
-        'tabToolsBtn', 'tabSendBtn', 'tabInboxBtn', 'refreshQrButton', 'logoutWhatsappButton',
-        'destroySessionButton', 'clearCacheButton', 'qrInstruction', 'inboxLoadMoreBtn',
-        'inboxFilterAllBtn', 'inboxFilterUnreadBtn', 'inboxFilterGroupsBtn', 'inboxFilterCallsBtn',
-        'attachImgMenuBtn', 'attachVidMenuBtn', 'attachAudMenuBtn', 'attachDocMenuBtn',
-        'inboxRecLabel', 'inboxCancelRecBtn', 'inboxStopRecBtn', 'inboxSendBtn',
+        'tabToolsBtn', 'tabSendBtn', 'tabInboxBtn', 'mTabToolsBtn', 'mTabSendBtn', 'mobileMenuLabel',
+        'refreshQrButton', 'logoutWhatsappButton', 'destroySessionButton', 'clearCacheButton',
+        'qrInstruction', 'inboxLoadMoreBtn', 'inboxFilterAllBtn', 'inboxFilterUnreadBtn',
+        'inboxFilterGroupsBtn', 'inboxFilterCallsBtn', 'attachImgMenuBtn', 'attachVidMenuBtn',
+        'attachAudMenuBtn', 'attachDocMenuBtn', 'inboxRecLabel', 'inboxCancelRecBtn',
+        'inboxStopRecBtn', 'inboxSendBtn', 'inboxDropTitle', 'inboxDropSubtitle',
+        'inboxStagedPreviewLabel', 'inboxSendAsDocLabel', 'msgInfoTitle', 'msgInfoSentLabel',
+        'msgInfoDeliveredLabel', 'msgInfoReadLabel', 'msgInfoGroupReadTitle',
+        'msgInfoGroupDeliveredTitle', 'msgInfoFooterCloseBtn',
       ].forEach((id) => {
         const el = byId(id);
         if (el && dict[id]) el.textContent = dict[id];
@@ -2473,10 +3051,16 @@
       const rInput = byId('inboxReplyInput');
       if (rInput) rInput.placeholder = dict.inboxReplyPh;
       renderInboxChatList();
-      if (inboxActiveChat) renderInboxMessages(false);
+      if (inboxActiveChat) {
+        renderInboxHeader(inboxActiveChat);
+        renderInboxMessages(false);
+      }
+      if (activeMsgInfoState) renderMessageInfoModal();
     }
     byId('langIdBtn').addEventListener('click', () => applyStandaloneLang('id'));
     byId('langEnBtn').addEventListener('click', () => applyStandaloneLang('en'));
+    byId('mLangIdBtn').addEventListener('click', () => applyStandaloneLang('id'));
+    byId('mLangEnBtn').addEventListener('click', () => applyStandaloneLang('en'));
     applyStandaloneLang(currentLang);
 
     renderProvinceBars();
