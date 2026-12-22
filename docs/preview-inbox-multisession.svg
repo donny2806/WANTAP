@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620">
+  <rect width="1200" height="620" fill="#030a05" rx="16"/>
+  <rect x="1" y="1" width="1198" height="618" fill="none" stroke="#184a27" stroke-width="2" rx="16"/>
+
+  <!-- Panel Labels -->
+  <text x="28" y="34" fill="#00ff66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="700">1. Pesan Masuk (WhatsApp Web Client)</text>
+  <text x="626" y="34" fill="#00ff66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="700">2. Multi Sesi (Maks. 5 Akun) &amp; Auto-Failover</text>
+
+  <!-- LEFT: WhatsApp Web Client -->
+  <rect x="24" y="48" width="560" height="546" rx="12" fill="#111b21" stroke="#222e35" stroke-width="1.5"/>
+  <!-- Left Top Bar -->
+  <rect x="25" y="49" width="206" height="44" rx="11" fill="#202c33"/>
+  <text x="40" y="76" fill="#e9edef" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="700">Chat</text>
+  <text x="150" y="75" fill="#00a884" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="600">Sesi 1 · Aktif</text>
+  <line x1="231" y1="48" x2="231" y2="594" stroke="#222e35" stroke-width="1.2"/>
+
+  <!-- Filter chips -->
+  <g font-family="Inter, Segoe UI, Arial, sans-serif" font-size="9" font-weight="600">
+    <rect x="36" y="102" width="42" height="18" rx="9" fill="#0a332c"/>
+    <text x="57" y="114" text-anchor="middle" fill="#00a884">Semua</text>
+    <rect x="82" y="102" width="52" height="18" rx="9" fill="#202c33"/>
+    <text x="108" y="114" text-anchor="middle" fill="#aebac1">Belum dibaca</text>
+    <rect x="138" y="102" width="36" height="18" rx="9" fill="#202c33"/>
+    <text x="156" y="114" text-anchor="middle" fill="#aebac1">Grup</text>
+    <rect x="178" y="102" width="46" height="18" rx="9" fill="#202c33"/>
+    <text x="201" y="114" text-anchor="middle" fill="#aebac1">Panggilan</text>
+  </g>
+
+  <!-- Chat List Items -->
+  <rect x="30" y="130" width="196" height="58" rx="6" fill="#2a3942"/>
+  <circle cx="56" cy="159" r="18" fill="#00a884"/>
+  <text x="56" y="164" text-anchor="middle" fill="#111b21" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12" font-weight="800">BP</text>
+  <text x="82" y="154" fill="#e9edef" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" font-weight="700">Budi Pratama</text>
+  <text x="218" y="154" text-anchor="end" fill="#00a884" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="9">10:42</text>
+  <text x="82" y="172" fill="#aebac1" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="9">✓✓ Siap, dokumen diterima</text>
+
+  <g font-family="Inter, Segoe UI, Arial, sans-serif">
+    <circle cx="56" cy="220" r="18" fill="#2b4c5e"/>
+    <text x="56" y="225" text-anchor="middle" fill="#e9edef" font-size="12" font-weight="700">SR</text>
+    <text x="82" y="214" fill="#e9edef" font-size="11" font-weight="600">Siti Rahma</text>
+    <text x="218" y="214" text-anchor="end" fill="#8696a0" font-size="9">09:15</text>
+    <text x="82" y="232" fill="#8696a0" font-size="9">📹 Video (0:24)</text>
+
+    <circle cx="56" cy="282" r="18" fill="#4c2c2c"/>
+    <text x="56" y="287" text-anchor="middle" fill="#fca5a5" font-size="12" font-weight="700">📞</text>
+    <text x="82" y="276" fill="#e9edef" font-size="11" font-weight="600">+6281299887766</text>
+    <text x="218" y="276" text-anchor="end" fill="#8696a0" font-size="9">Kemarin</text>
+    <text x="82" y="294" fill="#fca5a5" font-size="9">Panggilan suara tak terjawab</text>
+
+    <circle cx="56" cy="344" r="18" fill="#2c4438"/>
+    <text x="56" y="349" text-anchor="middle" fill="#a7f3d0" font-size="12" font-weight="700">TO</text>
+    <text x="82" y="338" fill="#e9edef" font-size="11" font-weight="600">Tim Operasional</text>
+    <text x="218" y="338" text-anchor="end" fill="#8696a0" font-size="9">Kemarin</text>
+    <text x="82" y="356" fill="#8696a0" font-size="9">Stiker &amp; pembaruan jadwal</text>
+  </g>
+
+  <!-- Active Chat Header -->
+  <rect x="232" y="49" width="351" height="44" rx="11" fill="#202c33"/>
+  <circle cx="258" cy="71" r="15" fill="#00a884"/>
+  <text x="258" y="76" text-anchor="middle" fill="#111b21" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="800">BP</text>
+  <text x="282" y="68" fill="#e9edef" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">Budi Pratama</text>
+  <text x="282" y="83" fill="#00a884" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="9" font-weight="600">Online · terakhir aktif hari ini 10:42</text>
+
+  <!-- Chat Area -->
+  <rect x="232" y="93" width="351" height="444" fill="#0b141a"/>
+  <!-- Incoming bubble -->
+  <rect x="248" y="114" width="234" height="48" rx="8" fill="#202c33"/>
+  <text x="260" y="135" fill="#e9edef" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11">Halo, boleh kirim file &amp; video</text>
+  <text x="260" y="151" fill="#e9edef" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11">pratinjaunya ke sini?</text>
+  <text x="472" y="155" text-anchor="end" fill="#8696a0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="8">10:40</text>
+
+  <!-- Outgoing video bubble -->
+  <rect x="330" y="176" width="238" height="118" rx="8" fill="#005c4b"/>
+  <rect x="338" y="184" width="222" height="84" rx="6" fill="#0d2b24" stroke="#00a884" stroke-opacity="0.45"/>
+  <circle cx="449" cy="226" r="18" fill="#111b21" fill-opacity="0.8"/>
+  <polygon points="444,218 444,234 459,226" fill="#00ff66"/>
+  <text x="342" y="286" fill="#e9edef" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10">Video Demo (10×10 cm)</text>
+  <text x="534" y="286" text-anchor="end" fill="#aebac1" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="8">10:41</text>
+  <text x="559" y="286" text-anchor="end" fill="#53bdeb" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="700">✓✓</text>
+
+  <!-- Outgoing delivered bubble (gray double ticks) -->
+  <rect x="358" y="308" width="210" height="44" rx="8" fill="#005c4b"/>
+  <text x="370" y="328" fill="#e9edef" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11">Siap, dokumen terlampir 📄</text>
+  <text x="534" y="344" text-anchor="end" fill="#aebac1" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="8">10:42</text>
+  <text x="559" y="344" text-anchor="end" fill="#aebac1" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="700">✓✓</text>
+
+  <!-- Emoji Picker Popover -->
+  <rect x="246" y="378" width="218" height="148" rx="10" fill="#202c33" stroke="#2f3f48" stroke-width="1.2"/>
+  <rect x="256" y="388" width="198" height="22" rx="6" fill="#111b21"/>
+  <text x="266" y="403" fill="#8696a0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="9">Cari emoji...</text>
+  <g font-family="Segoe UI Emoji, Apple Color Emoji, sans-serif" font-size="18">
+    <text x="260" y="438">😀 😃 😄 😁 😆 😅</text>
+    <text x="260" y="468">😍 🥰 😘 👍 🙏 🔥</text>
+    <text x="260" y="498">🎉 ✅ 📱 💬 🚀 ⭐</text>
+  </g>
+  <text x="355" y="518" text-anchor="middle" fill="#00a884" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="9" font-weight="600">Drag &amp; Drop Foto / Video / Audio / Dokumen</text>
+
+  <!-- Composer -->
+  <rect x="232" y="537" width="351" height="56" rx="10" fill="#202c33"/>
+  <text x="248" y="569" fill="#aebac1" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14">😊  📎</text>
+  <rect x="298" y="550" width="224" height="30" rx="8" fill="#2a3942"/>
+  <text x="310" y="569" fill="#8696a0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11">Ketik pesan...</text>
+  <rect x="530" y="550" width="44" height="30" rx="8" fill="#00a884"/>
+  <text x="552" y="569" text-anchor="middle" fill="#111b21" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="700">Kirim</text>
+
+  <!-- RIGHT: Multi-Session Manager -->
+  <rect x="616" y="48" width="560" height="546" rx="12" fill="#06140a" stroke="#184a27" stroke-width="1.5"/>
+
+  <!-- Auto-failover Banner -->
+  <rect x="634" y="64" width="524" height="48" rx="8" fill="#2b1e07" stroke="#b45309" stroke-width="1.2"/>
+  <text x="648" y="84" fill="#fcd34d" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" font-weight="700">Pengalihan Sesi Otomatis (Auto-Failover)</text>
+  <text x="648" y="100" fill="#fef3c7" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10">Jika sesi aktif terputus mendadak, sistem pindah otomatis &amp; melanjutkan scan.</text>
+
+  <!-- Session Card 1 -->
+  <rect x="634" y="128" width="254" height="136" rx="10" fill="#040c06" stroke="#00ff66" stroke-width="1.5"/>
+  <text x="650" y="152" fill="#00ff66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13" font-weight="700">Sesi 1 (Aktif)</text>
+  <rect x="798" y="137" width="76" height="20" rx="6" fill="#0d2814" stroke="#00ff66" stroke-opacity="0.6"/>
+  <text x="836" y="151" text-anchor="middle" fill="#00ff66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="9" font-weight="700">Terhubung</text>
+  <text x="650" y="178" fill="#d1fae5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11">+62 812-3456-7890</text>
+  <text x="650" y="196" fill="#6ee7a0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10">Autentikasi tersimpan di server</text>
+  <rect x="650" y="216" width="108" height="28" rx="6" fill="#00ff66"/>
+  <text x="704" y="234" text-anchor="middle" fill="#031207" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="700">Sedang Dipakai</text>
+  <rect x="766" y="216" width="106" height="28" rx="6" fill="#2a0f12" stroke="#7f1d1d"/>
+  <text x="819" y="234" text-anchor="middle" fill="#fca5a5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="600">Logout Sesi</text>
+
+  <!-- Session Card 2 -->
+  <rect x="904" y="128" width="254" height="136" rx="10" fill="#040c06" stroke="#1e5c31" stroke-width="1.3"/>
+  <text x="920" y="152" fill="#ecfdf5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13" font-weight="700">Sesi 2 (Cadangan)</text>
+  <rect x="1068" y="137" width="76" height="20" rx="6" fill="#0d2814" stroke="#00ff66" stroke-opacity="0.5"/>
+  <text x="1106" y="151" text-anchor="middle" fill="#86efac" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="9" font-weight="700">Siap Pakai</text>
+  <text x="920" y="178" fill="#d1fae5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11">+62 857-9988-1122</text>
+  <text x="920" y="196" fill="#6ee7a0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10">Siap menggantikan otomatis</text>
+  <rect x="920" y="216" width="108" height="28" rx="6" fill="#081a0c" stroke="#00ff66"/>
+  <text x="974" y="234" text-anchor="middle" fill="#00ff66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="700">Pilih Sesi</text>
+  <rect x="1036" y="216" width="106" height="28" rx="6" fill="#081a0c" stroke="#1e5c31"/>
+  <text x="1089" y="234" text-anchor="middle" fill="#86efac" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="600">Ubah Label</text>
+
+  <!-- Session Card 3 -->
+  <rect x="634" y="280" width="254" height="136" rx="10" fill="#040c06" stroke="#b45309" stroke-width="1.2"/>
+  <text x="650" y="304" fill="#ecfdf5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13" font-weight="700">Sesi 3</text>
+  <rect x="784" y="289" width="90" height="20" rx="6" fill="#2b1e07" stroke="#f59e0b" stroke-opacity="0.6"/>
+  <text x="829" y="303" text-anchor="middle" fill="#fcd34d" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="9" font-weight="700">Menunggu QR</text>
+  <text x="650" y="330" fill="#a7f3d0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10">Scan QR Code atau</text>
+  <text x="650" y="346" fill="#a7f3d0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10">masukkan kode tautan HP</text>
+  <rect x="650" y="368" width="108" height="28" rx="6" fill="#081a0c" stroke="#1e5c31"/>
+  <text x="704" y="386" text-anchor="middle" fill="#86efac" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="600">Scan QR</text>
+  <rect x="766" y="368" width="106" height="28" rx="6" fill="#081a0c" stroke="#1e5c31"/>
+  <text x="819" y="386" text-anchor="middle" fill="#86efac" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="600">Tautan HP</text>
+
+  <!-- Session Card 4 & 5 -->
+  <rect x="904" y="280" width="254" height="136" rx="10" fill="#040c06" stroke="#184a27" stroke-width="1.2"/>
+  <text x="920" y="304" fill="#ecfdf5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13" font-weight="700">Sesi 4</text>
+  <rect x="1074" y="289" width="70" height="20" rx="6" fill="#18181b" stroke="#3f3f46"/>
+  <text x="1109" y="303" text-anchor="middle" fill="#a1a1aa" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="9" font-weight="700">Kosong</text>
+  <text x="920" y="336" fill="#6ee7a0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10">Belum terhubung ke akun WhatsApp</text>
+  <rect x="920" y="368" width="222" height="28" rx="6" fill="#081a0c" stroke="#1e5c31"/>
+  <text x="1031" y="386" text-anchor="middle" fill="#86efac" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="600">+ Hubungkan Sesi 4</text>
+
+  <rect x="634" y="432" width="524" height="66" rx="10" fill="#040c06" stroke="#184a27" stroke-width="1.2"/>
+  <text x="650" y="458" fill="#ecfdf5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13" font-weight="700">Sesi 5</text>
+  <text x="650" y="478" fill="#6ee7a0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10">Slot ke-5 tersedia untuk cadangan tambahan atau nomor bisnis lainnya.</text>
+  <rect x="984" y="449" width="156" height="32" rx="7" fill="#081a0c" stroke="#1e5c31"/>
+  <text x="1062" y="469" text-anchor="middle" fill="#86efac" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="600">+ Hubungkan Sesi 5</text>
+
+  <!-- Self-Healing Health Strip -->
+  <rect x="634" y="512" width="524" height="66" rx="10" fill="#081a0c" stroke="#1e5c31" stroke-width="1.2"/>
+  <text x="650" y="536" fill="#00ff66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">Server Tahan Crash &amp; Self-Healing</text>
+  <text x="650" y="556" fill="#a7f3d0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10">Watchdog 20 detik · Auto-Reconnect Backoff · Retry Lookup · /api/health</text>
+</svg>

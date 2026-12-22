@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#030a05"/>
+      <stop offset="50%" stop-color="#051108"/>
+      <stop offset="100%" stop-color="#020804"/>
+    </linearGradient>
+    <linearGradient id="glowBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#00cc52"/>
+      <stop offset="100%" stop-color="#00ff66"/>
+    </linearGradient>
+    <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="16" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="675" fill="url(#bgGrad)" rx="16"/>
+  <rect x="1" y="1" width="1198" height="673" fill="none" stroke="#184a27" stroke-width="2" rx="16"/>
+
+  <!-- Subtle grid -->
+  <g stroke="#0c2614" stroke-width="1" opacity="0.55">
+    <line x1="0" y1="120" x2="1200" y2="120"/>
+    <line x1="0" y1="240" x2="1200" y2="240"/>
+    <line x1="0" y1="360" x2="1200" y2="360"/>
+    <line x1="0" y1="480" x2="1200" y2="480"/>
+    <line x1="200" y1="0" x2="200" y2="675"/>
+    <line x1="400" y1="0" x2="400" y2="675"/>
+    <line x1="600" y1="0" x2="600" y2="675"/>
+    <line x1="800" y1="0" x2="800" y2="675"/>
+    <line x1="1000" y1="0" x2="1000" y2="675"/>
+  </g>
+
+  <!-- Header -->
+  <rect x="20" y="18" width="1160" height="86" rx="12" fill="#06140a" stroke="#184a27" stroke-width="1.5"/>
+  <text x="600" y="52" text-anchor="middle" fill="#00ff66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="26" font-weight="800" letter-spacing="4">WANTAP</text>
+  <text x="600" y="70" text-anchor="middle" fill="#6ee7a0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" opacity="0.85">Generator, Pemeriksa Nomor, Kirim Pesan, Inbox &amp; Multi Sesi</text>
+
+  <!-- Tabs -->
+  <g font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">
+    <rect x="364" y="78" width="108" height="20" rx="6" fill="#00ff66"/>
+    <text x="418" y="92" text-anchor="middle" fill="#031207">Semua Alat</text>
+    <text x="530" y="92" text-anchor="middle" fill="#86efac">Kirim Pesan</text>
+    <text x="644" y="92" text-anchor="middle" fill="#86efac">Pesan Masuk</text>
+    <text x="760" y="92" text-anchor="middle" fill="#86efac">Multi Sesi</text>
+  </g>
+
+  <!-- Top Session Selector Bar -->
+  <text x="34" y="130" fill="#6ee7a0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12" font-weight="600">Sesi 1 (+6281234567890)  ·</text>
+  <text x="204" y="130" fill="#00ff66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">Multi Sesi</text>
+  <text x="802" y="130" fill="#86efac" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" font-weight="600">Pilih Sesi WhatsApp:</text>
+  <rect x="928" y="112" width="248" height="26" rx="7" fill="#081a0c" stroke="#1e5c31" stroke-width="1.2"/>
+  <text x="942" y="129" fill="#ecfdf5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" font-weight="600">Sesi 1 · +62812345... (Terhubung)</text>
+  <polygon points="1158,123 1166,123 1162,129" fill="#00ff66"/>
+
+  <!-- Connection / QR & Phone Pairing Panel -->
+  <rect x="24" y="148" width="1152" height="176" rx="12" fill="#06140a" stroke="#184a27" stroke-width="1.5"/>
+  <rect x="44" y="162" width="126" height="26" rx="7" fill="#00ff66"/>
+  <text x="107" y="179" text-anchor="middle" fill="#031207" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" font-weight="700">Scan QR Code</text>
+  <rect x="178" y="162" width="184" height="26" rx="7" fill="#081a0c" stroke="#1e5c31"/>
+  <text x="270" y="179" text-anchor="middle" fill="#86efac" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" font-weight="600">Tautkan dengan Nomor HP</text>
+  <line x1="44" y1="196" x2="1156" y2="196" stroke="#184a27" stroke-width="1"/>
+
+  <!-- QR Box -->
+  <rect x="44" y="206" width="106" height="106" rx="10" fill="#ffffff"/>
+  <g fill="#041007">
+    <rect x="54" y="216" width="26" height="26" rx="2"/>
+    <rect x="59" y="221" width="16" height="16" fill="#ffffff"/>
+    <rect x="63" y="225" width="8" height="8"/>
+    <rect x="114" y="216" width="26" height="26" rx="2"/>
+    <rect x="119" y="221" width="16" height="16" fill="#ffffff"/>
+    <rect x="123" y="225" width="8" height="8"/>
+    <rect x="54" y="276" width="26" height="26" rx="2"/>
+    <rect x="59" y="281" width="16" height="16" fill="#ffffff"/>
+    <rect x="63" y="285" width="8" height="8"/>
+    <rect x="88" y="218" width="6" height="6"/>
+    <rect x="98" y="224" width="8" height="6"/>
+    <rect x="86" y="246" width="12" height="12"/>
+    <rect x="104" y="248" width="6" height="14"/>
+    <rect x="116" y="254" width="18" height="8"/>
+    <rect x="90" y="270" width="14" height="8"/>
+    <rect x="112" y="272" width="10" height="14"/>
+    <rect x="126" y="276" width="12" height="12"/>
+    <rect x="88" y="288" width="18" height="10"/>
+    <rect x="112" y="294" width="22" height="6"/>
+  </g>
+
+  <!-- Connection Status -->
+  <circle cx="182" cy="222" r="6" fill="#00ff66" filter="url(#softGlow)"/>
+  <text x="196" y="226" fill="#00ff66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="700">WhatsApp Terhubung &amp; Siap</text>
+  <text x="176" y="248" fill="#86efac" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12">Auto-Failover &amp; Watchdog Self-Healing aktif untuk mencegah server crash.</text>
+  <g font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" font-weight="600">
+    <rect x="176" y="266" width="110" height="30" rx="7" fill="#081a0c" stroke="#1e5c31"/>
+    <text x="231" y="285" text-anchor="middle" fill="#86efac">Segarkan QR</text>
+    <rect x="296" y="266" width="110" height="30" rx="7" fill="#2a0f12" stroke="#7f1d1d"/>
+    <text x="351" y="285" text-anchor="middle" fill="#fca5a5">Logout Sesi</text>
+    <rect x="416" y="266" width="130" height="30" rx="7" fill="#081a0c" stroke="#1e5c31"/>
+    <text x="481" y="285" text-anchor="middle" fill="#86efac">Bersihkan Cache</text>
+  </g>
+
+  <!-- Left Column: Generators & Profile Search -->
+  <rect x="24" y="340" width="372" height="98" rx="12" fill="#06140a" stroke="#184a27" stroke-width="1.5"/>
+  <text x="42" y="366" fill="#00ff66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13" font-weight="700">Generator Nomor Lokal</text>
+  <text x="42" y="384" fill="#6ee7a0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10">Filter Provinsi &amp; Prefix Operator Indonesia</text>
+  <rect x="42" y="396" width="214" height="28" rx="6" fill="#040c06" stroke="#1e5c31"/>
+  <text x="54" y="414" fill="#a7f3d0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11">Jawa Barat · 0812 (500 nomor)</text>
+  <rect x="264" y="396" width="114" height="28" rx="6" fill="#00ff66"/>
+  <text x="321" y="414" text-anchor="middle" fill="#031207" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" font-weight="700">Buat &amp; Unduh</text>
+
+  <rect x="24" y="450" width="372" height="98" rx="12" fill="#06140a" stroke="#184a27" stroke-width="1.5"/>
+  <text x="42" y="476" fill="#00ff66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13" font-weight="700">Generator Nomor Internasional</text>
+  <text x="42" y="494" fill="#6ee7a0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10">Kode Negara E.164 Global (+60, +65, +1, +44)</text>
+  <rect x="42" y="506" width="214" height="28" rx="6" fill="#040c06" stroke="#1e5c31"/>
+  <text x="54" y="524" fill="#a7f3d0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11">Malaysia (+60) · 1.000 nomor</text>
+  <rect x="264" y="506" width="114" height="28" rx="6" fill="#00ff66"/>
+  <text x="321" y="524" text-anchor="middle" fill="#031207" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" font-weight="700">Buat &amp; Unduh</text>
+
+  <rect x="24" y="560" width="372" height="94" rx="12" fill="#06140a" stroke="#184a27" stroke-width="1.5"/>
+  <text x="42" y="586" fill="#00ff66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13" font-weight="700">Pencarian Info Profil WhatsApp</text>
+  <rect x="42" y="598" width="236" height="26" rx="6" fill="#040c06" stroke="#1e5c31"/>
+  <text x="54" y="615" fill="#ecfdf5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11">+6281234567890</text>
+  <rect x="286" y="598" width="92" height="26" rx="6" fill="#00ff66"/>
+  <text x="332" y="615" text-anchor="middle" fill="#031207" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" font-weight="700">Cari Profil</text>
+  <rect x="42" y="632" width="336" height="8" rx="4" fill="#0d2814"/>
+  <rect x="42" y="632" width="262" height="8" rx="4" fill="url(#glowBar)"/>
+
+  <!-- Right Column: Checker & 3 Result Boxes -->
+  <rect x="412" y="340" width="764" height="314" rx="12" fill="#06140a" stroke="#184a27" stroke-width="1.5"/>
+  <text x="434" y="368" fill="#00ff66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="700">Pemeriksa Nomor Instan &amp; Massal (.txt)</text>
+  <text x="434" y="387" fill="#6ee7a0" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11">Pemindaian real-time dengan Socket.IO, jeda/lanjut, serta pemulihan otomatis saat failover sesi.</text>
+
+  <!-- Progress bar -->
+  <text x="434" y="413" fill="#86efac" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" font-weight="600">Progres: Memeriksa 78 / 100 nomor</text>
+  <text x="1154" y="413" text-anchor="end" fill="#00ff66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" font-weight="700">78%</text>
+  <rect x="434" y="422" width="720" height="10" rx="5" fill="#0d2814"/>
+  <rect x="434" y="422" width="562" height="10" rx="5" fill="url(#glowBar)"/>
+
+  <!-- Top 2 Boxes: Found With Photo & Found Without Photo -->
+  <rect x="434" y="446" width="352" height="96" rx="10" fill="#040c06" stroke="#00ff66" stroke-opacity="0.55" stroke-width="1.3"/>
+  <text x="450" y="468" fill="#00ff66" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">Ditemukan (Dengan Foto) · 42</text>
+  <rect x="706" y="454" width="66" height="20" rx="5" fill="#0d2814" stroke="#1e5c31"/>
+  <text x="739" y="468" text-anchor="middle" fill="#86efac" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="600">Unduh .txt</text>
+  <g font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" fill="#d1fae5">
+    <text x="450" y="492">• +6281234567890</text>
+    <text x="450" y="510">• +6281398765432</text>
+    <text x="450" y="528">• +6285211223344</text>
+  </g>
+
+  <rect x="802" y="446" width="352" height="96" rx="10" fill="#040c06" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.3"/>
+  <text x="818" y="468" fill="#7dd3fc" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">Ditemukan (Tanpa Foto) · 21</text>
+  <rect x="1074" y="454" width="66" height="20" rx="5" fill="#0d2814" stroke="#1e5c31"/>
+  <text x="1107" y="468" text-anchor="middle" fill="#86efac" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="600">Unduh .txt</text>
+  <g font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" fill="#e0f2fe">
+    <text x="818" y="492">• +6281566778899</text>
+    <text x="818" y="510">• +6281900112233</text>
+    <text x="818" y="528">• +6285744556677</text>
+  </g>
+
+  <!-- Bottom Box: Not Found -->
+  <rect x="434" y="556" width="720" height="82" rx="10" fill="#040c06" stroke="#ef4444" stroke-opacity="0.55" stroke-width="1.3"/>
+  <text x="450" y="578" fill="#fca5a5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">Tidak Ditemukan · 15</text>
+  <rect x="1074" y="564" width="66" height="20" rx="5" fill="#2a0f12" stroke="#7f1d1d"/>
+  <text x="1107" y="578" text-anchor="middle" fill="#fca5a5" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10" font-weight="600">Unduh .txt</text>
+  <g font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" fill="#fecaca">
+    <text x="450" y="602">• +6281200001111</text>
+    <text x="680" y="602">• +6281300002222</text>
+    <text x="910" y="602">• +6285200003333</text>
+    <text x="450" y="622">• +6281700004444</text>
+    <text x="680" y="622">• +6281800005555</text>
+    <text x="910" y="622">• +6285900006666</text>
+  </g>
+</svg>
