@@ -258,6 +258,35 @@ function isTransientPuppeteerError(err) {
   );
 }
 
+function isWhatsAppInjectionError(err) {
+  const msg = err && err.message ? err.message : String(err || '');
+  return /window\.require is not a function|reading 'createWid'|WidFactory|WAWebQueryExistsJob:missing|WWebJS is not defined|Store is not defined|reading 'getNumberId'|reading 'isRegisteredUser'|reading 'getChats'|reading 'getChat'|reading 'getChatModel'|reading 'getMessageModel'|reading 'getMessages'|reading 'serializeChat'|Cannot read properties of null \(reading '(createWid|getChats|getChat)'\)/i.test(
+    msg,
+  );
+}
+
+async function waitForPageInjection(maxWaitMs = 6000) {
+  const activeClient = client;
+  if (!activeClient || !activeClient.pupPage) return false;
+  const deadline = Date.now() + maxWaitMs;
+  while (Date.now() < deadline) {
+    try {
+      const ok = await activeClient.pupPage.evaluate(() =>
+        Boolean(
+          typeof window.require === 'function' ||
+            (window.Store && window.Store.WidFactory && typeof window.Store.WidFactory.createWid === 'function') ||
+            (window.WWebJS && (typeof window.WWebJS.getNumberId === 'function' || typeof window.WWebJS.getChats === 'function')),
+        ),
+      );
+      if (ok) return true;
+    } catch {
+      return false;
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return false;
+}
+
 function isRecoverableRuntimeError(err) {
   const msg = err && err.message ? err.message : String(err || '');
   const code = err && err.code ? String(err.code) : '';
@@ -1291,10 +1320,10 @@ async function resolveWhatsAppJid(formattedNumber) {
   }
 
   const isTransient = Boolean(
-    firstError && /evaluation failed|timeout|protocol error|execution context|no lid/i.test(firstError),
+    firstError && /evaluation failed|timeout|protocol error|execution context|no lid|window\.require|createWid|WidFactory/i.test(firstError),
   );
   if (isTransient) {
-    await new Promise((resolve) => setTimeout(resolve, 450));
+    await waitForPageInjection(2500);
   }
 
   let isRegError = null;
@@ -2603,10 +2632,23 @@ async function runScanStep() {
     lookup = await lookupWhatsAppNumber(originalNumber);
   } catch (lookupErr) {
     const errMsg = lookupErr && lookupErr.message ? lookupErr.message : String(lookupErr || '');
-    if (isTransientPuppeteerError(lookupErr) || /belum siap|not ready|disconnected|terputus/i.test(errMsg)) {
+    if (
+      isTransientPuppeteerError(lookupErr) ||
+      isWhatsAppInjectionError(lookupErr) ||
+      /belum siap|not ready|disconnected|terputus/i.test(errMsg)
+    ) {
       if (currentScan.retryCount < 2) {
         currentScan.retryCount += 1;
-        pauseScanForFailover(`Koneksi terganggu pada ${originalNumber}. Memulihkan & mencoba ulang (${currentScan.retryCount}/2)...`);
+        if (isWhatsAppInjectionError(lookupErr)) {
+          pauseScanForFailover(`Modul WhatsApp Web belum siap/hilang saat memeriksa ${originalNumber}. Memulihkan & mengulang (${currentScan.retryCount}/2)...`);
+          const hydrated = await waitForPageInjection(5000);
+          if (hydrated) {
+            resumeScanAfterFailover(800, `Modul WhatsApp Web pulih! Mengulang nomor ${originalNumber}...`);
+            return;
+          }
+        } else {
+          pauseScanForFailover(`Koneksi terganggu pada ${originalNumber}. Memulihkan & mencoba ulang (${currentScan.retryCount}/2)...`);
+        }
         handleTransientPuppeteerCrash('runScanStep.lookup', lookupErr);
         return;
       }
@@ -2621,15 +2663,29 @@ async function runScanStep() {
     };
   }
 
-  if (
+  const isBrokenLookupError =
     lookup.isError &&
     (isTransientPuppeteerError(lookup.debugInfo) ||
-      /belum siap|not ready|disconnected|terputus/i.test(lookup.debugInfo)) &&
-    currentScan.retryCount < 2 &&
-    !currentScan.cancelRequested
-  ) {
+      isWhatsAppInjectionError(lookup.debugInfo) ||
+      /belum siap|not ready|disconnected|terputus/i.test(lookup.debugInfo));
+
+  if (isBrokenLookupError && currentScan.retryCount < 2 && !currentScan.cancelRequested) {
     currentScan.retryCount += 1;
-    pauseScanForFailover(`Koneksi berubah saat memeriksa ${originalNumber}. Menunggu sesi siap lalu mengulang otomatis (${currentScan.retryCount}/2)...`);
+    const isInjectionBroken = isWhatsAppInjectionError(lookup.debugInfo);
+    pauseScanForFailover(
+      isInjectionBroken
+        ? `Modul WhatsApp Web bermasalah saat memeriksa ${originalNumber} (window.require/createWid). Memperbaiki otomatis & mengulang (${currentScan.retryCount}/2)...`
+        : `Koneksi berubah saat memeriksa ${originalNumber}. Menunggu sesi siap lalu mengulang otomatis (${currentScan.retryCount}/2)...`,
+    );
+    if (isInjectionBroken) {
+      const hydrated = await waitForPageInjection(5000);
+      if (hydrated) {
+        resumeScanAfterFailover(800, `Modul WhatsApp Web pulih! Mengulang nomor ${originalNumber}...`);
+        return;
+      }
+      handleTransientPuppeteerCrash('runScanStep.injectionBroken', new Error(lookup.debugInfo));
+      return;
+    }
     if (!client || !isClientReady) {
       if (!isRecoveringFromCrash) {
         const failedOver = attemptAutoFailover(activeSessionId, 'Terputus saat lookup nomor');
@@ -4407,6 +4463,29 @@ const watchdogInterval = setInterval(() => {
         console.warn(`[WATCHDOG] Browser ${activeSessionId} mati diam-diam. Memulai pemulihan otomatis...`);
         handleTransientPuppeteerCrash('watchdog.browserDisconnected', new Error('Browser disconnected silently'));
         return;
+      }
+      if (rt.instance.pupPage) {
+        const watchedId = activeSessionId;
+        Promise.resolve(
+          rt.instance.pupPage.evaluate(() =>
+            Boolean(
+              typeof window.require === 'function' ||
+                (window.Store && window.Store.WidFactory && typeof window.Store.WidFactory.createWid === 'function') ||
+                (window.WWebJS && (typeof window.WWebJS.getNumberId === 'function' || typeof window.WWebJS.getChats === 'function')),
+            ),
+          ),
+        )
+          .then((injected) => {
+            if (!injected && rt.isReady && activeSessionId === watchedId && !isRecoveringFromCrash) {
+              serverStats.watchdogRepairs += 1;
+              console.warn(`[WATCHDOG] Injeksi WhatsApp Web hilang pada ${watchedId} (window.require/createWid). Memperbaiki otomatis...`);
+              handleTransientPuppeteerCrash(
+                'watchdog.injectionMissing',
+                new Error('WhatsApp Web injection lost (window.require/createWid)'),
+              );
+            }
+          })
+          .catch(() => {});
       }
     }
 
