@@ -148,7 +148,7 @@
         <button id="failoverNoticeCloseBtn" type="button" class="self-end sm:self-center rounded-lg border border-amber-400/40 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-900/50">Tutup</button>
       </div>
 
-      <!-- Bar Pilih Sesi WhatsApp (Pojok Kanan Atas Semua Alat) -->
+      <!-- Bar Pilih Sesi WhatsApp (Semua Alat, Kirim Pesan, & Pesan Masuk) -->
       <div id="toolsSessionBar" class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
         <div class="flex items-center gap-2 text-xs text-[#6ee7a0]/85">
           <span id="activeSessionSummaryLabel" class="font-medium">Sesi 1</span>
@@ -603,7 +603,7 @@
       <!-- Tab: Pesan Masuk (Autentik WhatsApp Web Dark Mode) -->
       <section id="inboxSection" class="hidden space-y-2.5">
         <div id="inboxErrorBox" class="hidden rounded-lg border border-red-500/40 bg-[#2c1518] px-4 py-2.5 text-xs text-red-200"></div>
-        <div class="wa-web-shell relative rounded-xl overflow-hidden border border-[#222e35] shadow-2xl h-[calc(100vh-8rem)] min-h-[540px] max-h-[780px] lg:h-[78vh] lg:min-h-[580px]">
+        <div class="wa-web-shell relative rounded-xl overflow-hidden border border-[#222e35] shadow-2xl h-[calc(100vh-10.5rem)] min-h-[520px] max-h-[780px] lg:h-[calc(100vh-9.5rem)] lg:min-h-[560px]">
           <div id="inboxLoadingOverlay" class="hidden absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#111b21] px-6 text-center">
             <div class="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#202c33] text-[#00a884] text-2xl font-bold">WA</div>
             <h2 class="text-lg font-medium text-[#e9edef]">WhatsApp Web</h2>
@@ -1314,7 +1314,7 @@
       const showSessions = tab === 'sessions';
       const showTools = !showSend && !showInbox && !showSessions;
       byId('toolsSection').classList.toggle('hidden', !showTools);
-      if (byId('toolsSessionBar')) byId('toolsSessionBar').classList.toggle('hidden', !showTools);
+      if (byId('toolsSessionBar')) byId('toolsSessionBar').classList.toggle('hidden', showSessions);
       if (byId('connectionPanelSection')) byId('connectionPanelSection').classList.toggle('hidden', showSessions || showInbox);
       byId('sendSection').classList.toggle('hidden', !showSend);
       byId('inboxSection').classList.toggle('hidden', !showInbox);
@@ -2061,11 +2061,23 @@
           byId('instantScanProgressText').textContent = data.message;
           setBoxMessage(byId('instantScanMessageBox'), data.message, 'info');
         }
+      } else if (data.status === 'failover_waiting') {
+        isScanningPaused = true;
+        if (activeScanType === 'mass') {
+          byId('scanProgressBar').classList.remove('progress-bar-animated');
+          byId('scanProgressText').textContent = data.message;
+          setBoxMessage(byId('generalMessageBox'), data.message, 'info');
+        } else {
+          byId('instantScanProgressBar').classList.remove('progress-bar-animated');
+          byId('instantScanProgressText').textContent = data.message;
+          setBoxMessage(byId('instantScanMessageBox'), data.message, 'info');
+        }
       } else if (data.status === 'resumed') {
         isScanningPaused = false;
         if (activeScanType === 'mass') {
           byId('scanProgressBar').classList.add('progress-bar-animated');
           byId('scanProgressText').textContent = data.message;
+          setBoxMessage(byId('generalMessageBox'), data.message, 'info');
         } else {
           byId('instantScanProgressBar').classList.add('progress-bar-animated');
           byId('instantScanProgressText').textContent = data.message;

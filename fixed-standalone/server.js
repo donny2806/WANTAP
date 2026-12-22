@@ -86,12 +86,14 @@ function createSessionRuntime() {
     status: 'idle',
     isReady: false,
     isInitializing: false,
+    initStartedAt: 0,
     qrCodeUrl: null,
     pairingCode: null,
     pairingPhone: null,
     reconnectTimer: null,
     consecutiveInitFailures: 0,
     intentionalLogout: false,
+    lastFailedAt: 0,
     profilePicCache: new Map(),
     messageAckMetaMap: new Map(),
     recentCallLogs: [],
@@ -212,6 +214,15 @@ function broadcastSessionsUpdate() {
   io.emit('sessions_update', getSessionsPayload());
 }
 
+const serverStats = {
+  startedAt: Date.now(),
+  recoveredErrors: 0,
+  autoReconnects: 0,
+  watchdogRepairs: 0,
+  lastRecoveryAt: 0,
+  lastRecoveryMessage: '',
+};
+
 // Status pemindaian tunggal yang aman & terikat pemilik socket
 const currentScan = {
   isActive: false,
@@ -223,6 +234,10 @@ const currentScan = {
   resumePromiseResolve: null,
   cancelRequested: false,
   nextTimer: null,
+  waitingForFailover: false,
+  failoverSince: 0,
+  failoverTimer: null,
+  retryCount: 0,
 };
 
 const currentSend = {
@@ -237,14 +252,28 @@ let consecutiveInitFailures = 0;
 
 function isTransientPuppeteerError(err) {
   const msg = err && err.message ? err.message : String(err || '');
-  return /detached Frame|Execution context was destroyed|Target closed|Session closed|Protocol error|browser has disconnected|page has been closed|frame was detached/i.test(
+  return /detached Frame|Execution context was destroyed|Target closed|Session closed|Protocol error|browser has disconnected|page has been closed|frame was detached|Page crashed|Most likely the page has been closed|Evaluation failed|Runtime\.callFunctionOn|Cannot read properties of undefined \(reading 'evaluate'\)|WebSocket is not open|ERR_NETWORK|ERR_INTERNET_DISCONNECTED|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED/i.test(
     msg,
   );
+}
+
+function isRecoverableRuntimeError(err) {
+  const msg = err && err.message ? err.message : String(err || '');
+  const code = err && err.code ? String(err.code) : '';
+  if (/^(ECONNRESET|EPIPE|EBUSY|ENOENT|EPERM|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ERR_HTTP_HEADERS_SENT|ERR_STREAM_DESTROYED|ENOTEMPTY)$/.test(code)) {
+    return true;
+  }
+  return /ECONNRESET|EPIPE|EBUSY|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|write after end|ERR_HTTP_HEADERS_SENT/i.test(msg);
 }
 
 function isWaitingTimeoutError(err) {
   const msg = err && err.message ? err.message : String(err || '');
   return /Waiting failed|timeout.*exceeded|Navigation timeout|auth timeout|ERR_TIMED_OUT/i.test(msg);
+}
+
+function getReconnectDelayMs(consecutiveFailures, baseMs = 4000) {
+  const exp = Math.min(Math.max(0, consecutiveFailures || 0), 5);
+  return Math.min(30000, Math.round(baseMs * Math.pow(1.45, exp)));
 }
 
 async function removeDirSafely(targetDir, retries = 4) {
@@ -293,14 +322,18 @@ function clearSessionReconnectTimer(sessionId) {
 
 function scheduleSessionReconnect(sessionId, delayMs = 5000) {
   const rt = sessionRuntimes.get(sessionId);
-  if (!rt) return;
+  if (!rt || rt.intentionalLogout) return;
   clearSessionReconnectTimer(sessionId);
+  const safeDelay = Math.max(1000, Math.min(30000, Math.round(delayMs)));
   rt.reconnectTimer = setTimeout(() => {
     rt.reconnectTimer = null;
+    serverStats.autoReconnects += 1;
     initializeSessionClient(sessionId).catch((err) => {
       console.error(`[${sessionId}] Gagal inisialisasi ulang:`, err.message);
+      const nextDelay = getReconnectDelayMs(rt.consecutiveInitFailures + 1, 4000);
+      scheduleSessionReconnect(sessionId, nextDelay);
     });
-  }, delayMs);
+  }, safeDelay);
 }
 
 function clearReconnectTimer() {
@@ -314,30 +347,45 @@ function scheduleReconnect(delayMs = 5000) {
 let isRecoveringFromCrash = false;
 function handleTransientPuppeteerCrash(source, err) {
   const msg = err && err.message ? err.message : String(err || '');
+  serverStats.recoveredErrors += 1;
+  serverStats.lastRecoveryAt = Date.now();
+  serverStats.lastRecoveryMessage = `[${source}] ${msg.slice(0, 120)}`;
   console.warn(`[WARN] Gangguan frame Puppeteer (${source}) ditangani tanpa mematikan server: ${msg}`);
   if (isRecoveringFromCrash) return;
   isRecoveringFromCrash = true;
   const sid = activeSessionId;
   const rt = sessionRuntimes.get(sid);
+  const meta = sessionMetaMap.get(sid);
   const crashedBeforeReady = rt ? !rt.isReady : !isClientReady;
-  cancelActiveScan('Koneksi browser WhatsApp terputus sementara.');
+  if (currentScan.isActive && !currentScan.cancelRequested) {
+    pauseScanForFailover(
+      `Koneksi ${meta ? meta.label : sid} terputus sementara — memulihkan & melanjutkan pemindaian...`,
+    );
+  }
   cancelActiveSend('Koneksi browser WhatsApp terputus sementara.');
   if (rt) {
     rt.profilePicCache.clear();
     rt.isReady = false;
     rt.isInitializing = false;
+    rt.initStartedAt = 0;
     rt.qrCodeUrl = null;
     rt.pairingCode = null;
     rt.pairingPhone = null;
     rt.status = 'disconnected';
+    rt.lastFailedAt = Date.now();
     if (crashedBeforeReady) rt.consecutiveInitFailures += 1;
   }
+  if (meta) {
+    meta.lastDisconnectedAt = Date.now();
+    meta.lastDisconnectReason = msg.slice(0, 140);
+    saveSessionsMetadata();
+  }
   syncActiveSessionPointers();
-  const shouldResetSession = crashedBeforeReady && rt && rt.consecutiveInitFailures >= 2;
+  const shouldResetSession = crashedBeforeReady && rt && rt.consecutiveInitFailures >= 3;
   io.emit('whatsapp_disconnected', {
     reason: shouldResetSession
-      ? 'Sesi browser bermasalah berulang kali. Membersihkan sesi lama & menyiapkan QR Code baru...'
-      : 'Sesi browser WhatsApp terputus. Menyiapkan koneksi ulang...',
+      ? 'Sesi browser bermasalah berulang kali. Membersihkan sesi lama & mencoba pemulihan...'
+      : 'Sesi browser WhatsApp terputus. Memeriksa sesi cadangan & memulihkan...',
   });
   broadcastSessionsUpdate();
   const prevInstance = rt ? rt.instance : client;
@@ -360,27 +408,55 @@ function handleTransientPuppeteerCrash(source, err) {
       isRecoveringFromCrash = false;
       const didFailover = attemptAutoFailover(sid, 'Gangguan browser mendadak');
       if (!didFailover) {
-        scheduleSessionReconnect(sid, shouldResetSession ? 2000 : 3000);
+        const delayMs = getReconnectDelayMs(
+          rt ? rt.consecutiveInitFailures : 0,
+          shouldResetSession ? 2000 : 3000,
+        );
+        scheduleSessionReconnect(sid, delayMs);
       }
     });
 }
 
 process.on('unhandledRejection', (reason) => {
+  serverStats.recoveredErrors += 1;
+  serverStats.lastRecoveryAt = Date.now();
+  const msg = reason && reason.message ? reason.message : String(reason || '');
+  serverStats.lastRecoveryMessage = `[unhandledRejection] ${msg.slice(0, 120)}`;
   if (isTransientPuppeteerError(reason)) {
     handleTransientPuppeteerCrash('unhandledRejection', reason);
     return;
   }
-  const msg = reason && reason.message ? reason.message : String(reason || '');
-  console.error('[ERROR] Unhandled promise rejection:', msg);
+  if (isRecoverableRuntimeError(reason)) {
+    console.warn('[WARN] Recoverable unhandledRejection ditangani tanpa crash:', msg);
+    return;
+  }
+  console.error('[ERROR] Unhandled promise rejection (server tetap berjalan):', msg);
 });
 
 process.on('uncaughtException', (err) => {
+  serverStats.recoveredErrors += 1;
+  serverStats.lastRecoveryAt = Date.now();
+  const msg = err && err.message ? err.message : String(err || '');
+  serverStats.lastRecoveryMessage = `[uncaughtException] ${msg.slice(0, 120)}`;
+  if (err && err.code === 'EADDRINUSE') {
+    console.error('[FATAL] Port sudah dipakai proses lain (EADDRINUSE):', msg);
+    process.exit(1);
+  }
   if (isTransientPuppeteerError(err)) {
     handleTransientPuppeteerCrash('uncaughtException', err);
     return;
   }
-  console.error('[FATAL] Uncaught exception:', err);
-  process.exit(1);
+  if (isRecoverableRuntimeError(err)) {
+    console.warn('[WARN] Recoverable uncaughtException ditangani tanpa crash:', msg);
+    return;
+  }
+  console.error('[ERROR] Uncaught exception ditangani (server dijaga tetap online):', msg);
+  if (!isRecoveringFromCrash) {
+    const rt = sessionRuntimes.get(activeSessionId);
+    if (rt && !rt.isReady && !rt.isInitializing && !rt.reconnectTimer && !rt.intentionalLogout) {
+      scheduleSessionReconnect(activeSessionId, 4000);
+    }
+  }
 });
 
 function getOwnerSocket() {
@@ -394,14 +470,89 @@ function resetScanState() {
     clearTimeout(currentScan.nextTimer);
     currentScan.nextTimer = null;
   }
+  if (currentScan.failoverTimer) {
+    clearTimeout(currentScan.failoverTimer);
+    currentScan.failoverTimer = null;
+  }
+  if (currentScan.resumePromiseResolve) {
+    const resolve = currentScan.resumePromiseResolve;
+    currentScan.resumePromiseResolve = null;
+    resolve();
+  }
   currentScan.isActive = false;
   currentScan.type = null;
   currentScan.numbers = [];
   currentScan.index = 0;
   currentScan.ownerSocketId = null;
   currentScan.isPaused = false;
-  currentScan.resumePromiseResolve = null;
   currentScan.cancelRequested = false;
+  currentScan.waitingForFailover = false;
+  currentScan.failoverSince = 0;
+  currentScan.retryCount = 0;
+}
+
+function pauseScanForFailover(reasonMessage) {
+  if (!currentScan.isActive || currentScan.cancelRequested) return;
+  if (currentScan.nextTimer) {
+    clearTimeout(currentScan.nextTimer);
+    currentScan.nextTimer = null;
+  }
+  if (!currentScan.waitingForFailover) {
+    currentScan.waitingForFailover = true;
+    currentScan.failoverSince = Date.now();
+  }
+  const owner = getOwnerSocket();
+  if (owner) {
+    owner.emit('scan_status', {
+      status: 'failover_waiting',
+      message: reasonMessage,
+      type: currentScan.type,
+    });
+  }
+}
+
+function resumeScanAfterFailover(delayMs = 1600, reasonMessage) {
+  if (!currentScan.isActive || !currentScan.waitingForFailover || currentScan.cancelRequested) return;
+  if (currentScan.failoverTimer) {
+    clearTimeout(currentScan.failoverTimer);
+    currentScan.failoverTimer = null;
+  }
+  currentScan.failoverTimer = setTimeout(() => {
+    currentScan.failoverTimer = null;
+    if (!currentScan.isActive || currentScan.cancelRequested) return;
+    if (!client || !isClientReady) {
+      return;
+    }
+    currentScan.waitingForFailover = false;
+    currentScan.failoverSince = 0;
+    const owner = getOwnerSocket();
+    if (owner) {
+      owner.emit('scan_status', {
+        status: 'resumed',
+        message:
+          reasonMessage ||
+          `Koneksi pulih! Melanjutkan pemeriksaan dari nomor ${currentScan.numbers[currentScan.index] || '-'} (${currentScan.index + 1}/${currentScan.numbers.length}).`,
+        type: currentScan.type,
+      });
+    }
+    runScanStep().catch((err) => {
+      const msg = err && err.message ? err.message : String(err || '');
+      if (isTransientPuppeteerError(err)) {
+        pauseScanForFailover(`Gangguan sementara saat melanjutkan (${msg.slice(0, 80)}). Mencoba ulang otomatis...`);
+        handleTransientPuppeteerCrash('resumeScanAfterFailover', err);
+        return;
+      }
+      console.error('Gagal melanjutkan pemindaian pasca-failover:', msg);
+      const errOwner = getOwnerSocket();
+      if (errOwner) {
+        errOwner.emit('scan_error', {
+          message: `Gagal melanjutkan pemindaian: ${msg}`,
+          type: currentScan.type,
+        });
+      }
+      resetScanState();
+    });
+  }, Math.max(400, delayMs));
 }
 
 function cancelActiveScan(reasonMessage = 'Pemindaian dibatalkan.') {
@@ -410,6 +561,22 @@ function cancelActiveScan(reasonMessage = 'Pemindaian dibatalkan.') {
   if (currentScan.nextTimer) {
     clearTimeout(currentScan.nextTimer);
     currentScan.nextTimer = null;
+    const owner = getOwnerSocket();
+    if (owner) {
+      owner.emit('scan_status', {
+        status: 'cancelled',
+        message: reasonMessage,
+        type: currentScan.type,
+      });
+    }
+    resetScanState();
+    return;
+  }
+  if (currentScan.failoverTimer || currentScan.waitingForFailover) {
+    if (currentScan.failoverTimer) {
+      clearTimeout(currentScan.failoverTimer);
+      currentScan.failoverTimer = null;
+    }
     const owner = getOwnerSocket();
     if (owner) {
       owner.emit('scan_status', {
@@ -510,6 +677,9 @@ function attemptAutoFailover(disconnectedId, reason) {
       broadcastSessionsUpdate();
       emitCurrentStateToSocket(io);
       console.log(`[FAILOVER] ${disconnectedId} -> ${candId} (${candMeta.label}, sudah siap).`);
+      if (currentScan.isActive && currentScan.waitingForFailover && !currentScan.cancelRequested) {
+        resumeScanAfterFailover(1600, `Beralih ke ${candMeta.label}. Melanjutkan pemindaian...`);
+      }
       return true;
     }
   }
@@ -517,8 +687,10 @@ function attemptAutoFailover(disconnectedId, reason) {
   // Priority 2: previously connected session with saved auth on disk
   for (const candId of SESSION_IDS) {
     if (candId === disconnectedId) continue;
+    const candRt = sessionRuntimes.get(candId);
     const candMeta = sessionMetaMap.get(candId);
-    if (candMeta && candMeta.everConnected && fs.existsSync(getSessionAuthDir(candId))) {
+    const recentlyFailed = candRt && candRt.lastFailedAt > 0 && now - candRt.lastFailedAt < 15000;
+    if (candMeta && candMeta.everConnected && fs.existsSync(getSessionAuthDir(candId)) && !recentlyFailed) {
       lastFailoverAt = now;
       activeSessionId = candId;
       saveSessionsMetadata();
@@ -1619,6 +1791,7 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
 
   rt.intentionalLogout = false;
   rt.isInitializing = true;
+  rt.initStartedAt = Date.now();
   rt.isReady = false;
   rt.qrCodeUrl = null;
   rt.pairingCode = null;
@@ -1836,6 +2009,7 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     rt.consecutiveInitFailures = 0;
     rt.isReady = true;
     rt.isInitializing = false;
+    rt.initStartedAt = 0;
     rt.qrCodeUrl = null;
     rt.pairingCode = null;
     rt.pairingPhone = null;
@@ -1855,6 +2029,9 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     if (sessionId === activeSessionId) {
       syncActiveSessionPointers();
       io.emit('whatsapp_ready', { message: `WhatsApp (${meta.label}) terhubung dan siap!` });
+      if (currentScan.isActive && currentScan.waitingForFailover && !currentScan.cancelRequested) {
+        resumeScanAfterFailover(1800, `${meta.label} siap! Melanjutkan pemeriksaan nomor...`);
+      }
     }
     broadcastSessionsUpdate();
   });
@@ -1864,11 +2041,17 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     const reasonText = String(msg || 'Autentikasi gagal');
     console.error(`[${sessionId}] Autentikasi WhatsApp gagal:`, reasonText);
     if (sessionId === activeSessionId) {
-      cancelActiveScan('Autentikasi WhatsApp gagal.');
+      if (!rt.intentionalLogout && currentScan.isActive && !currentScan.cancelRequested) {
+        pauseScanForFailover(`Autentikasi ${meta.label} gagal — beralih ke sesi cadangan...`);
+      } else {
+        cancelActiveScan('Autentikasi WhatsApp gagal.');
+      }
       cancelActiveSend('Autentikasi WhatsApp gagal.');
     }
     rt.isReady = false;
     rt.isInitializing = false;
+    rt.initStartedAt = 0;
+    rt.lastFailedAt = Date.now();
     rt.qrCodeUrl = null;
     rt.pairingCode = null;
     rt.pairingPhone = null;
@@ -1885,7 +2068,9 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     await safeDestroyInstance(instance);
     if (!rt.intentionalLogout) {
       const didFailover = attemptAutoFailover(sessionId, `Auth gagal: ${reasonText}`);
-      if (!didFailover) scheduleSessionReconnect(sessionId, 5000);
+      if (!didFailover) {
+        scheduleSessionReconnect(sessionId, getReconnectDelayMs(rt.consecutiveInitFailures, 5000));
+      }
     }
   });
 
@@ -1896,7 +2081,11 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     const wasIntentional = rt.intentionalLogout;
     console.log(`[${sessionId}] Klien WhatsApp terputus:`, reasonText);
     if (sessionId === activeSessionId) {
-      cancelActiveScan('Koneksi WhatsApp terputus.');
+      if (!wasIntentional && currentScan.isActive && !currentScan.cancelRequested) {
+        pauseScanForFailover(`${meta.label} terputus (${reasonText}). Mencari sesi cadangan untuk melanjutkan pemeriksaan...`);
+      } else {
+        cancelActiveScan('Koneksi WhatsApp terputus.');
+      }
       cancelActiveSend('Koneksi WhatsApp terputus.');
     }
     rt.profilePicCache.clear();
@@ -1905,6 +2094,8 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     }
     rt.isReady = false;
     rt.isInitializing = false;
+    rt.initStartedAt = 0;
+    rt.lastFailedAt = Date.now();
     rt.qrCodeUrl = null;
     rt.pairingCode = null;
     rt.pairingPhone = null;
@@ -1931,7 +2122,8 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
         isLogout ? 'Logout dari perangkat' : reasonText,
       );
       if (!didFailover) {
-        scheduleSessionReconnect(sessionId, isLogout ? 2000 : 5000);
+        const delayMs = getReconnectDelayMs(rt.consecutiveInitFailures, isLogout ? 2000 : 5000);
+        scheduleSessionReconnect(sessionId, delayMs);
       }
     }
   });
@@ -2270,6 +2462,7 @@ async function lookupWhatsAppNumber(rawNumber) {
 
 async function runScanStep() {
   if (!currentScan.isActive) return;
+  if (currentScan.waitingForFailover) return;
   const owner = getOwnerSocket();
 
   if (currentScan.cancelRequested) {
@@ -2285,13 +2478,16 @@ async function runScanStep() {
   }
 
   if (!client || !isClientReady) {
-    if (owner) {
-      owner.emit('scan_error', {
-        message: 'Klien WhatsApp terputus saat pemindaian berlangsung.',
-        type: currentScan.type,
-      });
+    pauseScanForFailover('Koneksi WhatsApp sedang dipulihkan/dialihkan. Pemindaian akan berlanjut otomatis...');
+    if (!isRecoveringFromCrash) {
+      const failedOver = attemptAutoFailover(activeSessionId, 'Koneksi tidak siap saat pemindaian');
+      if (!failedOver) {
+        const rt = sessionRuntimes.get(activeSessionId);
+        if (rt && !rt.isInitializing && !rt.reconnectTimer) {
+          scheduleSessionReconnect(activeSessionId, getReconnectDelayMs(rt.consecutiveInitFailures, 2500));
+        }
+      }
     }
-    resetScanState();
     return;
   }
 
@@ -2321,6 +2517,8 @@ async function runScanStep() {
       return;
     }
 
+    if (!currentScan.isActive || currentScan.waitingForFailover) return;
+
     const currentOwner = getOwnerSocket();
     if (currentOwner) {
       currentOwner.emit('scan_status', {
@@ -2345,53 +2543,116 @@ async function runScanStep() {
   }
 
   const originalNumber = String(currentScan.numbers[currentScan.index] ?? '').trim();
-  const lookup = await lookupWhatsAppNumber(originalNumber);
+  let lookup;
+  try {
+    lookup = await lookupWhatsAppNumber(originalNumber);
+  } catch (lookupErr) {
+    const errMsg = lookupErr && lookupErr.message ? lookupErr.message : String(lookupErr || '');
+    if (isTransientPuppeteerError(lookupErr) || /belum siap|not ready|disconnected|terputus/i.test(errMsg)) {
+      if (currentScan.retryCount < 2) {
+        currentScan.retryCount += 1;
+        pauseScanForFailover(`Koneksi terganggu pada ${originalNumber}. Memulihkan & mencoba ulang (${currentScan.retryCount}/2)...`);
+        handleTransientPuppeteerCrash('runScanStep.lookup', lookupErr);
+        return;
+      }
+    }
+    lookup = {
+      formattedNumber: cleanAndFormatNumber(originalNumber),
+      waLinkNumber: cleanAndFormatNumber(originalNumber),
+      isRegistered: false,
+      profilePicUrl: null,
+      debugInfo: `Error pemeriksaan: ${errMsg}`,
+      isError: true,
+    };
+  }
+
+  if (
+    lookup.isError &&
+    (isTransientPuppeteerError(lookup.debugInfo) ||
+      /belum siap|not ready|disconnected|terputus/i.test(lookup.debugInfo)) &&
+    currentScan.retryCount < 2 &&
+    !currentScan.cancelRequested
+  ) {
+    currentScan.retryCount += 1;
+    pauseScanForFailover(`Koneksi berubah saat memeriksa ${originalNumber}. Menunggu sesi siap lalu mengulang otomatis (${currentScan.retryCount}/2)...`);
+    if (!client || !isClientReady) {
+      if (!isRecoveringFromCrash) {
+        const failedOver = attemptAutoFailover(activeSessionId, 'Terputus saat lookup nomor');
+        if (!failedOver) {
+          const rt = sessionRuntimes.get(activeSessionId);
+          if (rt && !rt.isInitializing && !rt.reconnectTimer) {
+            scheduleSessionReconnect(activeSessionId, 2500);
+          }
+        }
+      }
+    } else {
+      resumeScanAfterFailover(1200, `Mencoba ulang nomor ${originalNumber}...`);
+    }
+    return;
+  }
+
+  currentScan.retryCount = 0;
   const activeOwner = getOwnerSocket();
   const processed = currentScan.index + 1;
   const total = currentScan.numbers.length;
   const percentage = total > 0 ? (processed / total) * 100 : 0;
 
-  if (activeOwner) {
-    if (currentScan.type === 'mass') {
-      activeOwner.emit('scan_progress', {
-        currentNumber: originalNumber,
-        formattedNumber: lookup.waLinkNumber,
-        isRegistered: lookup.isRegistered,
-        profilePicUrl: lookup.profilePicUrl,
-        processed,
-        total,
-        percentage,
-        statusText: `Memeriksa ${processed}/${total}: ${originalNumber}`,
-        debug_info: lookup.debugInfo,
-      });
-    } else if (currentScan.type === 'instant') {
-      activeOwner.emit('single_whatsapp_number_result', {
-        originalNumber,
-        isRegistered: lookup.isRegistered,
-        profilePicUrl: lookup.profilePicUrl,
-        formattedNumberForLink: lookup.waLinkNumber,
-        processed,
-        total,
-        percentage,
-        debug_info: lookup.debugInfo,
-        error: lookup.isError ? lookup.debugInfo : null,
-      });
-    }
-  } else {
-    // Pemilik socket sudah terputus di tengah proses
+  if (!activeOwner) {
     resetScanState();
     return;
+  }
+
+  if (currentScan.cancelRequested) {
+    activeOwner.emit('scan_status', {
+      status: 'cancelled',
+      message: 'Pemindaian dibatalkan oleh pengguna.',
+      type: currentScan.type,
+    });
+    resetScanState();
+    return;
+  }
+
+  if (currentScan.type === 'mass') {
+    activeOwner.emit('scan_progress', {
+      currentNumber: originalNumber,
+      formattedNumber: lookup.waLinkNumber,
+      isRegistered: lookup.isRegistered,
+      profilePicUrl: lookup.profilePicUrl,
+      processed,
+      total,
+      percentage,
+      statusText: `Memeriksa ${processed}/${total}: ${originalNumber}`,
+      debug_info: lookup.debugInfo,
+    });
+  } else if (currentScan.type === 'instant') {
+    activeOwner.emit('single_whatsapp_number_result', {
+      originalNumber,
+      isRegistered: lookup.isRegistered,
+      profilePicUrl: lookup.profilePicUrl,
+      formattedNumberForLink: lookup.waLinkNumber,
+      processed,
+      total,
+      percentage,
+      debug_info: lookup.debugInfo,
+      error: lookup.isError ? lookup.debugInfo : null,
+    });
   }
 
   currentScan.index += 1;
   currentScan.nextTimer = setTimeout(() => {
     currentScan.nextTimer = null;
     runScanStep().catch((err) => {
-      console.error('Kesalahan tak terduga pada loop pemindaian:', err);
+      const msg = err && err.message ? err.message : String(err || '');
+      if (isTransientPuppeteerError(err)) {
+        pauseScanForFailover(`Gangguan browser saat memindai (${msg.slice(0, 80)}). Memulihkan otomatis...`);
+        handleTransientPuppeteerCrash('runScanStep.loop', err);
+        return;
+      }
+      console.error('Kesalahan tak terduga pada loop pemindaian:', msg);
       const errOwner = getOwnerSocket();
       if (errOwner) {
         errOwner.emit('scan_error', {
-          message: `Kesalahan internal pemindaian: ${err.message}`,
+          message: `Kesalahan internal pemindaian: ${msg}`,
           type: currentScan.type,
         });
       }
@@ -2410,6 +2671,11 @@ app.get('/api/health', (_req, res) => {
     activeSessionId,
     maxSessions: MAX_SESSIONS,
     onlineClients: onlineClients.size,
+    uptimeSec: Math.round((Date.now() - serverStats.startedAt) / 1000),
+    recoveredErrors: serverStats.recoveredErrors,
+    autoReconnects: serverStats.autoReconnects,
+    watchdogRepairs: serverStats.watchdogRepairs,
+    scanWaitingFailover: currentScan.waitingForFailover,
   });
 });
 
@@ -2474,12 +2740,18 @@ app.post('/check-whatsapp-numbers', (req, res) => {
     return;
   }
   if (currentScan.isActive) {
-    clientSocket.emit('scan_error', {
-      message: 'Pemindaian lain sedang berjalan. Harap tunggu atau batalkan terlebih dahulu.',
-      type: currentScan.type,
-    });
-    res.status(409).json({ error: 'Pemindaian sedang berlangsung.' });
-    return;
+    const owner = getOwnerSocket();
+    const isStaleFailover = currentScan.waitingForFailover && Date.now() - currentScan.failoverSince > 15000;
+    if (!owner || isStaleFailover) {
+      resetScanState();
+    } else {
+      clientSocket.emit('scan_error', {
+        message: 'Pemindaian lain sedang berjalan. Harap tunggu atau batalkan terlebih dahulu.',
+        type: currentScan.type,
+      });
+      res.status(409).json({ error: 'Pemindaian sedang berlangsung.' });
+      return;
+    }
   }
 
   const sanitizedList = numbers
@@ -2717,11 +2989,17 @@ io.on('connection', (socket) => {
       return;
     }
     if (currentScan.isActive) {
-      socket.emit('scan_error', {
-        message: 'Pemindaian lain sedang berlangsung. Tunggu atau batalkan terlebih dahulu.',
-        type: currentScan.type,
-      });
-      return;
+      const owner = getOwnerSocket();
+      const isStaleFailover = currentScan.waitingForFailover && Date.now() - currentScan.failoverSince > 15000;
+      if (!owner || isStaleFailover) {
+        resetScanState();
+      } else {
+        socket.emit('scan_error', {
+          message: 'Pemindaian lain sedang berlangsung. Tunggu atau batalkan terlebih dahulu.',
+          type: currentScan.type,
+        });
+        return;
+      }
     }
 
     const sanitizedList = numbers
@@ -3901,11 +4179,85 @@ app.get('/', (_req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
+// Watchdog self-healing berkala agar server & sesi WhatsApp otomatis pulih jika macet/putus diam-diam
+const watchdogInterval = setInterval(() => {
+  try {
+    const now = Date.now();
+    if (currentScan.isActive && currentScan.waitingForFailover && currentScan.failoverSince > 0) {
+      if (now - currentScan.failoverSince > 90000) {
+        const owner = getOwnerSocket();
+        if (owner) {
+          owner.emit('scan_status', {
+            status: 'cancelled',
+            message: 'Waktu tunggu pemulihan koneksi habis. Klik periksa lagi setelah WhatsApp terhubung.',
+            type: currentScan.type,
+          });
+        }
+        resetScanState();
+      }
+    }
+
+    const rt = sessionRuntimes.get(activeSessionId);
+    const meta = sessionMetaMap.get(activeSessionId);
+    if (!rt || !meta || rt.intentionalLogout || isRecoveringFromCrash) return;
+
+    if (rt.isReady && rt.instance && !currentScan.isActive && !currentSend.isActive) {
+      const browser = rt.instance.pupBrowser;
+      if (browser && typeof browser.isConnected === 'function' && !browser.isConnected()) {
+        serverStats.watchdogRepairs += 1;
+        console.warn(`[WATCHDOG] Browser ${activeSessionId} mati diam-diam. Memulai pemulihan otomatis...`);
+        handleTransientPuppeteerCrash('watchdog.browserDisconnected', new Error('Browser disconnected silently'));
+        return;
+      }
+    }
+
+    if (rt.isInitializing && rt.initStartedAt > 0 && now - rt.initStartedAt > 120000) {
+      serverStats.watchdogRepairs += 1;
+      console.warn(`[WATCHDOG] ${activeSessionId} macet inisialisasi >120d. Membersihkan lock & memulai ulang...`);
+      cleanStaleBrowserLocks(activeSessionId);
+      rt.isInitializing = false;
+      rt.initStartedAt = 0;
+      const staleInst = rt.instance;
+      rt.instance = null;
+      safeDestroyInstance(staleInst)
+        .catch(() => {})
+        .finally(() => {
+          scheduleSessionReconnect(activeSessionId, 2500);
+        });
+      return;
+    }
+
+    if (
+      !rt.isReady &&
+      !rt.isInitializing &&
+      !rt.reconnectTimer &&
+      rt.status === 'disconnected' &&
+      !rt.intentionalLogout
+    ) {
+      serverStats.watchdogRepairs += 1;
+      const delayMs = getReconnectDelayMs(rt.consecutiveInitFailures, 5000);
+      console.log(`[WATCHDOG] Menjadwalkan reconnect otomatis untuk ${activeSessionId} (${delayMs}ms)...`);
+      scheduleSessionReconnect(activeSessionId, delayMs);
+    }
+  } catch (watchErr) {
+    console.warn('[WATCHDOG] Peringatan pemeriksaan kesehatan:', watchErr && watchErr.message ? watchErr.message : watchErr);
+  }
+}, 20000);
+if (typeof watchdogInterval.unref === 'function') {
+  watchdogInterval.unref();
+}
+
+server.on('error', (srvErr) => {
+  serverStats.recoveredErrors += 1;
+  console.error('[ERROR] Server HTTP error:', srvErr && srvErr.message ? srvErr.message : srvErr);
+});
+
 const PORT = Number(process.env.PORT) || 3000;
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Server berjalan di http://localhost:${PORT}`);
   console.log('Menunggu inisialisasi WhatsApp...');
   initializeWhatsAppClient().catch((err) => {
     console.error('Error inisialisasi awal:', err.message);
+    scheduleSessionReconnect(activeSessionId, 5000);
   });
 });

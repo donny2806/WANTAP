@@ -1103,10 +1103,21 @@ export default function App() {
           setInstantScanProgressText(data.message || 'Pemindaian dijeda.');
           setInstantNotice({ type: 'info', text: data.message || 'Pemindaian dijeda.' });
         }
+      } else if (data?.status === 'failover_waiting') {
+        const msg = data.message || 'Menunggu pemulihan / pengalihan sesi otomatis...';
+        if (targetType === 'mass') {
+          setScanProgressText(msg);
+          setGeneralNotice({ type: 'info', text: msg });
+        } else {
+          setInstantScanProgressText(msg);
+          setInstantNotice({ type: 'info', text: msg });
+        }
       } else if (data?.status === 'resumed') {
         setIsScanningPaused(false);
-        if (targetType === 'mass') setScanProgressText(data.message || 'Pemindaian dilanjutkan.');
-        else {
+        if (targetType === 'mass') {
+          setScanProgressText(data.message || 'Pemindaian dilanjutkan.');
+          setGeneralNotice({ type: 'info', text: data.message || 'Pemindaian dilanjutkan.' });
+        } else {
           setInstantScanProgressText(data.message || 'Pemindaian dilanjutkan.');
           setInstantNotice({ type: 'info', text: data.message || 'Pemindaian dilanjutkan.' });
         }
@@ -2067,6 +2078,75 @@ export default function App() {
 
   const activeSessionObj = sessions.find((s) => s.id === activeSessionId) || null;
 
+  const renderSessionSelectorBar = (selectId: string) => {
+    const list: SessionSnapshot[] =
+      sessions.length > 0
+        ? sessions
+        : [1, 2, 3, 4, 5].map((n) => ({
+            id: `session-${n}`,
+            slot: n,
+            label: t.sessionSlotLabel(n),
+            phoneDigits: null,
+            pushname: null,
+            everConnected: false,
+            lastConnectedAt: null,
+            lastDisconnectedAt: null,
+            lastDisconnectReason: null,
+            status: 'idle' as SessionStatus,
+            isReady: false,
+            isInitializing: false,
+            isActive: n === 1,
+            hasSavedAuth: false,
+            qrCodeUrl: null,
+            pairingCode: null,
+            pairingPhone: null,
+          }));
+    return (
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2 text-xs text-[#6ee7a0]/85 min-w-0">
+          <Layers className="h-4 w-4 shrink-0 text-[#00ff66]" />
+          <span className="truncate">
+            {activeSessionObj
+              ? `${activeSessionObj.label}${activeSessionObj.phoneDigits ? ` (+${activeSessionObj.phoneDigits})` : ''}`
+              : activeSessionId}
+          </span>
+          <button
+            type="button"
+            onClick={() => setActivePage('sessions')}
+            className="ml-1 shrink-0 font-semibold text-[#00ff66] underline-offset-2 hover:underline"
+          >
+            {t.navSessions}
+          </button>
+        </div>
+        <div className="flex items-center justify-end gap-2 self-end sm:self-auto">
+          <label
+            htmlFor={selectId}
+            className="whitespace-nowrap text-[11px] font-semibold text-[#86efac]"
+          >
+            {t.sessionSelectLabel}:
+          </label>
+          <select
+            id={selectId}
+            value={activeSessionId}
+            disabled={!isSocketConnected}
+            onChange={(e) => handleSwitchSession(e.target.value, true)}
+            className="matrix-input min-w-[205px] max-w-[280px] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#ecfdf5] disabled:opacity-50"
+          >
+            {list.map((s) => {
+              const info = getSessionStatusInfo(s);
+              const phonePart = s.phoneDigits ? ` · +${s.phoneDigits}` : '';
+              return (
+                <option key={s.id} value={s.id} className="bg-[#040c06] text-[#ecfdf5]">
+                  {`${s.label}${phonePart} (${info.label})`}
+                </option>
+              );
+            })}
+          </select>
+        </div>
+      </div>
+    );
+  };
+
   const openConfirm = (
     title: string,
     description: string,
@@ -2951,69 +3031,7 @@ export default function App() {
           {activePage === 'tools' ? (
             <div className="space-y-6">
               {/* Bar Pilih Sesi WhatsApp (Pojok Kanan Atas Halaman Semua Alat) */}
-              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2 text-xs text-[#6ee7a0]/85">
-                  <Layers className="h-4 w-4 shrink-0 text-[#00ff66]" />
-                  <span>
-                    {activeSessionObj
-                      ? `${activeSessionObj.label}${activeSessionObj.phoneDigits ? ` (+${activeSessionObj.phoneDigits})` : ''}`
-                      : activeSessionId}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setActivePage('sessions')}
-                    className="ml-1 font-semibold text-[#00ff66] underline-offset-2 hover:underline"
-                  >
-                    {t.navSessions}
-                  </button>
-                </div>
-                <div className="flex items-center justify-end gap-2 self-end sm:self-auto">
-                  <label
-                    htmlFor="tools-session-select"
-                    className="whitespace-nowrap text-[11px] font-semibold text-[#86efac]"
-                  >
-                    {t.sessionSelectLabel}:
-                  </label>
-                  <select
-                    id="tools-session-select"
-                    value={activeSessionId}
-                    disabled={!isSocketConnected}
-                    onChange={(e) => handleSwitchSession(e.target.value, true)}
-                    className="matrix-input min-w-[205px] max-w-[280px] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#ecfdf5] disabled:opacity-50"
-                  >
-                    {(sessions.length > 0
-                      ? sessions
-                      : [1, 2, 3, 4, 5].map((n) => ({
-                          id: `session-${n}`,
-                          slot: n,
-                          label: t.sessionSlotLabel(n),
-                          phoneDigits: null,
-                          pushname: null,
-                          everConnected: false,
-                          lastConnectedAt: null,
-                          lastDisconnectedAt: null,
-                          lastDisconnectReason: null,
-                          status: 'idle' as SessionStatus,
-                          isReady: false,
-                          isInitializing: false,
-                          isActive: n === 1,
-                          hasSavedAuth: false,
-                          qrCodeUrl: null,
-                          pairingCode: null,
-                          pairingPhone: null,
-                        }))
-                    ).map((s) => {
-                      const info = getSessionStatusInfo(s);
-                      const phonePart = s.phoneDigits ? ` · +${s.phoneDigits}` : '';
-                      return (
-                        <option key={s.id} value={s.id} className="bg-[#040c06] text-[#ecfdf5]">
-                          {`${s.label}${phonePart} (${info.label})`}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
-              </div>
+              {renderSessionSelectorBar('tools-session-select')}
 
               {/* Bar Status Koneksi, QR Code (Diperbesar & Tengah di Mobile), serta Tautan Nomor HP */}
               <section className="matrix-panel rounded-xl p-5">
@@ -4173,7 +4191,9 @@ export default function App() {
             </div>
           ) : activePage === 'send' ? (
             /* Tab Kirim Pesan Berurutan (Maks. 10 Nomor) */
-            <div className="space-y-6">
+            <div className="space-y-4 sm:space-y-5">
+              {/* Bar Pilih Sesi WhatsApp (Kirim Pesan) */}
+              {renderSessionSelectorBar('send-session-select')}
               <section className="matrix-panel rounded-xl p-5 sm:p-6 space-y-5">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
@@ -4466,13 +4486,15 @@ export default function App() {
           ) : activePage === 'inbox' ? (
             /* Halaman Pesan Masuk — Tampilan Autentik WhatsApp Web Dark Mode */
             <div className="space-y-2.5">
+              {/* Bar Pilih Sesi WhatsApp (Pesan Masuk) */}
+              {renderSessionSelectorBar('inbox-session-select')}
               {inboxError && (
                 <div className="rounded-lg border border-red-500/40 bg-[#2c1518] px-4 py-2.5 text-xs text-red-200">
                   {inboxError}
                 </div>
               )}
 
-              <div className="wa-web-shell relative h-[calc(100vh-8rem)] min-h-[520px] max-h-[calc(100vh-7.5rem)] overflow-hidden rounded-xl border border-[#222e35] shadow-2xl lg:h-[calc(100vh-7rem)] lg:min-h-[580px] lg:max-h-[calc(100vh-7rem)]">
+              <div className="wa-web-shell relative h-[calc(100vh-10.5rem)] min-h-[500px] max-h-[calc(100vh-9.5rem)] overflow-hidden rounded-xl border border-[#222e35] shadow-2xl lg:h-[calc(100vh-9.5rem)] lg:min-h-[560px] lg:max-h-[calc(100vh-9.5rem)]">
                 {/* Full WhatsApp Web Loading Screen sampai semua data selesai diproses */}
                 {isWhatsAppReady && inboxLoadingChats && (
                   <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#111b21] px-6 text-center">
