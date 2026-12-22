@@ -46,6 +46,8 @@ interface SessionSnapshot extends SessionMeta {
   qrCodeUrl: string | null;
   pairingCode: string | null;
   pairingPhone: string | null;
+  latencyMs: number | null;
+  pingCheckedAt: number | null;
 }
 
 function isValidSessionId(val: unknown): val is SessionId {
@@ -65,7 +67,12 @@ interface WhatsAppContact {
   id?: { _serialized?: string; user?: string };
   name?: string;
   pushname?: string;
+  shortName?: string;
   number?: string;
+  isMyContact?: boolean;
+  isWAContact?: boolean;
+  isGroup?: boolean;
+  isUser?: boolean;
   getProfilePicUrl?: () => Promise<string | undefined>;
 }
 
@@ -207,6 +214,7 @@ interface WhatsAppClientInstance {
   getContactById: (jid: string) => Promise<WhatsAppContact | null>;
   getProfilePicUrl?: (jid: string) => Promise<string | undefined>;
   getChats?: () => Promise<WhatsAppChat[]>;
+  getContacts?: () => Promise<WhatsAppContact[]>;
   getChatById?: (chatId: string) => Promise<WhatsAppChat | null>;
   getMessageById?: (messageId: string) => Promise<WhatsAppMessage | null>;
   requestPairingCode?: (phoneNumber: string, showNotification?: boolean, intervalMs?: number) => Promise<string>;
@@ -320,6 +328,8 @@ async function startServer() {
     lastFailedAt: number;
     initStartedAt: number;
     hasAuthenticated: boolean;
+    latencyMs: number | null;
+    pingCheckedAt: number | null;
     reconnectTimer: ReturnType<typeof setTimeout> | null;
     profilePicCache: Map<string, { url: string | null; expiresAt: number }>;
     messageAckMetaMap: Map<string, MessageAckMeta>;
@@ -386,6 +396,8 @@ async function startServer() {
         lastFailedAt: 0,
         initStartedAt: 0,
         hasAuthenticated: false,
+        latencyMs: null,
+        pingCheckedAt: null,
         reconnectTimer: null,
         profilePicCache: new Map(),
         messageAckMetaMap: new Map(),
@@ -468,6 +480,8 @@ async function startServer() {
       qrCodeUrl: rt.qrCodeUrl,
       pairingCode: rt.pairingCode,
       pairingPhone: rt.pairingPhone,
+      latencyMs: rt.isReady ? rt.latencyMs : null,
+      pingCheckedAt: rt.pingCheckedAt,
     };
   }
 
@@ -482,6 +496,226 @@ async function startServer() {
 
   function broadcastSessionsUpdate() {
     io.emit('sessions_update', getSessionsPayload());
+  }
+
+  async function measureSessionLatency(sessionId: SessionId): Promise<number | null> {
+    const rt = sessionRuntimes.get(sessionId);
+    if (!rt) return null;
+    if (!engineAvailable || !rt.isReady || !rt.instance) {
+      rt.latencyMs = null;
+      return null;
+    }
+    const page = rt.instance.pupPage;
+    if (!page || isPupPageDetached(rt.instance)) {
+      rt.latencyMs = null;
+      return null;
+    }
+    const started = Date.now();
+    try {
+      await Promise.race([
+        page.evaluate(() => Date.now()),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('ping timeout')), 3000)),
+      ]);
+      const elapsed = Math.max(1, Date.now() - started);
+      rt.latencyMs = elapsed;
+      rt.pingCheckedAt = Date.now();
+      return elapsed;
+    } catch {
+      rt.latencyMs = null;
+      rt.pingCheckedAt = Date.now();
+      return null;
+    }
+  }
+
+  let pingCheckRunning = false;
+  async function measureAllSessionsLatency(forceBroadcast = false) {
+    if (pingCheckRunning) return;
+    pingCheckRunning = true;
+    try {
+      let changed = false;
+      for (const sid of SESSION_IDS) {
+        const rt = sessionRuntimes.get(sid);
+        if (!rt) continue;
+        const prev = rt.latencyMs;
+        if (!rt.isReady || !rt.instance) {
+          if (prev !== null) {
+            rt.latencyMs = null;
+            changed = true;
+          }
+          continue;
+        }
+        const next = await measureSessionLatency(sid);
+        if (prev === null || next === null || Math.abs(next - prev) >= 3) {
+          changed = true;
+        }
+      }
+      if (changed || forceBroadcast) {
+        broadcastSessionsUpdate();
+      }
+    } finally {
+      pingCheckRunning = false;
+    }
+  }
+
+  async function fetchSavedPhoneContacts(targetSessionId: SessionId): Promise<{
+    ok: boolean;
+    sessionId: SessionId;
+    label: string;
+    total: number;
+    contacts: Array<{ number: string; name: string }>;
+    txtContent: string;
+    error?: string;
+  }> {
+    const rt = sessionRuntimes.get(targetSessionId);
+    const meta = sessionMetaMap.get(targetSessionId);
+    const label = meta?.label || targetSessionId;
+    if (!engineAvailable) {
+      return {
+        ok: false,
+        sessionId: targetSessionId,
+        label,
+        total: 0,
+        contacts: [],
+        txtContent: '',
+        error: ENGINE_UNAVAILABLE_MSG,
+      };
+    }
+    if (!rt || !rt.isReady || !rt.instance) {
+      return {
+        ok: false,
+        sessionId: targetSessionId,
+        label,
+        total: 0,
+        contacts: [],
+        txtContent: '',
+        error: `${label} belum terhubung. Hubungkan sesi WhatsApp terlebih dahulu untuk mengambil kontak.`,
+      };
+    }
+
+    const inst = rt.instance;
+    const rawList: Array<{
+      jid: string;
+      number: string;
+      name: string;
+      isMyContact: boolean;
+      isWAContact: boolean;
+      isGroup: boolean;
+    }> = [];
+
+    // 1. Metode resmi whatsapp-web.js getContacts()
+    if (typeof inst.getContacts === 'function') {
+      try {
+        const contacts = await withTimeout(inst.getContacts(), 15000, 'getContacts');
+        if (Array.isArray(contacts)) {
+          for (const c of contacts) {
+            const jid = String(c?.id?._serialized || '');
+            const rawNum = String(c?.number || c?.id?.user || jid.split('@')[0] || '');
+            const name = String(c?.name || c?.shortName || c?.pushname || '').trim();
+            rawList.push({
+              jid,
+              number: rawNum,
+              name,
+              isMyContact: Boolean(c?.isMyContact),
+              isWAContact: Boolean(c?.isWAContact),
+              isGroup: Boolean(c?.isGroup) || jid.endsWith('@g.us'),
+            });
+          }
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn(`[CONTACTS][${targetSessionId}] getContacts gagal (${msg}), mencoba fallback Store...`);
+      }
+    }
+
+    // 2. Fallback langsung melalui Store.Contact di halaman WhatsApp Web bila getContacts kosong/error
+    if (rawList.length === 0 && inst.pupPage && !isPupPageDetached(inst)) {
+      try {
+        const pageContacts = await withTimeout(
+          inst.pupPage.evaluate(() => {
+            const w = globalThis as unknown as {
+              Store?: {
+                Contact?: {
+                  getModelsArray?: () => Array<Record<string, unknown>>;
+                  models?: Array<Record<string, unknown>>;
+                };
+              };
+            };
+            const storeContact = w.Store?.Contact;
+            const arr =
+              typeof storeContact?.getModelsArray === 'function'
+                ? storeContact.getModelsArray()
+                : Array.isArray(storeContact?.models)
+                  ? storeContact.models
+                  : [];
+            return arr.map((c) => {
+              const idObj = (c?.id || {}) as { _serialized?: string; user?: string; server?: string };
+              const jid = String(idObj._serialized || '');
+              const num = String(c?.phoneNumber || c?.number || idObj.user || jid.split('@')[0] || '');
+              const nm = String(c?.name || c?.shortName || c?.pushname || c?.verifiedName || '').trim();
+              return {
+                jid,
+                number: num,
+                name: nm,
+                isMyContact: Boolean(c?.isMyContact || c?.isAddressBookContact),
+                isWAContact: Boolean(c?.isWAContact),
+                isGroup: Boolean(c?.isGroup) || idObj.server === 'g.us' || jid.endsWith('@g.us'),
+              };
+            });
+          }),
+          12000,
+          'storeContacts',
+        );
+        if (Array.isArray(pageContacts)) {
+          rawList.push(...pageContacts);
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn(`[CONTACTS][${targetSessionId}] Store fallback gagal: ${msg}`);
+      }
+    }
+
+    const filterValid = (onlySaved: boolean) => {
+      const seen = new Map<string, string>();
+      for (const item of rawList) {
+        if (item.isGroup) continue;
+        if (
+          item.jid.endsWith('@g.us') ||
+          item.jid.endsWith('@broadcast') ||
+          item.jid.endsWith('@newsletter') ||
+          item.jid === 'status@broadcast'
+        ) {
+          continue;
+        }
+        if (item.jid.endsWith('@lid') && !/^[0-9]{7,15}$/.test(item.number.replace(/[^0-9]/g, ''))) {
+          continue;
+        }
+        if (onlySaved && !item.isMyContact && !item.name) continue;
+        const cleaned = cleanAndFormatNumber(item.number);
+        if (!cleaned || cleaned.length < 7 || cleaned.length > 16 || !/^[0-9]+$/.test(cleaned)) continue;
+        const existingName = seen.get(cleaned);
+        if (!existingName || (!existingName && item.name)) {
+          seen.set(cleaned, item.name || '');
+        }
+      }
+      return Array.from(seen.entries())
+        .map(([number, name]) => ({ number, name }))
+        .sort((a, b) => (a.name || a.number).localeCompare(b.name || b.number));
+    };
+
+    let contacts = filterValid(true);
+    if (contacts.length === 0) {
+      contacts = filterValid(false);
+    }
+
+    const txtContent = contacts.map((c) => c.number).join('\n');
+    return {
+      ok: true,
+      sessionId: targetSessionId,
+      label,
+      total: contacts.length,
+      contacts,
+      txtContent,
+    };
   }
 
   let client: WhatsAppClientInstance | null = null;
@@ -2652,6 +2886,7 @@ async function startServer() {
       if (pushnameRaw) meta.pushname = pushnameRaw;
       saveSessionsMetadata();
       attachPupPageHealthListeners(sessionId, instance);
+      void measureSessionLatency(sessionId).then(() => broadcastSessionsUpdate());
       console.log(`[${sessionId}] ${meta.label} siap digunakan${meta.phoneDigits ? ` (+${meta.phoneDigits})` : ''}.`);
       if (sessionId === activeSessionId) {
         syncActiveSessionPointers();
@@ -3401,6 +3636,35 @@ async function startServer() {
     res.json(getSessionsPayload());
   });
 
+  app.get('/api/sessions/ping', async (_req, res) => {
+    await measureAllSessionsLatency(true);
+    res.json(getSessionsPayload());
+  });
+
+  app.get('/api/contacts', async (req, res) => {
+    const rawSession = typeof req.query.session === 'string' ? req.query.session : activeSessionId;
+    const targetSessionId: SessionId = isValidSessionId(rawSession) ? rawSession : activeSessionId;
+    const result = await fetchSavedPhoneContacts(targetSessionId);
+    if (!result.ok) {
+      res.status(400).json(result);
+      return;
+    }
+    if (req.query.format === 'txt') {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="kontak-whatsapp-${targetSessionId}.txt"`,
+      );
+      res.send(result.txtContent);
+      return;
+    }
+    res.json(result);
+  });
+
+  app.get('/external-auth', (_req, res) => {
+    res.sendFile(path.resolve(__dirname, 'external-auth.html'));
+  });
+
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
@@ -3701,6 +3965,17 @@ async function startServer() {
       socket.emit('sessions_update', getSessionsPayload());
     });
 
+    socket.on('sessions_ping', async () => {
+      await measureAllSessionsLatency(true);
+      socket.emit('sessions_update', getSessionsPayload());
+    });
+
+    socket.on('get_saved_contacts', async (payload: { sessionId?: unknown } = {}) => {
+      const targetId: SessionId = isValidSessionId(payload?.sessionId) ? payload.sessionId : activeSessionId;
+      const result = await fetchSavedPhoneContacts(targetId);
+      socket.emit('saved_contacts_result', result);
+    });
+
     socket.on('switch_session', async (payload: { sessionId?: unknown; autoStart?: boolean } = {}) => {
       if (!isValidSessionId(payload.sessionId)) {
         socket.emit('scan_status', { status: 'error', message: 'ID sesi tidak valid.' });
@@ -3730,7 +4005,7 @@ async function startServer() {
       }
     });
 
-    socket.on('start_session', async (payload: { sessionId?: unknown } = {}) => {
+    socket.on('start_session', async (payload: { sessionId?: unknown; forceRestart?: boolean } = {}) => {
       if (!engineAvailable) {
         socket.emit('scan_status', { status: 'error', message: ENGINE_UNAVAILABLE_MSG });
         return;
@@ -3741,11 +4016,11 @@ async function startServer() {
       }
       const targetId = payload.sessionId;
       const rt = sessionRuntimes.get(targetId)!;
-      if (rt.isReady) {
+      if (rt.isReady && !payload.forceRestart) {
         broadcastSessionsUpdate();
         return;
       }
-      await initializeSessionClient(targetId, { forceRestart: false });
+      await initializeSessionClient(targetId, { forceRestart: Boolean(payload.forceRestart) });
     });
 
     socket.on('rename_session', (payload: { sessionId?: unknown; label?: unknown } = {}) => {
@@ -5658,8 +5933,13 @@ async function startServer() {
     });
   }
 
-  // Watchdog self-healing berkala agar server & sesi WhatsApp otomatis pulih jika macet/putus diam-diam
+  // Watchdog self-healing & pengukuran ping/latency berkala tiap 15 detik
   if (engineAvailable) {
+    const pingInterval = setInterval(() => {
+      void measureAllSessionsLatency(false);
+    }, 15000);
+    pingInterval.unref?.();
+
     const watchdogInterval = setInterval(() => {
       try {
         const now = Date.now();

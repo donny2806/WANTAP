@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WANTAP · Tautkan Perangkat WhatsApp</title>
+    <style>
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+        background-color: #eae6df;
+        color: #111b21;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wa-top-band {
+        height: 222px;
+        background-color: #00a884;
+        width: 100%;
+        position: absolute;
+        top: 0;
+        left: 0;
+        z-index: 0;
+      }
+      .wa-wrapper {
+        position: relative;
+        z-index: 1;
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 28px 20px 44px;
+      }
+      .wa-brand {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 24px;
+        color: #ffffff;
+      }
+      .wa-brand-left {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .wa-brand-title {
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+      .wa-session-meta {
+        font-size: 13px;
+        font-weight: 500;
+        opacity: 0.92;
+        white-space: nowrap;
+      }
+      .wa-card {
+        background: #ffffff;
+        border-radius: 4px;
+        box-shadow: 0 17px 50px 0 rgba(11, 20, 26, 0.19), 0 12px 15px 0 rgba(11, 20, 26, 0.16);
+        padding: 46px 52px;
+      }
+      @media (max-width: 720px) {
+        .wa-card {
+          padding: 28px 22px;
+        }
+      }
+      .wa-grid {
+        display: grid;
+        grid-template-columns: 1fr 290px;
+        gap: 44px;
+        align-items: center;
+      }
+      @media (max-width: 760px) {
+        .wa-grid {
+          grid-template-columns: 1fr;
+          gap: 32px;
+        }
+      }
+      h1 {
+        margin: 0 0 24px;
+        font-size: 26px;
+        font-weight: 400;
+        line-height: 1.3;
+        color: #41525d;
+      }
+      .wa-steps {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        font-size: 16px;
+        line-height: 1.5;
+        color: #3b4a54;
+      }
+      .wa-steps li {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+      }
+      .wa-step-num {
+        flex-shrink: 0;
+        font-weight: 600;
+        color: #111b21;
+        font-variant-numeric: tabular-nums;
+      }
+      .wa-divider {
+        margin: 28px 0 20px;
+        border: 0;
+        border-top: 1px solid #e9edef;
+      }
+      .wa-link-btn {
+        background: none;
+        border: 0;
+        padding: 0;
+        color: #008069;
+        font-size: 15px;
+        font-weight: 500;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .wa-link-btn:hover {
+        text-decoration: underline;
+      }
+      .wa-qr-col {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+      }
+      .wa-qr-frame {
+        width: 264px;
+        height: 264px;
+        border: 1px solid #e9edef;
+        border-radius: 6px;
+        background: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        overflow: hidden;
+      }
+      .wa-qr-img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        padding: 8px;
+        display: none;
+      }
+      .wa-qr-center-logo {
+        position: absolute;
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: #ffffff;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+        pointer-events: none;
+      }
+      .wa-spinner-wrap {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        padding: 20px;
+        text-align: center;
+        color: #667781;
+        font-size: 13px;
+      }
+      .wa-spinner {
+        width: 38px;
+        height: 38px;
+        border: 3px solid #e9edef;
+        border-top-color: #00a884;
+        border-radius: 50%;
+        animation: spin 0.9s linear infinite;
+      }
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+      .wa-status-line {
+        font-size: 13px;
+        color: #54656f;
+        text-align: center;
+        min-height: 20px;
+        line-height: 1.4;
+      }
+      .wa-btn-secondary {
+        background: #ffffff;
+        border: 1px solid #d1d7db;
+        color: #008069;
+        font-size: 13px;
+        font-weight: 600;
+        padding: 8px 18px;
+        border-radius: 20px;
+        cursor: pointer;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+      }
+      .wa-btn-secondary:hover {
+        background: #f5f6f6;
+        border-color: #00a884;
+      }
+      .wa-btn-secondary:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .wa-btn-primary {
+        background: #008069;
+        border: 0;
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        padding: 10px 26px;
+        border-radius: 24px;
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+      }
+      .wa-btn-primary:hover {
+        background: #017561;
+      }
+      .wa-btn-primary:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      .wa-phone-view {
+        display: none;
+        max-width: 520px;
+        margin: 0 auto;
+        text-align: center;
+      }
+      .wa-phone-view h1 {
+        margin-bottom: 10px;
+      }
+      .wa-phone-sub {
+        margin: 0 0 24px;
+        font-size: 15px;
+        color: #667781;
+      }
+      .wa-input-row {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        max-width: 340px;
+        margin: 0 auto 18px;
+        text-align: left;
+      }
+      .wa-select,
+      .wa-input {
+        width: 100%;
+        height: 44px;
+        padding: 0 14px;
+        border: 1px solid #d1d7db;
+        border-radius: 22px;
+        font-size: 15px;
+        color: #111b21;
+        background: #ffffff;
+        outline: none;
+        font-variant-numeric: tabular-nums;
+      }
+      .wa-select:focus,
+      .wa-input:focus {
+        border-color: #00a884;
+      }
+      .wa-err {
+        font-size: 13px;
+        color: #dc2626;
+        margin-top: 8px;
+        min-height: 18px;
+      }
+      .wa-code-boxes {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        margin: 22px 0 14px;
+        flex-wrap: wrap;
+      }
+      .wa-code-char {
+        width: 40px;
+        height: 48px;
+        border: 1px solid #d1d7db;
+        border-radius: 8px;
+        background: #f5f6f6;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 22px;
+        font-weight: 700;
+        color: #111b21;
+      }
+      .wa-code-dash {
+        font-size: 20px;
+        font-weight: 600;
+        color: #667781;
+      }
+      .wa-success-view {
+        display: none;
+        text-align: center;
+        padding: 28px 16px;
+      }
+      .wa-check-circle {
+        width: 72px;
+        height: 72px;
+        border-radius: 50%;
+        background: #00a884;
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 18px;
+        box-shadow: 0 8px 24px rgba(0, 168, 132, 0.35);
+      }
+      .wa-footer-note {
+        text-align: center;
+        margin-top: 20px;
+        font-size: 12px;
+        color: #667781;
+      }
+      .hidden {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wa-top-band"></div>
+    <div class="wa-wrapper">
+      <div class="wa-brand">
+        <div class="wa-brand-left">
+          <svg width="34" height="34" viewBox="0 0 39 39" fill="none" aria-hidden="true">
+            <path
+              fill="#00E676"
+              d="M10.7 32.8l.6.3c2.5 1.5 5.3 2.2 8.1 2.2 8.8 0 16-7.2 16-16 0-4.2-1.7-8.3-4.7-11.3s-7-4.7-11.3-4.7c-8.8 0-16 7.2-15.9 16.1 0 3 .9 5.9 2.4 8.4l.4.6-1.6 5.9 6-1.5z"
+            />
+            <path
+              fill="#FFFFFF"
+              d="M32.4 6.4C29 2.9 24.3 1 19.5 1 9.3 1 1.1 9.3 1.2 19.4c0 3.2.9 6.3 2.4 9.1L1 38l9.7-2.5c2.7 1.5 5.7 2.2 8.7 2.2 10.1 0 18.3-8.3 18.3-18.4 0-4.9-1.9-9.5-5.3-12.9zM19.5 34.6c-2.7 0-5.4-.7-7.7-2.1l-.6-.3-5.8 1.5L6.9 28l-.4-.6c-4.4-7.1-2.3-16.5 4.9-20.9s16.5-2.3 20.9 4.9 2.3 16.5-4.9 20.9c-2.3 1.5-5.1 2.3-7.9 2.3zm8.8-11.1l-1.1-.5s-1.6-.7-2.6-1.2c-.1 0-.2-.1-.3-.1-.3 0-.5.1-.7.2 0 0-.1.1-1.5 1.7-.1.2-.3.3-.5.3h-.1c-.1 0-.3-.1-.4-.2l-.5-.2c-1.1-.5-2.1-1.1-2.9-1.9-.2-.2-.5-.4-.7-.6-.7-.7-1.4-1.5-1.9-2.4l-.1-.2c-.1-.1-.1-.2-.2-.4 0-.2 0-.4.1-.5 0 0 .4-.5.7-.8.2-.2.3-.5.5-.7.2-.3.3-.7.2-1-.1-.5-1.3-3.2-1.6-3.8-.2-.3-.4-.4-.7-.5h-1.1c-.2 0-.4.1-.6.1l-.1.1c-.2.1-.4.3-.6.4-.2.2-.3.4-.5.6-.7.9-1.1 2-1.1 3.1 0 .8.2 1.6.5 2.3l.1.3c.9 1.9 2.1 3.6 3.7 5.1l.4.4c.3.3.6.5.8.8 2.1 1.8 4.5 3.1 7.2 3.8.3.1.7.1 1 .2h1c.5 0 1.1-.2 1.5-.4.3-.2.5-.2.7-.4l.2-.2c.2-.2.4-.3.6-.5s.4-.4.5-.6c.2-.4.3-.9.4-1.4v-.7s-.1-.1-.3-.2z"
+            />
+          </svg>
+          <span class="wa-brand-title">WANTAP Web</span>
+        </div>
+        <div class="wa-session-meta" id="sessionMetaText">Sesi 1</div>
+      </div>
+
+      <main class="wa-card">
+        <!-- QR Mode -->
+        <section id="qrView">
+          <div class="wa-grid">
+            <div>
+              <h1>Gunakan WhatsApp untuk sesi ini</h1>
+              <ol class="wa-steps">
+                <li>
+                  <span class="wa-step-num">1.</span>
+                  <span>Buka <strong>WhatsApp</strong> di telepon Anda</span>
+                </li>
+                <li>
+                  <span class="wa-step-num">2.</span>
+                  <span>Ketuk <strong>Menu</strong> atau <strong>Setelan</strong>, lalu pilih <strong>Perangkat tertaut</strong></span>
+                </li>
+                <li>
+                  <span class="wa-step-num">3.</span>
+                  <span>Ketuk <strong>Tautkan perangkat</strong></span>
+                </li>
+                <li>
+                  <span class="wa-step-num">4.</span>
+                  <span>Arahkan telepon Anda ke layar ini untuk memindai kode QR</span>
+                </li>
+              </ol>
+              <hr class="wa-divider" />
+              <button type="button" class="wa-link-btn" id="switchToPhoneBtn">
+                Tautkan dengan nomor telepon
+              </button>
+            </div>
+
+            <div class="wa-qr-col">
+              <div class="wa-qr-frame">
+                <div class="wa-spinner-wrap" id="qrLoading">
+                  <div class="wa-spinner"></div>
+                  <span id="qrLoadingText">Menyiapkan kode QR untuk sesi ini...</span>
+                </div>
+                <img id="qrImage" class="wa-qr-img" alt="Kode QR WhatsApp" />
+                <div class="wa-qr-center-logo" id="qrLogoOverlay" aria-hidden="true">
+                  <svg width="26" height="26" viewBox="0 0 39 39" fill="none">
+                    <path fill="#00a884" d="M19.5 3C10.4 3 3 10.4 3 19.5c0 3 .8 5.9 2.3 8.4L3 36l8.3-2.2c2.4 1.3 5.2 2 8.2 2 9.1 0 16.5-7.4 16.5-16.5S28.6 3 19.5 3z"/>
+                    <path fill="#fff" d="M27.3 23.4l-1-.5-2.3-1c-.3-.1-.5 0-.7.2l-1.2 1.4c-.2.2-.4.2-.6.1-1.4-.6-2.8-1.6-3.9-2.9l-.6-.8c-.1-.2-.1-.4.1-.6l.8-.9c.2-.3.2-.6.1-.9-.2-.5-1.1-2.7-1.4-3.2-.2-.3-.4-.4-.7-.4h-.9c-.4 0-.8.2-1 .5-.6.7-1 1.7-1 2.7 0 .8.2 1.5.5 2.2 1 1.9 2.3 3.5 4 4.9 1.9 1.5 4.1 2.6 6.5 3.1.9.2 1.8.1 2.5-.4.5-.3.9-.8 1.1-1.4.1-.4.1-.9 0-1.2 0-.1-.1-.2-.3-.2z"/>
+                  </svg>
+                </div>
+              </div>
+              <div class="wa-status-line" id="statusLine">Menghubungkan ke server WANTAP...</div>
+              <button type="button" class="wa-btn-secondary" id="refreshQrBtn">Segarkan QR</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Phone Number Pairing Mode -->
+        <section id="phoneView" class="wa-phone-view">
+          <h1>Masukkan nomor telepon</h1>
+          <p class="wa-phone-sub">Pilih negara dan masukkan nomor WhatsApp untuk mendapatkan kode tautan 8 digit.</p>
+
+          <form id="pairForm">
+            <div class="wa-input-row">
+              <select id="countryCode" class="wa-select" aria-label="Kode negara">
+                <option value="62">Indonesia (+62)</option>
+                <option value="60">Malaysia (+60)</option>
+                <option value="65">Singapura (+65)</option>
+                <option value="1">Amerika Serikat (+1)</option>
+                <option value="44">Inggris Raya (+44)</option>
+                <option value="91">India (+91)</option>
+                <option value="">Lainnya (tulis kode negara)</option>
+              </select>
+              <input
+                type="tel"
+                id="phoneInput"
+                class="wa-input"
+                placeholder="812 3456 7890"
+                autocomplete="tel"
+                required
+              />
+            </div>
+            <button type="submit" class="wa-btn-primary" id="getPairBtn">Lanjut</button>
+            <div class="wa-err" id="pairError"></div>
+          </form>
+
+          <div id="pairCodeSection" class="hidden">
+            <p class="wa-phone-sub" style="margin-top: 22px; margin-bottom: 6px;">
+              Buka WhatsApp di HP &rarr; Perangkat tertaut &rarr; Tautkan dengan nomor telepon, lalu masukkan kode:
+            </p>
+            <div class="wa-code-boxes" id="pairCodeBoxes"></div>
+            <button type="button" class="wa-btn-secondary" id="copyCodeBtn">Salin Kode</button>
+          </div>
+
+          <hr class="wa-divider" />
+          <button type="button" class="wa-link-btn" id="switchToQrBtn">
+            Tautkan dengan kode QR
+          </button>
+        </section>
+
+        <!-- Connected Success View -->
+        <section id="successView" class="wa-success-view">
+          <div class="wa-check-circle" aria-hidden="true">
+            <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          </div>
+          <h1 style="margin-bottom: 10px; color: #111b21;">Berhasil Terhubung!</h1>
+          <p class="wa-phone-sub" id="successSubText">
+            Sesi telah tersimpan otomatis di Multi Sesi. Jendela ini akan menutup otomatis...
+          </p>
+          <button type="button" class="wa-btn-primary" id="closeWindowBtn" style="margin-top: 8px;">
+            Tutup Jendela
+          </button>
+        </section>
+      </main>
+
+      <div class="wa-footer-note">
+        Autentikasi Eksternal WANTAP &middot; Sesi disimpan terpisah sesuai urutan Multi Sesi
+      </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+      (function () {
+        const params = new URLSearchParams(window.location.search);
+        const rawSession = params.get('session') || 'session-1';
+        const validIds = ['session-1', 'session-2', 'session-3', 'session-4', 'session-5'];
+        const targetSessionId = validIds.includes(rawSession) ? rawSession : 'session-1';
+
+        const sessionMetaText = document.getElementById('sessionMetaText');
+        const qrView = document.getElementById('qrView');
+        const phoneView = document.getElementById('phoneView');
+        const successView = document.getElementById('successView');
+        const qrLoading = document.getElementById('qrLoading');
+        const qrLoadingText = document.getElementById('qrLoadingText');
+        const qrImage = document.getElementById('qrImage');
+        const qrLogoOverlay = document.getElementById('qrLogoOverlay');
+        const statusLine = document.getElementById('statusLine');
+        const refreshQrBtn = document.getElementById('refreshQrBtn');
+        const switchToPhoneBtn = document.getElementById('switchToPhoneBtn');
+        const switchToQrBtn = document.getElementById('switchToQrBtn');
+        const pairForm = document.getElementById('pairForm');
+        const countryCode = document.getElementById('countryCode');
+        const phoneInput = document.getElementById('phoneInput');
+        const getPairBtn = document.getElementById('getPairBtn');
+        const pairError = document.getElementById('pairError');
+        const pairCodeSection = document.getElementById('pairCodeSection');
+        const pairCodeBoxes = document.getElementById('pairCodeBoxes');
+        const copyCodeBtn = document.getElementById('copyCodeBtn');
+        const successSubText = document.getElementById('successSubText');
+        const closeWindowBtn = document.getElementById('closeWindowBtn');
+
+        let latestCode = '';
+        let currentLabel = targetSessionId.replace('session-', 'Sesi ');
+        let hasRequestedStart = false;
+        let isCompleted = false;
+
+        sessionMetaText.textContent = currentLabel;
+        document.title = 'WANTAP · Tautkan ' + currentLabel;
+
+        function showQrData(url) {
+          if (!url || isCompleted) return;
+          qrImage.src = url;
+          qrImage.style.display = 'block';
+          qrLogoOverlay.style.display = 'flex';
+          qrLoading.style.display = 'none';
+          statusLine.textContent = 'Silakan pindai kode QR menggunakan WhatsApp di HP Anda.';
+        }
+
+        function showQrLoading(text) {
+          if (isCompleted) return;
+          qrImage.style.display = 'none';
+          qrLogoOverlay.style.display = 'none';
+          qrLoading.style.display = 'flex';
+          qrLoadingText.textContent = text || 'Menyiapkan kode QR...';
+        }
+
+        function renderPairCode(code) {
+          const clean = String(code || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+          if (!clean) return;
+          latestCode = clean.length === 8 ? clean.slice(0, 4) + '-' + clean.slice(4) : clean;
+          pairCodeBoxes.innerHTML = '';
+          for (let i = 0; i < clean.length; i += 1) {
+            if (i === 4 && clean.length === 8) {
+              const dash = document.createElement('span');
+              dash.className = 'wa-code-dash';
+              dash.textContent = '-';
+              pairCodeBoxes.appendChild(dash);
+            }
+            const box = document.createElement('span');
+            box.className = 'wa-code-char';
+            box.textContent = clean[i];
+            pairCodeBoxes.appendChild(box);
+          }
+          pairCodeSection.classList.remove('hidden');
+          getPairBtn.disabled = false;
+          getPairBtn.textContent = 'Minta Kode Baru';
+          pairError.textContent = '';
+        }
+
+        function showSuccess(phoneDigits, label) {
+          if (isCompleted) return;
+          isCompleted = true;
+          qrView.classList.add('hidden');
+          phoneView.style.display = 'none';
+          successView.style.display = 'block';
+          const numText = phoneDigits ? ' (+' + phoneDigits + ')' : '';
+          successSubText.textContent =
+            (label || currentLabel) +
+            numText +
+            ' telah terhubung dan tersimpan di Multi Sesi. Jendela ini akan menutup otomatis...';
+          document.title = 'Terhubung · ' + (label || currentLabel);
+          setTimeout(function () {
+            try {
+              window.close();
+            } catch (e) {}
+            setTimeout(function () {
+              successSubText.textContent =
+                (label || currentLabel) +
+                numText +
+                ' berhasil terhubung. Anda sekarang dapat menutup tab ini.';
+            }, 600);
+          }, 1500);
+        }
+
+        switchToPhoneBtn.addEventListener('click', function () {
+          qrView.classList.add('hidden');
+          phoneView.style.display = 'block';
+          phoneInput.focus();
+        });
+
+        switchToQrBtn.addEventListener('click', function () {
+          phoneView.style.display = 'none';
+          qrView.classList.remove('hidden');
+        });
+
+        closeWindowBtn.addEventListener('click', function () {
+          try {
+            window.close();
+          } catch (e) {}
+          if (window.history.length > 1) {
+            window.history.back();
+          } else {
+            window.location.href = '/';
+          }
+        });
+
+        copyCodeBtn.addEventListener('click', function () {
+          if (!latestCode) return;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(latestCode).then(function () {
+              copyCodeBtn.textContent = 'Tersalin!';
+              setTimeout(function () {
+                copyCodeBtn.textContent = 'Salin Kode';
+              }, 1600);
+            }).catch(function () {});
+          }
+        });
+
+        const socket = io({
+          transports: ['websocket', 'polling'],
+          reconnection: true,
+        });
+
+        refreshQrBtn.addEventListener('click', function () {
+          if (isCompleted) return;
+          refreshQrBtn.disabled = true;
+          showQrLoading('Meminta kode QR baru...');
+          statusLine.textContent = 'Memulai ulang sesi untuk QR baru...';
+          socket.emit('start_session', { sessionId: targetSessionId, forceRestart: true });
+          setTimeout(function () {
+            refreshQrBtn.disabled = false;
+          }, 2500);
+        });
+
+        pairForm.addEventListener('submit', function (e) {
+          e.preventDefault();
+          pairError.textContent = '';
+          const cc = String(countryCode.value || '').replace(/[^0-9]/g, '');
+          let rawNum = String(phoneInput.value || '').replace(/[^0-9]/g, '');
+          if (!rawNum || rawNum.length < 7) {
+            pairError.textContent = 'Masukkan nomor telepon yang valid.';
+            return;
+          }
+          if (cc) {
+            if (rawNum.startsWith('0')) rawNum = rawNum.slice(1);
+            if (!rawNum.startsWith(cc)) rawNum = cc + rawNum;
+          }
+          getPairBtn.disabled = true;
+          getPairBtn.textContent = 'Meminta kode...';
+          pairCodeSection.classList.add('hidden');
+          socket.emit('request_session_pairing_code', {
+            sessionId: targetSessionId,
+            phoneNumber: rawNum,
+          });
+        });
+
+        socket.on('connect', function () {
+          statusLine.textContent = 'Terhubung ke server. Memeriksa status ' + currentLabel + '...';
+          socket.emit('get_sessions');
+        });
+
+        socket.on('connect_error', function () {
+          statusLine.textContent = 'Gagal terhubung ke server WANTAP. Mencoba lagi...';
+        });
+
+        socket.on('sessions_update', function (data) {
+          if (!data || !Array.isArray(data.sessions)) return;
+          const target = data.sessions.find(function (s) {
+            return s.id === targetSessionId;
+          });
+          if (!target) return;
+          currentLabel = target.label || currentLabel;
+          sessionMetaText.textContent =
+            currentLabel + (target.phoneDigits ? ' · +' + target.phoneDigits : '');
+
+          if (data.engineAvailable === false) {
+            showQrLoading('Engine whatsapp-web.js belum terpasang di server ini.');
+            statusLine.textContent = 'Jalankan server lokal dengan `npm run setup && npm start`.';
+            refreshQrBtn.disabled = true;
+            getPairBtn.disabled = true;
+            return;
+          }
+
+          if (target.isReady || target.status === 'ready') {
+            showSuccess(target.phoneDigits, currentLabel);
+            return;
+          }
+
+          if (target.qrCodeUrl) {
+            showQrData(target.qrCodeUrl);
+          } else if (target.isInitializing || target.status === 'initializing') {
+            showQrLoading('Menyiapkan koneksi ' + currentLabel + '...');
+            statusLine.textContent = 'Harap tunggu beberapa detik...';
+          } else if (!hasRequestedStart) {
+            hasRequestedStart = true;
+            showQrLoading('Membuka sesi ' + currentLabel + '...');
+            socket.emit('start_session', { sessionId: targetSessionId, forceRestart: false });
+          }
+
+          if (target.pairingCode) {
+            renderPairCode(target.pairingCode);
+          }
+        });
+
+        socket.on('session_qr', function (payload) {
+          if (payload && payload.sessionId === targetSessionId && payload.qrCodeUrl) {
+            showQrData(payload.qrCodeUrl);
+          }
+        });
+
+        socket.on('session_pairing_code', function (payload) {
+          if (payload && payload.sessionId === targetSessionId && payload.code) {
+            renderPairCode(payload.code);
+          }
+        });
+
+        socket.on('session_pairing_error', function (payload) {
+          if (!payload || (payload.sessionId && payload.sessionId !== targetSessionId)) return;
+          getPairBtn.disabled = false;
+          getPairBtn.textContent = 'Lanjut';
+          pairError.textContent = payload.message || 'Gagal meminta kode tautan.';
+        });
+
+        socket.on('whatsapp_ready', function (payload) {
+          if (payload && payload.sessionId === targetSessionId) {
+            showSuccess(payload.phoneDigits || null, payload.label || currentLabel);
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

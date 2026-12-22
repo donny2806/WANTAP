@@ -55,7 +55,9 @@ import {
   Trash2,
   Upload,
   UserPlus,
+  Users,
   Video,
+  Wifi,
   X,
 } from 'lucide-react';
 import { EMOJI_CATEGORIES } from './emojiData';
@@ -105,6 +107,8 @@ interface SessionSnapshot {
   qrCodeUrl: string | null;
   pairingCode: string | null;
   pairingPhone: string | null;
+  latencyMs?: number | null;
+  pingCheckedAt?: number | null;
 }
 
 interface FailoverNotice {
@@ -501,6 +505,9 @@ export default function App() {
   const [sessionPairError, setSessionPairError] = useState<Record<string, string>>({});
   const [sessionEditingId, setSessionEditingId] = useState<string | null>(null);
   const [sessionLabelDraft, setSessionLabelDraft] = useState('');
+  const [openSessionDropdownId, setOpenSessionDropdownId] = useState<string | null>(null);
+  const [contactsExportLoading, setContactsExportLoading] = useState(false);
+  const [pingRefreshing, setPingRefreshing] = useState(false);
 
   // Fixes view state
   const [fixFilter, setFixFilter] = useState<FileFilter>('semua');
@@ -814,6 +821,25 @@ export default function App() {
     });
   }, [inboxMessages, activePage, isSocketConnected, isWhatsAppReady]);
 
+  // Tutup dropdown pilih sesi jika klik di luar atau menekan Escape
+  useEffect(() => {
+    if (!openSessionDropdownId) return;
+    const handleDocClick = (ev: MouseEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest('[data-session-dropdown-root]')) return;
+      setOpenSessionDropdownId(null);
+    };
+    const handleEsc = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setOpenSessionDropdownId(null);
+    };
+    document.addEventListener('mousedown', handleDocClick);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleDocClick);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [openSessionDropdownId]);
+
   // Listen for PWA desktop install events and network status
   useEffect(() => {
     const standalone =
@@ -971,6 +997,50 @@ export default function App() {
             })),
           );
         }
+        setPingRefreshing(false);
+      },
+    );
+
+    socket.on(
+      'saved_contacts_result',
+      (data: {
+        ok?: boolean;
+        sessionId?: string;
+        label?: string;
+        total?: number;
+        txtContent?: string;
+        error?: string;
+      }) => {
+        setContactsExportLoading(false);
+        if (!data?.ok) {
+          setSendNotice({
+            type: 'error',
+            text: data?.error || 'Gagal mengambil kontak tersimpan dari HP.',
+          });
+          return;
+        }
+        const total = Number(data.total || 0);
+        const txtContent = typeof data.txtContent === 'string' ? data.txtContent : '';
+        if (total === 0 || !txtContent.trim()) {
+          setSendNotice({
+            type: 'error',
+            text: 'Tidak ada nomor kontak tersimpan yang ditemukan pada sesi ini.',
+          });
+          return;
+        }
+        const blob = new Blob([txtContent], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `kontak-whatsapp-${data.sessionId || 'session'}.txt`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        setSendNotice({
+          type: 'success',
+          text: `Berhasil mengunduh ${total} nomor kontak tersimpan (${data.label || data.sessionId}) sebagai file .txt.`,
+        });
       },
     );
 
@@ -2056,24 +2126,94 @@ export default function App() {
 
   const getSessionStatusInfo = (s: SessionSnapshot) => {
     if (s.isReady || s.status === 'ready') {
-      return { label: t.sessionConnectedBadge, dot: 'bg-[#00ff66]', badge: 'border-[#00ff66]/50 bg-[#0d2814] text-[#00ff66]' };
+      return {
+        label: t.sessionConnectedBadge,
+        dot: 'bg-emerald-400',
+        dropdownDot: '#22c55e',
+        badge: 'border-[#00ff66]/50 bg-[#0d2814] text-[#00ff66]',
+      };
     }
-    if (s.status === 'qr') {
-      return { label: t.sessionWaitingQrBadge, dot: 'bg-amber-400', badge: 'border-amber-400/50 bg-amber-950/50 text-amber-200' };
-    }
-    if (s.isInitializing || s.status === 'initializing') {
-      return { label: t.sessionConnectingBadge, dot: 'bg-sky-400 animate-pulse', badge: 'border-sky-400/50 bg-sky-950/50 text-sky-200' };
+    if (s.status === 'qr' || s.isInitializing || s.status === 'initializing') {
+      return {
+        label: s.status === 'qr' ? t.sessionWaitingQrBadge : t.sessionConnectingBadge,
+        dot: 'bg-amber-400',
+        dropdownDot: '#eab308',
+        badge: 'border-amber-400/50 bg-amber-950/50 text-amber-200',
+      };
     }
     if (s.status === 'auth_failure') {
-      return { label: t.sessionAuthFailedBadge, dot: 'bg-red-500', badge: 'border-red-500/50 bg-red-950/50 text-red-200' };
+      return {
+        label: t.sessionAuthFailedBadge,
+        dot: 'bg-red-500',
+        dropdownDot: '#ef4444',
+        badge: 'border-red-500/50 bg-red-950/50 text-red-200',
+      };
     }
     if (s.status === 'disconnected') {
-      return { label: t.sessionDisconnectedBadge, dot: 'bg-red-400', badge: 'border-red-400/40 bg-red-950/40 text-red-200' };
+      return {
+        label: t.sessionDisconnectedBadge,
+        dot: 'bg-red-500',
+        dropdownDot: '#ef4444',
+        badge: 'border-red-400/40 bg-red-950/40 text-red-200',
+      };
     }
     if (s.hasSavedAuth || s.everConnected) {
-      return { label: t.sessionSavedBadge, dot: 'bg-[#6ee7a0]', badge: 'border-[#1e5c31] bg-[#081a0c] text-[#86efac]' };
+      return {
+        label: t.sessionSavedBadge,
+        dot: 'bg-red-500',
+        dropdownDot: '#ef4444',
+        badge: 'border-[#1e5c31] bg-[#081a0c] text-[#86efac]',
+      };
     }
-    return { label: t.sessionEmptyBadge, dot: 'bg-zinc-500', badge: 'border-zinc-700 bg-zinc-900/60 text-zinc-400' };
+    return {
+      label: t.sessionEmptyBadge,
+      dot: 'bg-red-500',
+      dropdownDot: '#ef4444',
+      badge: 'border-zinc-700 bg-zinc-900/60 text-zinc-400',
+    };
+  };
+
+  const getPingBadgeInfo = (s: SessionSnapshot) => {
+    const ms = typeof s.latencyMs === 'number' && Number.isFinite(s.latencyMs) ? Math.round(s.latencyMs) : null;
+    if (!s.isReady || ms === null) {
+      return { text: '--', tone: 'text-zinc-500', title: 'Ping belum tersedia' };
+    }
+    if (ms <= 150) {
+      return { text: `${ms} ms`, tone: 'text-emerald-400', title: `Ping kuat (${ms} ms)` };
+    }
+    if (ms <= 400) {
+      return { text: `${ms} ms`, tone: 'text-amber-400', title: `Ping sedang (${ms} ms)` };
+    }
+    return { text: `${ms} ms`, tone: 'text-red-400', title: `Ping lemah (${ms} ms)` };
+  };
+
+  const handleExportSavedContacts = () => {
+    if (!socketRef.current || !isSocketConnected) {
+      setSendNotice({ type: 'error', text: 'Belum terhubung ke server Socket.IO.' });
+      return;
+    }
+    if (!isWhatsAppReady) {
+      setSendNotice({
+        type: 'error',
+        text: 'Sesi WhatsApp belum terhubung. Hubungkan sesi terlebih dahulu.',
+      });
+      return;
+    }
+    setSendNotice(null);
+    setContactsExportLoading(true);
+    socketRef.current.emit('get_saved_contacts', { sessionId: activeSessionId });
+  };
+
+  const handleRefreshSessionsPing = () => {
+    if (!socketRef.current || !isSocketConnected) return;
+    setPingRefreshing(true);
+    socketRef.current.emit('sessions_ping');
+    setTimeout(() => setPingRefreshing(false), 4500);
+  };
+
+  const getExternalAuthUrl = (sessionId: string) => {
+    const base = (backendUrl || '').replace(/\/+$/, '');
+    return `${base}/external-auth?session=${encodeURIComponent(sessionId)}`;
   };
 
   const activeSessionObj = sessions.find((s) => s.id === activeSessionId) || null;
@@ -2100,7 +2240,14 @@ export default function App() {
             qrCodeUrl: null,
             pairingCode: null,
             pairingPhone: null,
+            latencyMs: null,
+            pingCheckedAt: null,
           }));
+    const currentItem = list.find((s) => s.id === activeSessionId) || list[0];
+    const currentInfo = getSessionStatusInfo(currentItem);
+    const currentPing = getPingBadgeInfo(currentItem);
+    const isOpen = openSessionDropdownId === selectId;
+
     return (
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2 text-xs text-[#6ee7a0]/85 min-w-0">
@@ -2118,30 +2265,117 @@ export default function App() {
             {t.navSessions}
           </button>
         </div>
-        <div className="flex items-center justify-end gap-2 self-end sm:self-auto">
-          <label
-            htmlFor={selectId}
-            className="whitespace-nowrap text-[11px] font-semibold text-[#86efac]"
-          >
+        <div
+          className="relative flex items-center justify-end gap-2 self-end sm:self-auto"
+          data-session-dropdown-root
+        >
+          <span className="whitespace-nowrap text-[11px] font-semibold text-[#86efac]">
             {t.sessionSelectLabel}:
-          </label>
-          <select
-            id={selectId}
-            value={activeSessionId}
-            disabled={!isSocketConnected}
-            onChange={(e) => handleSwitchSession(e.target.value, true)}
-            className="matrix-input min-w-[205px] max-w-[280px] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#ecfdf5] disabled:opacity-50"
-          >
-            {list.map((s) => {
-              const info = getSessionStatusInfo(s);
-              const phonePart = s.phoneDigits ? ` · +${s.phoneDigits}` : '';
-              return (
-                <option key={s.id} value={s.id} className="bg-[#040c06] text-[#ecfdf5]">
-                  {`${s.label}${phonePart} (${info.label})`}
-                </option>
-              );
-            })}
-          </select>
+          </span>
+          <div className="relative">
+            <button
+              id={selectId}
+              type="button"
+              disabled={!isSocketConnected}
+              aria-haspopup="listbox"
+              aria-expanded={isOpen}
+              onClick={() => setOpenSessionDropdownId(isOpen ? null : selectId)}
+              className="matrix-input flex min-w-[235px] max-w-[320px] items-center justify-between gap-2.5 rounded-lg px-3 py-1.5 text-left text-xs font-semibold text-[#ecfdf5] disabled:opacity-50"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <span
+                  className={`h-2.5 w-2.5 shrink-0 rounded-full ${currentInfo.dot}`}
+                  aria-hidden="true"
+                />
+                <span className="truncate">
+                  {currentItem.label}
+                  {currentItem.phoneDigits ? ` · +${currentItem.phoneDigits}` : ''}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1 text-[10.5px] font-mono font-semibold tabular-nums ${currentPing.tone}`}
+                  title={currentPing.title}
+                >
+                  <Wifi className="h-3 w-3" />
+                  {currentPing.text}
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-[#86efac] transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                />
+              </span>
+            </button>
+
+            {isOpen && (
+              <div
+                role="listbox"
+                aria-labelledby={selectId}
+                className="absolute right-0 z-50 mt-1.5 w-[310px] max-w-[90vw] overflow-hidden rounded-xl border border-[#1e5c31] bg-[#040c06] shadow-[0_14px_38px_rgba(0,0,0,0.68)]"
+              >
+                <div className="flex items-center justify-between border-b border-[#184a27] px-3 py-2 text-[10.5px] text-[#86efac]">
+                  <span className="font-semibold">Pilih Sesi WhatsApp</span>
+                  <button
+                    type="button"
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      handleRefreshSessionsPing();
+                    }}
+                    className="inline-flex items-center gap-1 text-[#00ff66] hover:underline"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${pingRefreshing ? 'animate-spin' : ''}`} />
+                    Cek Ping
+                  </button>
+                </div>
+                <div className="divide-y divide-[#103018]">
+                  {list.map((s) => {
+                    const info = getSessionStatusInfo(s);
+                    const ping = getPingBadgeInfo(s);
+                    const selected = s.id === activeSessionId;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => {
+                          setOpenSessionDropdownId(null);
+                          handleSwitchSession(s.id, true);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2.5 px-3 py-2.5 text-left text-xs transition-colors ${
+                          selected
+                            ? 'bg-[#0d2814] text-[#ecfdf5]'
+                            : 'text-[#d1fae5] hover:bg-[#081a0c]'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            className={`h-2.5 w-2.5 shrink-0 rounded-full ${info.dot}`}
+                            aria-hidden="true"
+                          />
+                          <span className="min-w-0">
+                            <span className="block truncate font-semibold">
+                              {s.label}
+                              {s.phoneDigits ? ` · +${s.phoneDigits}` : ''}
+                            </span>
+                            <span className="block text-[10.5px] text-[#86efac]/75">
+                              {info.label}
+                            </span>
+                          </span>
+                        </span>
+                        <span
+                          className={`inline-flex shrink-0 items-center gap-1 font-mono text-[10.5px] font-semibold tabular-nums ${ping.tone}`}
+                          title={ping.title}
+                        >
+                          <Wifi className="h-3 w-3" />
+                          {ping.text}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -2305,6 +2539,41 @@ export default function App() {
       })
       .filter((item): item is PhotoPreviewItem => item !== null);
   }, [inboxMessages, inboxMediaMap, activeChatInfo, t.inboxYou, t.inboxChatPhoto]);
+
+  // Kelompokkan gambar berurutan dari pengirim yang sama (dalam 2 menit) menjadi satu album dengan indikator jumlah
+  const groupedInboxItems = useMemo(() => {
+    const groups: Array<{
+      key: string;
+      msg: InboxMessage;
+      albumMessages: InboxMessage[];
+      lastIdx: number;
+    }> = [];
+    for (let i = 0; i < inboxMessages.length; i += 1) {
+      const m = inboxMessages[i];
+      const isPlainImage = m.hasMedia && m.type === 'image';
+      const prev = groups[groups.length - 1];
+      if (isPlainImage && prev && prev.msg.hasMedia && prev.msg.type === 'image') {
+        const sameSender =
+          prev.msg.fromMe === m.fromMe &&
+          (prev.msg.senderPhone || '') === (m.senderPhone || '') &&
+          (prev.msg.senderName || '') === (m.senderName || '');
+        const lastInGroup = prev.albumMessages[prev.albumMessages.length - 1];
+        const tsDiff = Math.abs((m.timestamp || 0) - (lastInGroup.timestamp || 0));
+        if (sameSender && tsDiff <= 120) {
+          prev.albumMessages.push(m);
+          prev.lastIdx = i;
+          continue;
+        }
+      }
+      groups.push({
+        key: m.id,
+        msg: m,
+        albumMessages: [m],
+        lastIdx: i,
+      });
+    }
+    return groups;
+  }, [inboxMessages]);
 
   const handleRefreshInboxChats = () => {
     if (!socketRef.current || !isSocketConnected || !isWhatsAppReady) return;
@@ -4246,17 +4515,33 @@ export default function App() {
 
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <label htmlFor="bulk-send-numbers" className="font-semibold text-[#86efac]">
                         {t.sendNumbersLabel}
                       </label>
-                      <span
-                        className={`font-semibold tabular-nums ${
-                          isSendCountExceeded ? 'text-red-400' : sendCount > 0 ? 'text-[#00ff66]' : 'text-[#6ee7a0]/70'
-                        }`}
-                      >
-                        {sendCount} / 10
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={contactsExportLoading || !isSocketConnected || !isWhatsAppReady}
+                          onClick={handleExportSavedContacts}
+                          title="Unduh semua nomor kontak yang tersimpan di HP sebagai file .txt"
+                          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-[#1e5c31] bg-[#081a0c] px-2.5 py-1 text-[11px] font-semibold text-[#00ff66] transition-colors hover:border-[#00ff66] hover:bg-[#0d2814] disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          {contactsExportLoading ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Users className="h-3 w-3" />
+                          )}
+                          {contactsExportLoading ? 'Mengambil kontak...' : 'Ambil Kontak HP (.txt)'}
+                        </button>
+                        <span
+                          className={`font-semibold tabular-nums ${
+                            isSendCountExceeded ? 'text-red-400' : sendCount > 0 ? 'text-[#00ff66]' : 'text-[#6ee7a0]/70'
+                          }`}
+                        >
+                          {sendCount} / 10
+                        </span>
+                      </div>
                     </div>
                     <textarea
                       id="bulk-send-numbers"
@@ -5021,20 +5306,49 @@ export default function App() {
                               </span>
                             </div>
                           ) : (
-                            inboxMessages.map((msg, idx) => {
+                            groupedInboxItems.map((group, groupIdx) => {
+                              const msg = group.msg;
+                              const idx = group.lastIdx;
+                              const albumMessages = group.albumMessages;
+                              const isImageAlbum = albumMessages.length > 1;
                               const media = inboxMediaMap[msg.id];
+                              const leadLoadedMsg = isImageAlbum
+                                ? albumMessages.find((am) => Boolean(inboxMediaMap[am.id]?.dataUrl)) || msg
+                                : msg;
+                              const leadMedia = inboxMediaMap[leadLoadedMsg.id] || media;
+                              const albumLoadedItems: PhotoPreviewItem[] = isImageAlbum
+                                ? albumMessages
+                                    .map((am) => {
+                                      const mData = inboxMediaMap[am.id];
+                                      if (!mData?.dataUrl) return null;
+                                      return {
+                                        url: mData.dataUrl,
+                                        label: am.fromMe
+                                          ? t.inboxYou
+                                          : am.senderName || activeChatInfo.name,
+                                        subtitle: am.body || formatMessageTime(am.timestamp),
+                                        waLinkDigits:
+                                          am.senderPhone || activeChatInfo.phoneDigits || undefined,
+                                        allowDataImage: true,
+                                      } as PhotoPreviewItem;
+                                    })
+                                    .filter((x): x is PhotoPreviewItem => x !== null)
+                                : [];
+                              const albumAnyLoading =
+                                isImageAlbum &&
+                                albumMessages.some((am) => Boolean(inboxMediaMap[am.id]?.loading));
                               const isCallLog = msg.type === 'call_log';
                               const isSticker = msg.type === 'sticker';
                               const isImageType = msg.hasMedia && (msg.type === 'image' || msg.type === 'sticker');
                               const isVideoType = msg.hasMedia && msg.type === 'video';
                               const isAudioType = msg.hasMedia && (msg.type === 'audio' || msg.type === 'ptt');
                               const isDocType = msg.hasMedia && msg.type === 'document';
-                              const imgGalleryIndex = media?.dataUrl
-                                ? activeChatPhotoGallery.findIndex((item) => item.url === media.dataUrl)
+                              const imgGalleryIndex = leadMedia?.dataUrl
+                                ? activeChatPhotoGallery.findIndex((item) => item.url === leadMedia.dataUrl)
                                 : -1;
                               const dateLabel = formatMessageDateLabel(msg.timestamp);
                               const prevDateLabel =
-                                idx > 0 ? formatMessageDateLabel(inboxMessages[idx - 1].timestamp) : '';
+                                groupIdx > 0 ? formatMessageDateLabel(groupedInboxItems[groupIdx - 1].msg.timestamp) : '';
                               const showDateDivider = Boolean(dateLabel && dateLabel !== prevDateLabel);
                               const callInfo = msg.callInfo || {
                                 isVideo: false,
@@ -5045,7 +5359,7 @@ export default function App() {
                               const callDuration = formatCallDuration(callInfo.durationSec);
 
                               return (
-                                <div key={msg.id} className="space-y-1.5">
+                                <div key={group.key} className="space-y-1.5">
                                   {showDateDivider && (
                                     <div className="flex justify-center py-2">
                                       <span className="rounded-lg bg-[#182229] px-3 py-1 text-[11px] font-medium uppercase tracking-wide text-[#8696a0] shadow-sm">
@@ -5128,19 +5442,30 @@ export default function App() {
                                         </div>
                                       )}
 
-                                      {/* Foto / Stiker */}
+                                      {/* Foto / Album Multi-Gambar / Stiker */}
                                       {isImageType && (
                                         <div className="mb-1">
-                                          {media?.dataUrl ? (
+                                          {leadMedia?.dataUrl ? (
                                             <button
                                               type="button"
-                                              onClick={() =>
+                                              onClick={() => {
+                                                if (isImageAlbum) {
+                                                  albumMessages.forEach((am) => {
+                                                    if (!inboxMediaMap[am.id]?.dataUrl && !inboxMediaMap[am.id]?.loading) {
+                                                      handleRequestMedia(am);
+                                                    }
+                                                  });
+                                                  if (albumLoadedItems.length > 0) {
+                                                    openPhotoPreview(albumLoadedItems, 0);
+                                                  }
+                                                  return;
+                                                }
                                                 openPhotoPreview(
                                                   activeChatPhotoGallery.length > 0
                                                     ? activeChatPhotoGallery
                                                     : [
                                                         {
-                                                          url: media.dataUrl as string,
+                                                          url: leadMedia.dataUrl as string,
                                                           label: msg.fromMe
                                                             ? t.inboxYou
                                                             : msg.senderName || activeChatInfo.name,
@@ -5155,30 +5480,60 @@ export default function App() {
                                                         },
                                                       ],
                                                   imgGalleryIndex >= 0 ? imgGalleryIndex : 0,
-                                                )
+                                                );
+                                              }}
+                                              className="relative block cursor-zoom-in overflow-hidden rounded-md"
+                                              title={
+                                                isImageAlbum
+                                                  ? `Lihat ${albumMessages.length} gambar`
+                                                  : t.inboxZoomPhoto
                                               }
-                                              className="block cursor-zoom-in overflow-hidden rounded-md"
-                                              title={t.inboxZoomPhoto}
                                             >
                                               <img
-                                                src={media.dataUrl}
-                                                alt={msg.body || (isSticker ? t.inboxSticker : t.inboxChatPhoto)}
+                                                src={leadMedia.dataUrl}
+                                                alt={
+                                                  isImageAlbum
+                                                    ? `${albumMessages.length} gambar`
+                                                    : msg.body || (isSticker ? t.inboxSticker : t.inboxChatPhoto)
+                                                }
                                                 className={
                                                   isSticker
                                                     ? 'h-36 w-36 bg-transparent object-contain drop-shadow-md'
                                                     : 'max-h-72 max-w-full rounded-md object-contain'
                                                 }
                                               />
+                                              {isImageAlbum && (
+                                                <div
+                                                  className="pointer-events-none absolute inset-0 flex items-end justify-end bg-gradient-to-t from-black/70 via-black/15 to-transparent p-2.5"
+                                                >
+                                                  <span className="inline-flex items-center gap-1.5 rounded-md bg-black/75 px-2.5 py-1 text-xs font-bold text-white shadow tabular-nums">
+                                                    <ImageIcon className="h-3.5 w-3.5 text-[#00ff66]" />
+                                                    {albumMessages.length}
+                                                  </span>
+                                                </div>
+                                              )}
                                             </button>
-                                          ) : media?.loading ? (
+                                          ) : leadMedia?.loading || albumAnyLoading ? (
                                             <div className="inline-flex items-center gap-2 rounded-md border border-white/10 bg-black/30 px-3 py-2 text-[12px] text-[#d1d7db]">
                                               <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#00a884]" />
-                                              <span>{isSticker ? t.inboxLoadingSticker : t.inboxLoadingPhoto}</span>
+                                              <span>
+                                                {isImageAlbum
+                                                  ? `Memuat ${albumMessages.length} gambar...`
+                                                  : isSticker
+                                                    ? t.inboxLoadingSticker
+                                                    : t.inboxLoadingPhoto}
+                                              </span>
                                             </div>
                                           ) : (
                                             <button
                                               type="button"
-                                              onClick={() => handleRequestMedia(msg)}
+                                              onClick={() => {
+                                                if (isImageAlbum) {
+                                                  albumMessages.forEach((am) => handleRequestMedia(am));
+                                                } else {
+                                                  handleRequestMedia(msg);
+                                                }
+                                              }}
                                               className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-2 text-[12px] text-[#e9edef] hover:bg-black/35"
                                             >
                                               {isSticker ? (
@@ -5186,16 +5541,18 @@ export default function App() {
                                               ) : (
                                                 <ImageIcon className="h-3.5 w-3.5 text-[#00a884]" />
                                               )}
-                                              {isSticker
-                                                ? media?.error
-                                                  ? t.inboxReloadSticker
-                                                  : t.inboxLoadSticker
-                                                : media?.error
-                                                  ? t.inboxReloadPhoto
-                                                  : t.inboxLoadPhoto}
+                                              {isImageAlbum
+                                                ? `Muat ${albumMessages.length} foto`
+                                                : isSticker
+                                                  ? media?.error
+                                                    ? t.inboxReloadSticker
+                                                    : t.inboxLoadSticker
+                                                  : media?.error
+                                                    ? t.inboxReloadPhoto
+                                                    : t.inboxLoadPhoto}
                                             </button>
                                           )}
-                                          {media?.error && (
+                                          {media?.error && !isImageAlbum && (
                                             <p className="mt-1 text-[11px] text-red-300">{media.error}</p>
                                           )}
                                         </div>
@@ -5824,6 +6181,15 @@ export default function App() {
                     </span>
                     <button
                       type="button"
+                      disabled={!isSocketConnected || pingRefreshing}
+                      onClick={handleRefreshSessionsPing}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-semibold text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66] disabled:opacity-40"
+                    >
+                      <Wifi className={`h-3.5 w-3.5 ${pingRefreshing ? 'animate-pulse text-[#00ff66]' : ''}`} />
+                      Cek Ping
+                    </button>
+                    <button
+                      type="button"
                       disabled={!isSocketConnected}
                       onClick={() => socketRef.current?.emit('get_sessions')}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-semibold text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66] disabled:opacity-40"
@@ -5863,6 +6229,7 @@ export default function App() {
                     }))
                 ).map((s) => {
                   const statusInfo = getSessionStatusInfo(s);
+                  const pingInfo = getPingBadgeInfo(s);
                   const isActive = s.id === activeSessionId || s.isActive;
                   const tab = sessionLinkTab[s.id] || 'qr';
                   const isEditing = sessionEditingId === s.id;
@@ -5888,7 +6255,7 @@ export default function App() {
                       {/* Header Kartu Sesi */}
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
                             <span className="text-[10px] font-bold uppercase tracking-wider text-[#6ee7a0]/70 tabular-nums">
                               #{s.slot}
                             </span>
@@ -5902,6 +6269,13 @@ export default function App() {
                             >
                               <span className={`h-1.5 w-1.5 rounded-full ${statusInfo.dot}`} />
                               {statusInfo.label}
+                            </span>
+                            <span
+                              className={`ml-auto inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold tabular-nums ${pingInfo.tone}`}
+                              title={pingInfo.title}
+                            >
+                              <Wifi className="h-3 w-3" />
+                              {pingInfo.text}
                             </span>
                           </div>
 
@@ -6099,6 +6473,23 @@ export default function App() {
                                 ? t.sessionReconnectBtn
                                 : t.sessionConnectBtn}
                           </button>
+                        )}
+
+                        {!s.isReady && (
+                          <a
+                            href={getExternalAuthUrl(s.id)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => {
+                              if (isSocketConnected && engineAvailable !== false && !s.isReady && !s.isInitializing && !s.qrCodeUrl) {
+                                handleStartSession(s.id, false);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#00a884]/70 bg-[#04231c] px-3 py-2 text-xs font-semibold text-[#6ee7b7] transition-colors hover:border-[#00ff66] hover:bg-[#063228] hover:text-[#ecfdf5]"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Autentikasi Eksternal
+                          </a>
                         )}
 
                         {s.isReady && (

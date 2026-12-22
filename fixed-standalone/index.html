@@ -154,9 +154,22 @@
           <span id="activeSessionSummaryLabel" class="font-medium">Sesi 1</span>
           <button id="openSessionsTabLink" type="button" class="font-semibold text-[#00ff66] hover:underline">Multi Sesi</button>
         </div>
-        <div class="flex items-center justify-end gap-2 self-end sm:self-auto">
-          <label for="toolsSessionSelect" id="toolsSessionSelectLabel" class="whitespace-nowrap text-[11px] font-semibold text-[#86efac]">Pilih Sesi WhatsApp:</label>
-          <select id="toolsSessionSelect" class="matrix-input min-w-[200px] max-w-[280px] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#ecfdf5]"></select>
+        <div class="relative flex items-center justify-end gap-2 self-end sm:self-auto" id="toolsSessionDropdownWrap">
+          <span id="toolsSessionSelectLabel" class="whitespace-nowrap text-[11px] font-semibold text-[#86efac]">Pilih Sesi WhatsApp:</span>
+          <div class="relative">
+            <button id="toolsSessionDropdownBtn" type="button" aria-haspopup="listbox" aria-expanded="false"
+              class="matrix-input flex min-w-[235px] max-w-[320px] items-center justify-between gap-2.5 rounded-lg px-3 py-1.5 text-left text-xs font-semibold text-[#ecfdf5]">
+              <span class="flex min-w-0 items-center gap-2">
+                <span id="toolsSessionDropdownDot" class="h-2.5 w-2.5 shrink-0 rounded-full bg-red-500"></span>
+                <span id="toolsSessionDropdownText" class="truncate">Sesi 1</span>
+              </span>
+              <span class="flex shrink-0 items-center gap-2">
+                <span id="toolsSessionDropdownPing" class="font-mono text-[10.5px] font-semibold text-zinc-500 tabular-nums">--</span>
+                <span class="text-[10px] text-[#86efac]">▾</span>
+              </span>
+            </button>
+            <div id="toolsSessionDropdownMenu" role="listbox" class="hidden absolute right-0 z-50 mt-1.5 w-[305px] max-w-[90vw] overflow-hidden rounded-xl border border-[#1e5c31] bg-[#040c06] shadow-[0_14px_38px_rgba(0,0,0,0.68)]"></div>
+          </div>
         </div>
       </div>
 
@@ -523,13 +536,20 @@
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <div class="space-y-2">
-            <div class="flex items-center justify-between text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
               <label for="bulkSendNumbers" class="font-semibold text-[#86efac]">Daftar Nomor Tujuan (1 per baris)</label>
-              <span id="bulkSendCountLabel" class="font-semibold text-[#6ee7a0]/70 tabular-nums">0 / 10</span>
+              <div class="flex items-center gap-2">
+                <button id="exportSavedContactsBtn" type="button"
+                  class="whitespace-nowrap rounded-md border border-[#1e5c31] bg-[#081a0c] px-2.5 py-1 text-[11px] font-semibold text-[#00ff66] hover:border-[#00ff66] hover:bg-[#0d2814] disabled:opacity-45">
+                  Ambil Kontak HP (.txt)
+                </button>
+                <span id="bulkSendCountLabel" class="font-semibold text-[#6ee7a0]/70 tabular-nums">0 / 10</span>
+              </div>
             </div>
             <textarea id="bulkSendNumbers" rows="10" placeholder="+6281234567890&#10;081234567891&#10;081234567892"
               class="matrix-input w-full p-3.5 text-xs rounded-lg resize-y tabular-nums"></textarea>
             <p id="bulkSendCountError" class="hidden text-[11px] text-red-400"></p>
+            <p id="exportContactsNotice" class="hidden text-[11px] text-[#00ff66]"></p>
           </div>
           <div class="space-y-2 flex flex-col">
             <div class="flex items-center justify-between text-xs">
@@ -1368,15 +1388,47 @@
     }
     if (byId('refreshSessionsBtn')) {
       byId('refreshSessionsBtn').addEventListener('click', () => {
-        if (isSocketConnected) socket.emit('get_sessions');
+        if (isSocketConnected) {
+          socket.emit('get_sessions');
+          socket.emit('sessions_ping');
+        }
       });
     }
-    if (byId('toolsSessionSelect')) {
-      byId('toolsSessionSelect').addEventListener('change', (e) => {
-        const sid = e.target.value;
-        if (!sid || !isSocketConnected) return;
-        activeSessionIdState = sid;
-        socket.emit('switch_session', { sessionId: sid, autoStart: true });
+    if (byId('toolsSessionDropdownBtn')) {
+      byId('toolsSessionDropdownBtn').addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const menu = byId('toolsSessionDropdownMenu');
+        if (!menu) return;
+        const willOpen = menu.classList.contains('hidden');
+        menu.classList.toggle('hidden', !willOpen);
+        byId('toolsSessionDropdownBtn').setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      });
+    }
+    document.addEventListener('click', (ev) => {
+      const wrap = byId('toolsSessionDropdownWrap');
+      const menu = byId('toolsSessionDropdownMenu');
+      const btn = byId('toolsSessionDropdownBtn');
+      if (!wrap || !menu || menu.classList.contains('hidden')) return;
+      if (!wrap.contains(ev.target)) {
+        menu.classList.add('hidden');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+    if (byId('exportSavedContactsBtn')) {
+      byId('exportSavedContactsBtn').addEventListener('click', () => {
+        const notice = byId('exportContactsNotice');
+        const btn = byId('exportSavedContactsBtn');
+        if (!isSocketConnected || !isWhatsAppReady) {
+          if (notice) {
+            notice.textContent = isEn() ? 'Connect WhatsApp session first.' : 'Hubungkan sesi WhatsApp terlebih dahulu.';
+            notice.className = 'text-[11px] text-red-400';
+          }
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = isEn() ? 'Fetching contacts...' : 'Mengambil kontak...';
+        if (notice) notice.classList.add('hidden');
+        socket.emit('get_saved_contacts', { sessionId: activeSessionIdState });
       });
     }
 
@@ -1492,13 +1544,20 @@
 
     function getSessionStatusDisplay(s) {
       const en = isEn();
-      if (s.isReady || s.status === 'ready') return { label: en ? 'Connected' : 'Terhubung', dot: 'bg-[#00ff66]', cls: 'border-[#00ff66]/50 bg-[#0d2814] text-[#00ff66]' };
-      if (s.status === 'qr') return { label: en ? 'Waiting QR' : 'Menunggu QR', dot: 'bg-amber-400', cls: 'border-amber-400/50 bg-amber-950/50 text-amber-200' };
-      if (s.isInitializing || s.status === 'initializing') return { label: en ? 'Connecting' : 'Menghubungkan', dot: 'bg-sky-400', cls: 'border-sky-400/50 bg-sky-950/50 text-sky-200' };
+      if (s.isReady || s.status === 'ready') return { label: en ? 'Connected' : 'Terhubung', dot: 'bg-emerald-400', cls: 'border-[#00ff66]/50 bg-[#0d2814] text-[#00ff66]' };
+      if (s.status === 'qr' || s.isInitializing || s.status === 'initializing') return { label: s.status === 'qr' ? (en ? 'Waiting QR' : 'Menunggu QR') : (en ? 'Connecting' : 'Menghubungkan'), dot: 'bg-amber-400', cls: 'border-amber-400/50 bg-amber-950/50 text-amber-200' };
       if (s.status === 'auth_failure') return { label: en ? 'Auth Failed' : 'Auth Gagal', dot: 'bg-red-500', cls: 'border-red-500/50 bg-red-950/50 text-red-200' };
-      if (s.status === 'disconnected') return { label: en ? 'Disconnected' : 'Terputus', dot: 'bg-red-400', cls: 'border-red-400/40 bg-red-950/40 text-red-200' };
-      if (s.hasSavedAuth || s.everConnected) return { label: en ? 'Saved' : 'Tersimpan', dot: 'bg-[#6ee7a0]', cls: 'border-[#1e5c31] bg-[#081a0c] text-[#86efac]' };
-      return { label: en ? 'Empty' : 'Kosong', dot: 'bg-zinc-500', cls: 'border-zinc-700 bg-zinc-900/60 text-zinc-400' };
+      if (s.status === 'disconnected') return { label: en ? 'Disconnected' : 'Terputus', dot: 'bg-red-500', cls: 'border-red-400/40 bg-red-950/40 text-red-200' };
+      if (s.hasSavedAuth || s.everConnected) return { label: en ? 'Saved' : 'Tersimpan', dot: 'bg-red-500', cls: 'border-[#1e5c31] bg-[#081a0c] text-[#86efac]' };
+      return { label: en ? 'Empty' : 'Kosong', dot: 'bg-red-500', cls: 'border-zinc-700 bg-zinc-900/60 text-zinc-400' };
+    }
+
+    function getSessionPingDisplay(s) {
+      const ms = typeof s.latencyMs === 'number' && Number.isFinite(s.latencyMs) ? Math.round(s.latencyMs) : null;
+      if (!s.isReady || ms === null) return { text: '--', cls: 'text-zinc-500' };
+      if (ms <= 150) return { text: `${ms} ms`, cls: 'text-emerald-400' };
+      if (ms <= 400) return { text: `${ms} ms`, cls: 'text-amber-400' };
+      return { text: `${ms} ms`, cls: 'text-red-400' };
     }
 
     function getEffectiveSessions() {
@@ -1519,25 +1578,91 @@
         qrCodeUrl: null,
         pairingCode: null,
         pairingPhone: null,
+        latencyMs: null,
+        pingCheckedAt: null,
       }));
     }
 
     function renderToolsSessionDropdown() {
-      const select = byId('toolsSessionSelect');
-      if (!select) return;
+      const menu = byId('toolsSessionDropdownMenu');
+      const btnText = byId('toolsSessionDropdownText');
+      const btnDot = byId('toolsSessionDropdownDot');
+      const btnPing = byId('toolsSessionDropdownPing');
       const list = getEffectiveSessions();
-      select.textContent = '';
-      list.forEach((s) => {
-        const opt = document.createElement('option');
-        opt.value = s.id;
-        opt.className = 'bg-[#040c06] text-[#ecfdf5]';
-        const info = getSessionStatusDisplay(s);
-        const phone = s.phoneDigits ? ` · +${s.phoneDigits}` : '';
-        opt.textContent = `${s.label}${phone} (${info.label})`;
-        if (s.id === activeSessionIdState) opt.selected = true;
-        select.appendChild(opt);
-      });
-      const activeObj = list.find((s) => s.id === activeSessionIdState);
+      const activeObj = list.find((s) => s.id === activeSessionIdState) || list[0];
+      const activeInfo = getSessionStatusDisplay(activeObj);
+      const activePing = getSessionPingDisplay(activeObj);
+
+      if (btnDot) btnDot.className = `h-2.5 w-2.5 shrink-0 rounded-full ${activeInfo.dot}`;
+      if (btnText) btnText.textContent = `${activeObj.label}${activeObj.phoneDigits ? ` · +${activeObj.phoneDigits}` : ''}`;
+      if (btnPing) {
+        btnPing.textContent = activePing.text;
+        btnPing.className = `font-mono text-[10.5px] font-semibold tabular-nums ${activePing.cls}`;
+      }
+
+      if (menu) {
+        menu.textContent = '';
+        const head = document.createElement('div');
+        head.className = 'flex items-center justify-between border-b border-[#184a27] px-3 py-2 text-[10.5px] text-[#86efac]';
+        const hTitle = document.createElement('span');
+        hTitle.className = 'font-semibold';
+        hTitle.textContent = isEn() ? 'Select WhatsApp Session' : 'Pilih Sesi WhatsApp';
+        const pingBtn = document.createElement('button');
+        pingBtn.type = 'button';
+        pingBtn.className = 'font-semibold text-[#00ff66] hover:underline';
+        pingBtn.textContent = isEn() ? 'Check Ping' : 'Cek Ping';
+        pingBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (isSocketConnected) socket.emit('sessions_ping');
+        });
+        head.appendChild(hTitle);
+        head.appendChild(pingBtn);
+        menu.appendChild(head);
+
+        list.forEach((s) => {
+          const info = getSessionStatusDisplay(s);
+          const ping = getSessionPingDisplay(s);
+          const itemBtn = document.createElement('button');
+          itemBtn.type = 'button';
+          itemBtn.setAttribute('role', 'option');
+          itemBtn.setAttribute('aria-selected', s.id === activeSessionIdState ? 'true' : 'false');
+          itemBtn.className = `flex w-full items-center justify-between gap-2.5 px-3 py-2.5 text-left text-xs border-b border-[#103018] last:border-b-0 ${s.id === activeSessionIdState ? 'bg-[#0d2814] text-[#ecfdf5]' : 'text-[#d1fae5] hover:bg-[#081a0c]'}`;
+
+          const left = document.createElement('span');
+          left.className = 'flex min-w-0 items-center gap-2.5';
+          const d = document.createElement('span');
+          d.className = `h-2.5 w-2.5 shrink-0 rounded-full ${info.dot}`;
+          const metaWrap = document.createElement('span');
+          metaWrap.className = 'min-w-0';
+          const l1 = document.createElement('span');
+          l1.className = 'block truncate font-semibold';
+          l1.textContent = `${s.label}${s.phoneDigits ? ` · +${s.phoneDigits}` : ''}`;
+          const l2 = document.createElement('span');
+          l2.className = 'block text-[10.5px] text-[#86efac]/75';
+          l2.textContent = info.label;
+          metaWrap.appendChild(l1);
+          metaWrap.appendChild(l2);
+          left.appendChild(d);
+          left.appendChild(metaWrap);
+
+          const pSpan = document.createElement('span');
+          pSpan.className = `shrink-0 font-mono text-[10.5px] font-semibold tabular-nums ${ping.cls}`;
+          pSpan.textContent = ping.text;
+
+          itemBtn.appendChild(left);
+          itemBtn.appendChild(pSpan);
+          itemBtn.addEventListener('click', () => {
+            menu.classList.add('hidden');
+            const ddBtn = byId('toolsSessionDropdownBtn');
+            if (ddBtn) ddBtn.setAttribute('aria-expanded', 'false');
+            if (!isSocketConnected) return;
+            activeSessionIdState = s.id;
+            socket.emit('switch_session', { sessionId: s.id, autoStart: true });
+          });
+          menu.appendChild(itemBtn);
+        });
+      }
+
       const summary = byId('activeSessionSummaryLabel');
       if (summary) {
         summary.textContent = activeObj
@@ -1588,6 +1713,11 @@
         stBadge.appendChild(dot);
         stBadge.appendChild(document.createTextNode(info.label));
         badges.appendChild(stBadge);
+        const pingInfo = getSessionPingDisplay(s);
+        const pingEl = document.createElement('span');
+        pingEl.className = `ml-auto font-mono text-[10.5px] font-semibold tabular-nums ${pingInfo.cls}`;
+        pingEl.textContent = pingInfo.text;
+        badges.appendChild(pingEl);
         head.appendChild(badges);
 
         const titleRow = document.createElement('div');
@@ -1757,6 +1887,19 @@
             socket.emit('start_session', { sessionId: s.id, forceRestart: s.status === 'qr' || s.status === 'disconnected' });
           });
           actions.appendChild(startBtn);
+
+          const extLink = document.createElement('a');
+          extLink.href = `/external-auth?session=${encodeURIComponent(s.id)}`;
+          extLink.target = '_blank';
+          extLink.rel = 'noopener noreferrer';
+          extLink.className = 'inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#00a884]/70 bg-[#04231c] px-3 py-2 text-xs font-semibold text-[#6ee7b7] hover:border-[#00ff66] hover:bg-[#063228]';
+          extLink.textContent = en ? 'External Auth' : 'Autentikasi Eksternal';
+          extLink.addEventListener('click', () => {
+            if (isSocketConnected && !s.isReady && !s.isInitializing && !s.qrCodeUrl) {
+              socket.emit('start_session', { sessionId: s.id, forceRestart: false });
+            }
+          });
+          actions.appendChild(extLink);
         } else {
           const outBtn = document.createElement('button');
           outBtn.type = 'button';
@@ -1953,6 +2096,45 @@
         sessionsListState = data.sessions;
       }
       renderSessionsManager();
+    });
+    socket.on('saved_contacts_result', (data) => {
+      const btn = byId('exportSavedContactsBtn');
+      const notice = byId('exportContactsNotice');
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = isEn() ? 'Fetch Phone Contacts (.txt)' : 'Ambil Kontak HP (.txt)';
+      }
+      if (!data || !data.ok) {
+        if (notice) {
+          notice.textContent = (data && data.error) || (isEn() ? 'Failed to fetch saved contacts.' : 'Gagal mengambil kontak tersimpan.');
+          notice.className = 'text-[11px] text-red-400';
+        }
+        return;
+      }
+      const txt = typeof data.txtContent === 'string' ? data.txtContent : '';
+      const total = Number(data.total || 0);
+      if (total === 0 || !txt.trim()) {
+        if (notice) {
+          notice.textContent = isEn() ? 'No saved phone contacts found.' : 'Tidak ada kontak tersimpan yang ditemukan.';
+          notice.className = 'text-[11px] text-amber-300';
+        }
+        return;
+      }
+      const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kontak-whatsapp-${data.sessionId || 'session'}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      if (notice) {
+        notice.textContent = isEn()
+          ? `Downloaded ${total} saved phone contacts as .txt.`
+          : `Berhasil mengunduh ${total} nomor kontak tersimpan sebagai file .txt.`;
+        notice.className = 'text-[11px] text-[#00ff66]';
+      }
     });
     socket.on('session_qr', (data) => {
       const sid = data && data.sessionId ? String(data.sessionId) : '';
@@ -3006,8 +3188,31 @@
         return;
       }
 
+      // Kelompokkan gambar berurutan dari pengirim yang sama (dalam 2 menit) menjadi satu album dengan indikator jumlah
+      const groupedItems = [];
+      inboxMessages.forEach((m) => {
+        const isPlainImg = m.hasMedia && m.type === 'image';
+        const prev = groupedItems[groupedItems.length - 1];
+        if (isPlainImg && prev && prev.msg.hasMedia && prev.msg.type === 'image') {
+          const sameSender =
+            prev.msg.fromMe === m.fromMe &&
+            (prev.msg.senderPhone || '') === (m.senderPhone || '') &&
+            (prev.msg.senderName || '') === (m.senderName || '');
+          const lastInGrp = prev.albumMessages[prev.albumMessages.length - 1];
+          const tsDiff = Math.abs((m.timestamp || 0) - (lastInGrp.timestamp || 0));
+          if (sameSender && tsDiff <= 120) {
+            prev.albumMessages.push(m);
+            return;
+          }
+        }
+        groupedItems.push({ msg: m, albumMessages: [m] });
+      });
+
       let lastDateLabel = '';
-      inboxMessages.forEach((msg) => {
+      groupedItems.forEach((group) => {
+        const msg = group.msg;
+        const albumMessages = group.albumMessages;
+        const isImageAlbum = albumMessages.length > 1;
         const dateLabel = fmtDateDivider(msg.timestamp);
         if (dateLabel && dateLabel !== lastDateLabel) {
           lastDateLabel = dateLabel;
@@ -3035,7 +3240,10 @@
           bubble.appendChild(q);
         }
 
-        const cachedMedia = inboxMediaCache[msg.id];
+        const leadLoadedMsg = isImageAlbum
+          ? albumMessages.find((am) => inboxMediaCache[am.id] && inboxMediaCache[am.id].dataUrl) || msg
+          : msg;
+        const cachedMedia = inboxMediaCache[leadLoadedMsg.id] || inboxMediaCache[msg.id];
         if (msg.type === 'call_log') {
           const c = msg.callInfo || {};
           const card = document.createElement('div');
@@ -3066,16 +3274,43 @@
           card.appendChild(info);
           bubble.appendChild(card);
         } else if (msg.hasMedia && (msg.type === 'image' || msg.type === 'sticker')) {
+          const albumAnyLoading = isImageAlbum && albumMessages.some((am) => inboxMediaCache[am.id] && inboxMediaCache[am.id].loading);
           if (cachedMedia && cachedMedia.dataUrl) {
             const imgBtn = document.createElement('button');
             imgBtn.type = 'button';
-            imgBtn.className = 'block mb-1.5 rounded-md overflow-hidden cursor-zoom-in';
+            imgBtn.className = 'relative block mb-1.5 rounded-md overflow-hidden cursor-zoom-in';
             const img = document.createElement('img');
             img.src = cachedMedia.dataUrl;
-            img.alt = isSticker ? 'Sticker' : (msg.body || 'Foto');
+            img.alt = isImageAlbum ? `${albumMessages.length} foto` : (isSticker ? 'Sticker' : (msg.body || 'Foto'));
             img.className = isSticker ? 'w-36 h-36 object-contain drop-shadow-md' : 'max-h-72 max-w-full object-contain';
             imgBtn.appendChild(img);
+            if (isImageAlbum) {
+              const overlay = document.createElement('div');
+              overlay.className = 'pointer-events-none absolute inset-0 flex items-end justify-end bg-gradient-to-t from-black/70 via-black/15 to-transparent p-2.5';
+              const countPill = document.createElement('span');
+              countPill.className = 'inline-flex items-center gap-1 rounded-md bg-black/75 px-2.5 py-1 text-xs font-bold text-white shadow tabular-nums';
+              countPill.textContent = `${albumMessages.length} foto`;
+              overlay.appendChild(countPill);
+              imgBtn.appendChild(overlay);
+            }
             imgBtn.addEventListener('click', () => {
+              if (isImageAlbum) {
+                albumMessages.forEach((am) => {
+                  const cm = inboxMediaCache[am.id];
+                  if (!cm || (!cm.dataUrl && !cm.loading)) requestInboxMedia(am);
+                });
+                const albumPhotos = albumMessages
+                  .filter((m) => inboxMediaCache[m.id] && inboxMediaCache[m.id].dataUrl)
+                  .map((m) => ({
+                    url: inboxMediaCache[m.id].dataUrl,
+                    label: m.fromMe ? (isEn() ? 'You' : 'Anda') : (m.senderName || (inboxActiveChat && inboxActiveChat.name) || 'Foto Chat'),
+                    subtitle: m.body || fmtUnixTime(m.timestamp),
+                    waLinkDigits: m.senderPhone || (inboxActiveChat && inboxActiveChat.phoneDigits) || '',
+                    allowDataImage: true,
+                  }));
+                if (albumPhotos.length > 0) openPhotoGallery(albumPhotos, 0);
+                return;
+              }
               const allPhotos = inboxMessages
                 .filter((m) => (m.type === 'image' || m.type === 'sticker') && inboxMediaCache[m.id] && inboxMediaCache[m.id].dataUrl)
                 .map((m) => ({
@@ -3089,21 +3324,25 @@
               openPhotoGallery(allPhotos, startIdx);
             });
             bubble.appendChild(imgBtn);
-          } else if (cachedMedia && cachedMedia.loading) {
+          } else if ((cachedMedia && cachedMedia.loading) || albumAnyLoading) {
             const loadingBox = document.createElement('div');
             loadingBox.className = 'mb-1.5 inline-flex items-center gap-2 rounded-md border border-white/10 bg-black/30 px-3 py-2 text-[11px] text-[#d1d7db]';
             loadingBox.appendChild(createCircularSpinner('w-4 h-4'));
             const txtSpan = document.createElement('span');
-            txtSpan.textContent = isSticker
-              ? (isEn() ? 'Loading sticker...' : 'Memuat stiker...')
-              : (isEn() ? 'Loading photo...' : 'Memuat foto...');
+            txtSpan.textContent = isImageAlbum
+              ? (isEn() ? `Loading ${albumMessages.length} photos...` : `Memuat ${albumMessages.length} foto...`)
+              : isSticker
+                ? (isEn() ? 'Loading sticker...' : 'Memuat stiker...')
+                : (isEn() ? 'Loading photo...' : 'Memuat foto...');
             loadingBox.appendChild(txtSpan);
             bubble.appendChild(loadingBox);
           } else {
             const loadBtn = document.createElement('button');
             loadBtn.type = 'button';
             loadBtn.className = 'mb-1.5 px-3 py-1.5 rounded-md bg-[#202c33]/90 text-[11px] text-[#e9edef] hover:bg-[#2a3942] border border-white/10';
-            if (isSticker) {
+            if (isImageAlbum) {
+              loadBtn.textContent = isEn() ? `Load ${albumMessages.length} photos` : `Muat ${albumMessages.length} foto`;
+            } else if (isSticker) {
               loadBtn.textContent = cachedMedia && cachedMedia.error
                 ? (isEn() ? 'Reload Sticker' : 'Muat ulang stiker')
                 : (isEn() ? 'Load Sticker' : 'Muat Stiker');
@@ -3112,7 +3351,13 @@
                 ? (isEn() ? 'Reload Photo' : 'Muat ulang foto')
                 : (isEn() ? 'Load Photo' : 'Muat Foto');
             }
-            loadBtn.addEventListener('click', () => requestInboxMedia(msg));
+            loadBtn.addEventListener('click', () => {
+              if (isImageAlbum) {
+                albumMessages.forEach((am) => requestInboxMedia(am));
+              } else {
+                requestInboxMedia(msg);
+              }
+            });
             bubble.appendChild(loadBtn);
           }
         } else if (msg.hasMedia && msg.type === 'video') {

@@ -88,6 +88,8 @@ function createSessionRuntime() {
     isInitializing: false,
     initStartedAt: 0,
     hasAuthenticated: false,
+    latencyMs: null,
+    pingCheckedAt: null,
     qrCodeUrl: null,
     pairingCode: null,
     pairingPhone: null,
@@ -199,6 +201,8 @@ function getSessionSnapshot(sessionId) {
     qrCodeUrl: rt ? rt.qrCodeUrl : null,
     pairingCode: rt ? rt.pairingCode : null,
     pairingPhone: rt ? rt.pairingPhone : null,
+    latencyMs: rt && rt.isReady ? rt.latencyMs : null,
+    pingCheckedAt: rt ? rt.pingCheckedAt : null,
   };
 }
 
@@ -213,6 +217,186 @@ function getSessionsPayload() {
 
 function broadcastSessionsUpdate() {
   io.emit('sessions_update', getSessionsPayload());
+}
+
+async function measureSessionLatency(sessionId) {
+  const rt = sessionRuntimes.get(sessionId);
+  if (!rt || !rt.isReady || !rt.instance) {
+    if (rt) rt.latencyMs = null;
+    return null;
+  }
+  const page = rt.instance.pupPage;
+  if (!page || isPupPageDetached(rt.instance)) {
+    rt.latencyMs = null;
+    return null;
+  }
+  const started = Date.now();
+  try {
+    await Promise.race([
+      page.evaluate(() => Date.now()),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('ping timeout')), 3000)),
+    ]);
+    const elapsed = Math.max(1, Date.now() - started);
+    rt.latencyMs = elapsed;
+    rt.pingCheckedAt = Date.now();
+    return elapsed;
+  } catch {
+    rt.latencyMs = null;
+    rt.pingCheckedAt = Date.now();
+    return null;
+  }
+}
+
+let pingCheckRunning = false;
+async function measureAllSessionsLatency(forceBroadcast = false) {
+  if (pingCheckRunning) return;
+  pingCheckRunning = true;
+  try {
+    let changed = false;
+    for (const sid of SESSION_IDS) {
+      const rt = sessionRuntimes.get(sid);
+      if (!rt) continue;
+      const prev = rt.latencyMs;
+      if (!rt.isReady || !rt.instance) {
+        if (prev !== null) {
+          rt.latencyMs = null;
+          changed = true;
+        }
+        continue;
+      }
+      const next = await measureSessionLatency(sid);
+      if (prev === null || next === null || Math.abs(next - prev) >= 3) {
+        changed = true;
+      }
+    }
+    if (changed || forceBroadcast) {
+      broadcastSessionsUpdate();
+    }
+  } finally {
+    pingCheckRunning = false;
+  }
+}
+
+async function fetchSavedPhoneContacts(targetSessionId) {
+  const rt = sessionRuntimes.get(targetSessionId);
+  const meta = sessionMetaMap.get(targetSessionId);
+  const label = (meta && meta.label) || targetSessionId;
+  if (!rt || !rt.isReady || !rt.instance) {
+    return {
+      ok: false,
+      sessionId: targetSessionId,
+      label,
+      total: 0,
+      contacts: [],
+      txtContent: '',
+      error: `${label} belum terhubung. Hubungkan sesi WhatsApp terlebih dahulu untuk mengambil kontak.`,
+    };
+  }
+
+  const inst = rt.instance;
+  const rawList = [];
+
+  if (typeof inst.getContacts === 'function') {
+    try {
+      const contacts = await withTimeout(inst.getContacts(), 15000, 'getContacts');
+      if (Array.isArray(contacts)) {
+        for (const c of contacts) {
+          const jid = String((c && c.id && c.id._serialized) || '');
+          const rawNum = String((c && (c.number || (c.id && c.id.user))) || jid.split('@')[0] || '');
+          const name = String((c && (c.name || c.shortName || c.pushname)) || '').trim();
+          rawList.push({
+            jid,
+            number: rawNum,
+            name,
+            isMyContact: Boolean(c && c.isMyContact),
+            isWAContact: Boolean(c && c.isWAContact),
+            isGroup: Boolean(c && c.isGroup) || jid.endsWith('@g.us'),
+          });
+        }
+      }
+    } catch (err) {
+      console.warn(`[CONTACTS][${targetSessionId}] getContacts gagal (${err && err.message ? err.message : err}), mencoba fallback Store...`);
+    }
+  }
+
+  if (rawList.length === 0 && inst.pupPage && !isPupPageDetached(inst)) {
+    try {
+      const pageContacts = await withTimeout(
+        inst.pupPage.evaluate(() => {
+          const storeContact = window.Store && window.Store.Contact;
+          const arr =
+            storeContact && typeof storeContact.getModelsArray === 'function'
+              ? storeContact.getModelsArray()
+              : storeContact && Array.isArray(storeContact.models)
+                ? storeContact.models
+                : [];
+          return arr.map((c) => {
+            const idObj = (c && c.id) || {};
+            const jid = String(idObj._serialized || '');
+            const num = String((c && (c.phoneNumber || c.number)) || idObj.user || jid.split('@')[0] || '');
+            const nm = String((c && (c.name || c.shortName || c.pushname || c.verifiedName)) || '').trim();
+            return {
+              jid,
+              number: num,
+              name: nm,
+              isMyContact: Boolean(c && (c.isMyContact || c.isAddressBookContact)),
+              isWAContact: Boolean(c && c.isWAContact),
+              isGroup: Boolean(c && c.isGroup) || idObj.server === 'g.us' || jid.endsWith('@g.us'),
+            };
+          });
+        }),
+        12000,
+        'storeContacts',
+      );
+      if (Array.isArray(pageContacts)) {
+        rawList.push(...pageContacts);
+      }
+    } catch (err) {
+      console.warn(`[CONTACTS][${targetSessionId}] Store fallback gagal: ${err && err.message ? err.message : err}`);
+    }
+  }
+
+  const filterValid = (onlySaved) => {
+    const seen = new Map();
+    for (const item of rawList) {
+      if (item.isGroup) continue;
+      if (
+        item.jid.endsWith('@g.us') ||
+        item.jid.endsWith('@broadcast') ||
+        item.jid.endsWith('@newsletter') ||
+        item.jid === 'status@broadcast'
+      ) {
+        continue;
+      }
+      if (item.jid.endsWith('@lid') && !/^[0-9]{7,15}$/.test(String(item.number).replace(/[^0-9]/g, ''))) {
+        continue;
+      }
+      if (onlySaved && !item.isMyContact && !item.name) continue;
+      const cleaned = cleanAndFormatNumber(item.number);
+      if (!cleaned || cleaned.length < 7 || cleaned.length > 16 || !/^[0-9]+$/.test(cleaned)) continue;
+      const existingName = seen.get(cleaned);
+      if (!existingName || (!existingName && item.name)) {
+        seen.set(cleaned, item.name || '');
+      }
+    }
+    return Array.from(seen.entries())
+      .map(([number, name]) => ({ number, name }))
+      .sort((a, b) => (a.name || a.number).localeCompare(b.name || b.number));
+  };
+
+  let contacts = filterValid(true);
+  if (contacts.length === 0) {
+    contacts = filterValid(false);
+  }
+
+  return {
+    ok: true,
+    sessionId: targetSessionId,
+    label,
+    total: contacts.length,
+    contacts,
+    txtContent: contacts.map((c) => c.number).join('\n'),
+  };
 }
 
 const serverStats = {
@@ -2180,9 +2364,15 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     meta.lastDisconnectReason = null;
     saveSessionsMetadata();
     attachPupPageHealthListeners(sessionId, instance);
+    measureSessionLatency(sessionId).then(() => broadcastSessionsUpdate()).catch(() => {});
     if (sessionId === activeSessionId) {
       syncActiveSessionPointers();
-      io.emit('whatsapp_ready', { message: `WhatsApp (${meta.label}) terhubung dan siap!` });
+      io.emit('whatsapp_ready', {
+        message: `WhatsApp (${meta.label}) terhubung dan siap!`,
+        sessionId,
+        label: meta.label,
+        phoneDigits: meta.phoneDigits,
+      });
       if (currentScan.isActive && currentScan.waitingForFailover && !currentScan.cancelRequested) {
         resumeScanAfterFailover(1800, `${meta.label} siap! Melanjutkan pemeriksaan nomor...`);
       }
@@ -2900,6 +3090,32 @@ app.get('/api/sessions', (_req, res) => {
   res.json(getSessionsPayload());
 });
 
+app.get('/api/sessions/ping', async (_req, res) => {
+  await measureAllSessionsLatency(true);
+  res.json(getSessionsPayload());
+});
+
+app.get('/api/contacts', async (req, res) => {
+  const rawSession = typeof req.query.session === 'string' ? req.query.session : activeSessionId;
+  const targetSessionId = isValidSessionId(rawSession) ? rawSession : activeSessionId;
+  const result = await fetchSavedPhoneContacts(targetSessionId);
+  if (!result.ok) {
+    res.status(400).json(result);
+    return;
+  }
+  if (req.query.format === 'txt') {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="kontak-whatsapp-${targetSessionId}.txt"`);
+    res.send(result.txtContent);
+    return;
+  }
+  res.json(result);
+});
+
+app.get('/external-auth', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'external-auth.html'));
+});
+
 app.get('/get-qr', (_req, res) => {
   if (isClientReady) {
     res.json({
@@ -3090,6 +3306,17 @@ io.on('connection', (socket) => {
 
   socket.on('get_sessions', () => {
     socket.emit('sessions_update', getSessionsPayload());
+  });
+
+  socket.on('sessions_ping', async () => {
+    await measureAllSessionsLatency(true);
+    socket.emit('sessions_update', getSessionsPayload());
+  });
+
+  socket.on('get_saved_contacts', async (payload = {}) => {
+    const targetId = isValidSessionId(payload && payload.sessionId) ? payload.sessionId : activeSessionId;
+    const result = await fetchSavedPhoneContacts(targetId);
+    socket.emit('saved_contacts_result', result);
   });
 
   socket.on('switch_session', async (payload = {}) => {
@@ -4539,6 +4766,12 @@ io.on('connection', (socket) => {
 app.get('/', (_req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
+
+// Pengukuran ping/latency per sesi engine tiap 15 detik
+const pingInterval = setInterval(() => {
+  measureAllSessionsLatency(false).catch(() => {});
+}, 15000);
+if (typeof pingInterval.unref === 'function') pingInterval.unref();
 
 // Watchdog self-healing berkala agar server & sesi WhatsApp otomatis pulih jika macet/putus diam-diam
 const watchdogInterval = setInterval(() => {
