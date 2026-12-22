@@ -226,6 +226,17 @@ export interface TranslationDict {
   inboxVoiceNoteName: string;
   inboxTypeMessage: string;
   inboxSendMessage: string;
+  inboxEmojiTitle: string;
+  inboxSearchEmojiPlaceholder: string;
+  inboxNoEmojiFound: string;
+  inboxCategorySmileys: string;
+  inboxCategoryPeople: string;
+  inboxCategoryAnimals: string;
+  inboxCategoryFood: string;
+  inboxCategoryActivities: string;
+  inboxCategoryTravel: string;
+  inboxCategoryObjects: string;
+  inboxCategorySymbols: string;
   inboxToday: string;
   inboxYesterday: string;
   menuLabel: string;
@@ -515,6 +526,17 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     inboxVoiceNoteName: 'Pesan Suara',
     inboxTypeMessage: 'Ketik pesan',
     inboxSendMessage: 'Kirim pesan',
+    inboxEmojiTitle: 'Pilih Emoji',
+    inboxSearchEmojiPlaceholder: 'Cari emoji...',
+    inboxNoEmojiFound: 'Emoji tidak ditemukan',
+    inboxCategorySmileys: 'Senyum & Emosi',
+    inboxCategoryPeople: 'Orang & Tubuh',
+    inboxCategoryAnimals: 'Hewan & Alam',
+    inboxCategoryFood: 'Makanan & Minuman',
+    inboxCategoryActivities: 'Aktivitas & Olahraga',
+    inboxCategoryTravel: 'Perjalanan & Tempat',
+    inboxCategoryObjects: 'Objek & Barang',
+    inboxCategorySymbols: 'Simbol & Bendera',
     inboxToday: 'Hari Ini',
     inboxYesterday: 'Kemarin',
     menuLabel: 'Menu',
@@ -802,6 +824,17 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     inboxVoiceNoteName: 'Voice Note',
     inboxTypeMessage: 'Type a message',
     inboxSendMessage: 'Send message',
+    inboxEmojiTitle: 'Choose Emoji',
+    inboxSearchEmojiPlaceholder: 'Search emoji...',
+    inboxNoEmojiFound: 'No emojis found',
+    inboxCategorySmileys: 'Smileys & Emotion',
+    inboxCategoryPeople: 'People & Body',
+    inboxCategoryAnimals: 'Animals & Nature',
+    inboxCategoryFood: 'Food & Drink',
+    inboxCategoryActivities: 'Activities & Sports',
+    inboxCategoryTravel: 'Travel & Places',
+    inboxCategoryObjects: 'Objects & Tech',
+    inboxCategorySymbols: 'Symbols & Flags',
     inboxToday: 'Today',
     inboxYesterday: 'Yesterday',
     menuLabel: 'Menu',

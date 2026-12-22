@@ -93,29 +93,32 @@
 <body class="min-h-screen relative overflow-x-hidden">
   <div class="relative z-10 min-h-screen flex flex-col">
     <header class="sticky top-0 z-30 border-b border-[#184a27] bg-[#040c06]/95 backdrop-blur">
-      <div class="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="text-base font-bold tracking-wider text-[#00ff66] whitespace-nowrap">WANTAP</span>
-          <span id="mobileUnreadDot" class="hidden md:hidden px-1.5 py-0.5 rounded-full bg-[#00a884] text-[#111b21] text-[10px] font-bold tabular-nums">0</span>
+      <!-- Dedicated Centered Brand Bar at the Very Top -->
+      <div class="border-b border-[#143d20]/80 bg-[#020904] px-4 py-1.5 sm:py-2 text-center">
+        <div class="mx-auto flex items-center justify-center gap-2">
+          <h1 class="select-none font-mono text-base sm:text-lg font-extrabold tracking-[0.25em] sm:tracking-[0.3em] text-[#00ff66]">WANTAP</h1>
+          <span id="mobileUnreadDot" class="hidden px-1.5 py-0.5 rounded-full bg-[#00a884] text-[#111b21] text-[10px] font-bold tabular-nums">0</span>
         </div>
+      </div>
+      <div class="max-w-[1440px] mx-auto px-4 sm:px-6 h-13 sm:h-14 flex items-center justify-between gap-3">
         <nav class="hidden md:flex items-center gap-1 rounded-lg border border-[#184a27] bg-[#07150a] p-1" aria-label="Navigasi utama">
           <button id="tabToolsBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#00ff66] text-[#031207] whitespace-nowrap">Semua Alat</button>
           <button id="tabSendBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap">Kirim Pesan</button>
           <button id="tabInboxBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap">Pesan Masuk</button>
         </nav>
-        <div class="hidden md:flex items-center gap-3 shrink-0">
-          <div class="inline-flex items-center rounded-lg border border-[#1e5c31] bg-[#07150a] p-0.5 text-[11px] font-bold" role="group" aria-label="Language">
-            <button id="langIdBtn" type="button" class="rounded-md px-2 py-1 bg-[#00ff66] text-[#031207]">ID</button>
-            <button id="langEnBtn" type="button" class="rounded-md px-2 py-1 text-[#86efac] hover:text-[#ecfdf5]">EN</button>
-          </div>
-          <span id="onlineClientsCount" class="text-xs text-[#6ee7a0] tabular-nums whitespace-nowrap">Online: 0</span>
-        </div>
         <button id="mobileMenuBtn" type="button" aria-expanded="false" aria-controls="mobileDropdownMenu"
-          class="md:hidden min-h-[44px] inline-flex items-center gap-2 rounded-lg border border-[#1e5c31] bg-[#07150a] px-3 py-2 text-xs font-semibold text-[#86efac] hover:border-[#00ff66]">
+          class="md:hidden min-h-[38px] inline-flex items-center gap-2 rounded-lg border border-[#1e5c31] bg-[#07150a] px-3 py-1.5 text-xs font-semibold text-[#86efac] hover:border-[#00ff66]">
           <span aria-hidden="true">☰</span>
           <span id="mobileMenuLabel">Menu</span>
           <span id="mobileMenuChevron" class="text-[10px]">▾</span>
         </button>
+        <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div class="inline-flex items-center rounded-lg border border-[#1e5c31] bg-[#07150a] p-0.5 text-[11px] font-bold" role="group" aria-label="Language">
+            <button id="langIdBtn" type="button" class="rounded-md px-2 py-1 bg-[#00ff66] text-[#031207]">ID</button>
+            <button id="langEnBtn" type="button" class="rounded-md px-2 py-1 text-[#86efac] hover:text-[#ecfdf5]">EN</button>
+          </div>
+          <span id="onlineClientsCount" class="hidden sm:inline text-xs text-[#6ee7a0] tabular-nums whitespace-nowrap">Online: 0</span>
+        </div>
       </div>
       <div id="mobileDropdownMenu" class="hidden md:hidden border-t border-[#184a27] bg-[#040c06] px-4 py-3 space-y-2.5 shadow-xl">
         <div class="flex flex-col gap-1.5">
@@ -638,6 +641,17 @@
                   <button type="button" data-attach-kind="document" id="attachDocMenuBtn" class="w-full min-h-[40px] flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[#e9edef] hover:bg-[#2a3942]">📄 Dokumen</button>
                 </div>
 
+                <!-- WhatsApp Web Complete Emoji Picker -->
+                <div id="inboxEmojiPicker" class="hidden absolute bottom-full left-2 sm:left-4 mb-2 z-30 w-[310px] sm:w-[370px] max-w-[calc(100vw-24px)] rounded-xl border border-[#2f3d45] bg-[#233138] p-2.5 shadow-2xl flex flex-col">
+                  <div class="relative mb-2">
+                    <input id="inboxEmojiSearchInput" type="text" placeholder="Cari emoji..." class="w-full rounded-lg bg-[#111b21] py-1.5 pl-3 pr-7 text-xs text-[#e9edef] placeholder-[#8696a0] focus:outline-none focus:ring-1 focus:ring-[#00a884]" />
+                    <button id="inboxEmojiSearchClearBtn" type="button" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-xs text-[#8696a0] hover:text-[#e9edef]">✕</button>
+                  </div>
+                  <div id="inboxEmojiCategoryTabs" class="mb-2 flex items-center justify-between border-b border-[#2a3942] pb-1.5 px-0.5"></div>
+                  <div id="inboxEmojiSectionTitle" class="mb-1 text-[11px] font-semibold text-[#8696a0] px-1">Senyum & Emosi</div>
+                  <div id="inboxEmojiGrid" class="grid grid-cols-7 sm:grid-cols-8 gap-1 max-h-56 min-h-[160px] overflow-y-auto pr-1"></div>
+                </div>
+
                 <div id="inboxReplyQuoteBar" class="hidden flex items-center justify-between gap-2 rounded-lg border-l-4 border-[#00a884] bg-[#182229] px-3 py-1.5 text-[12px] text-[#d1d7db]">
                   <span id="inboxReplyQuoteText" class="truncate"></span>
                   <button id="inboxCancelQuoteBtn" type="button" class="text-[#8696a0] hover:text-[#e9edef]">✕</button>
@@ -676,7 +690,8 @@
                   </div>
                 </div>
 
-                <div class="flex items-end gap-2">
+                <div class="flex items-end gap-1.5 sm:gap-2">
+                  <button id="inboxEmojiToggleBtn" type="button" title="Pilih Emoji" class="h-[44px] w-[44px] shrink-0 flex items-center justify-center rounded-full bg-[#2a3942] text-[#aebac1] hover:text-[#e9edef] hover:bg-[#374248] text-lg">😀</button>
                   <button id="inboxAttachToggleBtn" type="button" title="Lampirkan file" class="h-[44px] w-[44px] shrink-0 flex items-center justify-center rounded-full bg-[#2a3942] text-[#aebac1] hover:text-[#e9edef] hover:bg-[#374248]">📎</button>
                   <textarea id="inboxReplyInput" rows="1" placeholder="Ketik pesan" class="flex-1 px-3.5 py-2.5 text-[14px] rounded-lg bg-[#2a3942] text-[#e9edef] placeholder-[#8696a0] min-h-[44px] max-h-28 resize-none focus:outline-none"></textarea>
                   <button id="inboxMicBtn" type="button" title="Rekam pesan suara" class="h-[44px] w-[44px] shrink-0 flex items-center justify-center rounded-full bg-[#2a3942] text-[#aebac1] hover:text-[#e9edef] hover:bg-[#374248]">🎤</button>
@@ -3244,7 +3259,552 @@
       inboxReplyQuotedId = null;
       byId('inboxReplyQuoteBar').classList.add('hidden');
     });
+
+    // --- WhatsApp Web Authentic Emoji Picker ---
+    const STANDALONE_EMOJI_CATEGORIES = [
+      {
+        id: 'smileys', icon: '😀', titleId: 'Senyum & Emosi', titleEn: 'Smileys & Emotion',
+        emojis: [
+          { char: '😀', name: 'grinning face', kw: ['smile', 'senyum', 'happy'] },
+          { char: '😃', name: 'grinning face with big eyes', kw: ['smile', 'senyum', 'lebar'] },
+          { char: '😄', name: 'grinning face with smiling eyes', kw: ['smile', 'senyum', 'bahagia'] },
+          { char: '😁', name: 'beaming face', kw: ['grin', 'senyum', 'gigi'] },
+          { char: '😆', name: 'squinting face', kw: ['laugh', 'ketawa', 'tertawa', 'ngakak'] },
+          { char: '😅', name: 'face with sweat', kw: ['sweat', 'keringat', 'lega'] },
+          { char: '🤣', name: 'rofl', kw: ['rofl', 'ngakak', 'guling'] },
+          { char: '😂', name: 'tears of joy', kw: ['tears', 'joy', 'lucu', 'ngakak'] },
+          { char: '🙂', name: 'slightly smiling', kw: ['smile', 'senyum', 'tenang'] },
+          { char: '🙃', name: 'upside down', kw: ['upside', 'terbalik', 'joke'] },
+          { char: '😉', name: 'winking face', kw: ['wink', 'kedip'] },
+          { char: '😊', name: 'smiling blush', kw: ['blush', 'senyum', 'manis'] },
+          { char: '😇', name: 'innocent halo', kw: ['angel', 'malaikat', 'baik'] },
+          { char: '🥰', name: 'hearts face', kw: ['love', 'cinta', 'kasih'] },
+          { char: '😍', name: 'heart eyes', kw: ['love', 'cinta', 'naksir'] },
+          { char: '🤩', name: 'star struck', kw: ['star', 'bintang', 'kagum'] },
+          { char: '😘', name: 'kiss blowing', kw: ['kiss', 'cium', 'sayang'] },
+          { char: '😋', name: 'yummy food', kw: ['yummy', 'enak', 'lapar'] },
+          { char: '😛', name: 'tongue', kw: ['tongue', 'lidah', 'melet'] },
+          { char: '😜', name: 'winking tongue', kw: ['wink', 'melet'] },
+          { char: '🤪', name: 'zany face', kw: ['crazy', 'konyol'] },
+          { char: '🤑', name: 'money mouth', kw: ['money', 'uang', 'cuan'] },
+          { char: '🤗', name: 'hugging face', kw: ['hug', 'peluk'] },
+          { char: '🤫', name: 'shushing face', kw: ['quiet', 'diam', 'sshh'] },
+          { char: '🤔', name: 'thinking face', kw: ['think', 'pikir', 'bingung'] },
+          { char: '🤐', name: 'zipper mouth', kw: ['zipper', 'tutup mulut'] },
+          { char: '🤨', name: 'raised eyebrow', kw: ['curiga', 'alis'] },
+          { char: '😐', name: 'neutral face', kw: ['neutral', 'datar'] },
+          { char: '😏', name: 'smirking face', kw: ['smirk', 'sinis'] },
+          { char: '😒', name: 'unamused face', kw: ['unamused', 'bete'] },
+          { char: '🙄', name: 'rolling eyes', kw: ['roll eyes', 'males'] },
+          { char: '😬', name: 'grimacing face', kw: ['grimace', 'nyengir'] },
+          { char: '😌', name: 'relieved face', kw: ['relieved', 'lega'] },
+          { char: '😔', name: 'pensive face', kw: ['pensive', 'murung'] },
+          { char: '😪', name: 'sleepy face', kw: ['sleepy', 'ngantuk'] },
+          { char: '🤤', name: 'drooling face', kw: ['drool', 'ngiler'] },
+          { char: '😴', name: 'sleeping face', kw: ['sleep', 'tidur'] },
+          { char: '😷', name: 'medical mask', kw: ['mask', 'masker', 'sakit'] },
+          { char: '🤒', name: 'thermometer', kw: ['fever', 'demam'] },
+          { char: '🤕', name: 'bandage face', kw: ['bandage', 'luka'] },
+          { char: '🤢', name: 'nauseated', kw: ['mual', 'jijik'] },
+          { char: '🤮', name: 'vomiting', kw: ['vomit', 'muntah'] },
+          { char: '🥵', name: 'hot face', kw: ['hot', 'panas'] },
+          { char: '🥶', name: 'cold face', kw: ['cold', 'dingin'] },
+          { char: '🥴', name: 'woozy face', kw: ['woozy', 'mabuk'] },
+          { char: '😵', name: 'dizzy face', kw: ['dizzy', 'pusing'] },
+          { char: '🤯', name: 'exploding head', kw: ['mind blown', 'pecah'] },
+          { char: '🥳', name: 'partying face', kw: ['party', 'pesta', 'selamat'] },
+          { char: '😎', name: 'sunglasses', kw: ['cool', 'keren'] },
+          { char: '🤓', name: 'nerd face', kw: ['nerd', 'kutu buku'] },
+          { char: '🧐', name: 'monocle face', kw: ['monocle', 'selidiki'] },
+          { char: '😕', name: 'confused face', kw: ['bingung'] },
+          { char: '😟', name: 'worried face', kw: ['khawatir'] },
+          { char: '😮', name: 'open mouth', kw: ['kaget'] },
+          { char: '😲', name: 'astonished', kw: ['terperangah'] },
+          { char: '😳', name: 'flushed face', kw: ['malu'] },
+          { char: '🥺', name: 'pleading face', kw: ['memohon', 'kasihan'] },
+          { char: '😢', name: 'crying face', kw: ['cry', 'menangis'] },
+          { char: '😭', name: 'loud crying', kw: ['cry', 'nangis', 'sedih'] },
+          { char: '😱', name: 'screaming fear', kw: ['scream', 'teriak', 'histeris'] },
+          { char: '😖', name: 'confounded', kw: ['kesal'] },
+          { char: '😣', name: 'persevering', kw: ['menahan'] },
+          { char: '😞', name: 'disappointed', kw: ['kecewa'] },
+          { char: '😓', name: 'downcast sweat', kw: ['putus asa'] },
+          { char: '😩', name: 'weary face', kw: ['lelah'] },
+          { char: '😫', name: 'tired face', kw: ['capek'] },
+          { char: '🥱', name: 'yawning face', kw: ['kantuk'] },
+          { char: '😤', name: 'triumph steam', kw: ['marah', 'geram'] },
+          { char: '😡', name: 'enraged red', kw: ['angry', 'marah'] },
+          { char: '😠', name: 'angry face', kw: ['marah'] },
+          { char: '🤬', name: 'curse face', kw: ['ngamuk'] },
+          { char: '😈', name: 'smiling devil', kw: ['devil', 'iblis'] },
+          { char: '👿', name: 'angry demon', kw: ['demon'] },
+          { char: '💀', name: 'skull', kw: ['tengkorak'] },
+          { char: '☠️', name: 'crossbones', kw: ['bahaya'] },
+          { char: '💩', name: 'poop', kw: ['kotoran'] },
+          { char: '🤡', name: 'clown', kw: ['badut'] },
+          { char: '👻', name: 'ghost', kw: ['hantu'] },
+          { char: '👽', name: 'alien', kw: ['alien'] },
+          { char: '🤖', name: 'robot', kw: ['robot'] }
+        ]
+      },
+      {
+        id: 'people', icon: '👋', titleId: 'Orang & Tubuh', titleEn: 'People & Body',
+        emojis: [
+          { char: '👋', name: 'waving hand', kw: ['wave', 'halo', 'bye'] },
+          { char: '✋', name: 'raised hand', kw: ['stop', 'berhenti'] },
+          { char: '👌', name: 'OK hand', kw: ['ok', 'oke', 'mantap'] },
+          { char: '🤌', name: 'pinched fingers', kw: ['italian'] },
+          { char: '🤏', name: 'pinching hand', kw: ['sedikit', 'kecil'] },
+          { char: '✌️', name: 'victory hand', kw: ['peace', 'damai'] },
+          { char: '🤞', name: 'crossed fingers', kw: ['luck', 'semoga'] },
+          { char: '🫰', name: 'finger heart', kw: ['saranghae', 'love'] },
+          { char: '🤟', name: 'love you hand', kw: ['ily'] },
+          { char: '🤘', name: 'horns rock', kw: ['rock', 'metal'] },
+          { char: '🤙', name: 'call me', kw: ['telepon', 'santai'] },
+          { char: '👈', name: 'point left', kw: ['kiri'] },
+          { char: '👉', name: 'point right', kw: ['kanan'] },
+          { char: '👆', name: 'point up', kw: ['atas'] },
+          { char: '👇', name: 'point down', kw: ['bawah'] },
+          { char: '☝️', name: 'index up', kw: ['satu'] },
+          { char: '🫵', name: 'point you', kw: ['kamu'] },
+          { char: '👍', name: 'thumbs up', kw: ['like', 'jempol', 'bagus', 'top'] },
+          { char: '👎', name: 'thumbs down', kw: ['dislike', 'buruk'] },
+          { char: '✊', name: 'fist', kw: ['semangat'] },
+          { char: '👊', name: 'punch', kw: ['tinju', 'tos'] },
+          { char: '👏', name: 'clapping', kw: ['tepuk tangan', 'applause'] },
+          { char: '🙌', name: 'raising hands', kw: ['hore', 'celebrate'] },
+          { char: '🫶', name: 'heart hands', kw: ['love', 'hati'] },
+          { char: '🤝', name: 'handshake', kw: ['deal', 'jabat tangan'] },
+          { char: '🙏', name: 'folded hands', kw: ['terima kasih', 'doa', 'maaf'] },
+          { char: '✍️', name: 'writing hand', kw: ['tulis'] },
+          { char: '🤳', name: 'selfie', kw: ['foto'] },
+          { char: '💪', name: 'biceps', kw: ['kuat', 'otot'] },
+          { char: '👀', name: 'eyes', kw: ['mata'] },
+          { char: '👶', name: 'baby', kw: ['bayi'] },
+          { char: '👦', name: 'boy', kw: ['anak'] },
+          { char: '👧', name: 'girl', kw: ['anak'] },
+          { char: '👨', name: 'man', kw: ['pria'] },
+          { char: '👩', name: 'woman', kw: ['wanita'] },
+          { char: '🧓', name: 'older person', kw: ['tua'] },
+          { char: '👮', name: 'police', kw: ['polisi'] },
+          { char: '🧕', name: 'hijab woman', kw: ['hijab'] },
+          { char: '🚶', name: 'walking', kw: ['jalan'] },
+          { char: '🏃', name: 'running', kw: ['lari'] },
+          { char: '💃', name: 'dancing woman', kw: ['joget'] }
+        ]
+      },
+      {
+        id: 'animals', icon: '🐶', titleId: 'Hewan & Alam', titleEn: 'Animals & Nature',
+        emojis: [
+          { char: '🐶', name: 'dog', kw: ['anjing', 'dog'] },
+          { char: '🐱', name: 'cat', kw: ['kucing', 'cat'] },
+          { char: '🐭', name: 'mouse', kw: ['tikus'] },
+          { char: '🐹', name: 'hamster', kw: ['hamster'] },
+          { char: '🐰', name: 'rabbit', kw: ['kelinci'] },
+          { char: '🦊', name: 'fox', kw: ['rubah'] },
+          { char: '🐻', name: 'bear', kw: ['beruang'] },
+          { char: '🐼', name: 'panda', kw: ['panda'] },
+          { char: '🐨', name: 'koala', kw: ['koala'] },
+          { char: '🐯', name: 'tiger', kw: ['harimau'] },
+          { char: '🦁', name: 'lion', kw: ['singa'] },
+          { char: '🐮', name: 'cow', kw: ['sapi'] },
+          { char: '🐷', name: 'pig', kw: ['babi'] },
+          { char: '🐸', name: 'frog', kw: ['katak'] },
+          { char: '🐵', name: 'monkey', kw: ['monyet'] },
+          { char: '🐔', name: 'chicken', kw: ['ayam'] },
+          { char: '🐧', name: 'penguin', kw: ['penguin'] },
+          { char: '🐦', name: 'bird', kw: ['burung'] },
+          { char: '🦆', name: 'duck', kw: ['bebek'] },
+          { char: '🦅', name: 'eagle', kw: ['elang'] },
+          { char: '🐺', name: 'wolf', kw: ['serigala'] },
+          { char: '🐴', name: 'horse', kw: ['kuda'] },
+          { char: '🐝', name: 'bee', kw: ['lebah'] },
+          { char: '🦋', name: 'butterfly', kw: ['kupu-kupu'] },
+          { char: '🐢', name: 'turtle', kw: ['kura'] },
+          { char: '🐍', name: 'snake', kw: ['ular'] },
+          { char: '🐙', name: 'octopus', kw: ['gurita'] },
+          { char: '🦐', name: 'shrimp', kw: ['udang'] },
+          { char: '🦀', name: 'crab', kw: ['kepiting'] },
+          { char: '🐟', name: 'fish', kw: ['ikan'] },
+          { char: '🐬', name: 'dolphin', kw: ['lumba-lumba'] },
+          { char: '🐳', name: 'whale', kw: ['paus'] },
+          { char: '🦈', name: 'shark', kw: ['hiu'] },
+          { char: '🐊', name: 'crocodile', kw: ['buaya'] },
+          { char: '🐘', name: 'elephant', kw: ['gajah'] },
+          { char: '🌸', name: 'cherry blossom', kw: ['sakura', 'bunga'] },
+          { char: '🌹', name: 'rose', kw: ['mawar'] },
+          { char: '🌻', name: 'sunflower', kw: ['matahari'] },
+          { char: '🌱', name: 'seedling', kw: ['tanaman'] },
+          { char: '🌲', name: 'tree', kw: ['pohon'] },
+          { char: '🌴', name: 'palm tree', kw: ['kelapa'] },
+          { char: '🍀', name: 'clover', kw: ['keberuntungan'] },
+          { char: '🍁', name: 'maple', kw: ['daun'] }
+        ]
+      },
+      {
+        id: 'food', icon: '🍕', titleId: 'Makanan & Minuman', titleEn: 'Food & Drink',
+        emojis: [
+          { char: '🍏', name: 'green apple', kw: ['apel hijau'] },
+          { char: '🍎', name: 'red apple', kw: ['apel merah'] },
+          { char: '🍊', name: 'orange', kw: ['jeruk'] },
+          { char: '🍋', name: 'lemon', kw: ['lemon'] },
+          { char: '🍌', name: 'banana', kw: ['pisang'] },
+          { char: '🍉', name: 'watermelon', kw: ['semangka'] },
+          { char: '🍇', name: 'grapes', kw: ['anggur'] },
+          { char: '🍓', name: 'strawberry', kw: ['stroberi'] },
+          { char: '🍈', name: 'melon', kw: ['melon'] },
+          { char: '🍒', name: 'cherries', kw: ['ceri'] },
+          { char: '🍑', name: 'peach', kw: ['persik'] },
+          { char: '🥭', name: 'mango', kw: ['mangga'] },
+          { char: '🍍', name: 'pineapple', kw: ['nanas'] },
+          { char: '🥑', name: 'avocado', kw: ['alpukat'] },
+          { char: '🌶️', name: 'chili', kw: ['cabe', 'pedas'] },
+          { char: '🌽', name: 'corn', kw: ['jagung'] },
+          { char: '🍞', name: 'bread', kw: ['roti'] },
+          { char: '🥐', name: 'croissant', kw: ['croissant'] },
+          { char: '🧀', name: 'cheese', kw: ['keju'] },
+          { char: '🥚', name: 'egg', kw: ['telur'] },
+          { char: '🍳', name: 'fried egg', kw: ['telur ceplok'] },
+          { char: '🥩', name: 'meat', kw: ['daging'] },
+          { char: '🍗', name: 'chicken leg', kw: ['ayam'] },
+          { char: '🍔', name: 'burger', kw: ['burger'] },
+          { char: '🍟', name: 'fries', kw: ['kentang'] },
+          { char: '🍕', name: 'pizza', kw: ['pizza'] },
+          { char: '🥪', name: 'sandwich', kw: ['sandwich'] },
+          { char: '🌮', name: 'taco', kw: ['taco'] },
+          { char: '🥗', name: 'salad', kw: ['salad'] },
+          { char: '🍿', name: 'popcorn', kw: ['popcorn'] },
+          { char: '🍝', name: 'spaghetti', kw: ['mie', 'pasta'] },
+          { char: '🍜', name: 'ramen', kw: ['mie kuah', 'bakso'] },
+          { char: '🍛', name: 'curry rice', kw: ['kari', 'nasi'] },
+          { char: '🍣', name: 'sushi', kw: ['sushi'] },
+          { char: '🍱', name: 'bento', kw: ['bento'] },
+          { char: '🥟', name: 'dumpling', kw: ['dimsum'] },
+          { char: '🍚', name: 'rice', kw: ['nasi'] },
+          { char: '🍦', name: 'ice cream', kw: ['es krim'] },
+          { char: '🍩', name: 'doughnut', kw: ['donat'] },
+          { char: '🍪', name: 'cookie', kw: ['biskuit'] },
+          { char: '🎂', name: 'cake', kw: ['kue ultah'] },
+          { char: '🍫', name: 'chocolate', kw: ['cokelat'] },
+          { char: '🍬', name: 'candy', kw: ['permen'] },
+          { char: '☕', name: 'coffee', kw: ['kopi', 'teh'] },
+          { char: '🧃', name: 'juice box', kw: ['jus'] },
+          { char: '🧋', name: 'boba', kw: ['boba'] },
+          { char: '🍺', name: 'beer', kw: ['bir'] },
+          { char: '🍻', name: 'cheers', kw: ['tos'] },
+          { char: '🍷', name: 'wine', kw: ['anggur'] },
+          { char: '🍾', name: 'champagne', kw: ['pesta'] }
+        ]
+      },
+      {
+        id: 'activities', icon: '⚽', titleId: 'Aktivitas & Olahraga', titleEn: 'Activities & Sports',
+        emojis: [
+          { char: '⚽', name: 'soccer', kw: ['bola', 'football'] },
+          { char: '🏀', name: 'basketball', kw: ['basket'] },
+          { char: '🏈', name: 'american football', kw: ['rugby'] },
+          { char: '⚾', name: 'baseball', kw: ['baseball'] },
+          { char: '🎾', name: 'tennis', kw: ['tenis'] },
+          { char: '🏐', name: 'volleyball', kw: ['voli'] },
+          { char: '🎱', name: 'pool ball', kw: ['biliar'] },
+          { char: '🏓', name: 'ping pong', kw: ['tenis meja'] },
+          { char: '🏸', name: 'badminton', kw: ['bulutangkis'] },
+          { char: '🥊', name: 'boxing', kw: ['tinju'] },
+          { char: '🥋', name: 'martial arts', kw: ['silat', 'karate'] },
+          { char: '🎯', name: 'target', kw: ['panah', 'sasaran'] },
+          { char: '⛳', name: 'golf', kw: ['golf'] },
+          { char: '🎣', name: 'fishing', kw: ['mancing'] },
+          { char: '🏆', name: 'trophy', kw: ['juara', 'piala'] },
+          { char: '🥇', name: '1st place', kw: ['emas', 'juara 1'] },
+          { char: '🥈', name: '2nd place', kw: ['perak'] },
+          { char: '🥉', name: '3rd place', kw: ['perunggu'] },
+          { char: '🏅', name: 'medal', kw: ['medali'] },
+          { char: '🎫', name: 'ticket', kw: ['tiket'] },
+          { char: '🎪', name: 'circus', kw: ['sirkus'] },
+          { char: '🎨', name: 'palette', kw: ['lukis', 'gambar'] },
+          { char: '🎬', name: 'clapper', kw: ['film'] },
+          { char: '🎤', name: 'mic', kw: ['karaoke', 'nyanyi'] },
+          { char: '🎧', name: 'headphone', kw: ['musik'] },
+          { char: '🎹', name: 'keyboard', kw: ['piano'] },
+          { char: '🎸', name: 'guitar', kw: ['gitar'] },
+          { char: '🎲', name: 'dice', kw: ['dadu'] },
+          { char: '🎮', name: 'video game', kw: ['game'] }
+        ]
+      },
+      {
+        id: 'travel', icon: '🚗', titleId: 'Perjalanan & Tempat', titleEn: 'Travel & Places',
+        emojis: [
+          { char: '🚗', name: 'car', kw: ['mobil'] },
+          { char: '🚕', name: 'taxi', kw: ['taksi'] },
+          { char: '🚌', name: 'bus', kw: ['bis'] },
+          { char: '🏎️', name: 'race car', kw: ['balap'] },
+          { char: '🚓', name: 'police car', kw: ['polisi'] },
+          { char: '🚑', name: 'ambulance', kw: ['ambulans'] },
+          { char: '🚒', name: 'fire truck', kw: ['pemadam'] },
+          { char: '🚚', name: 'truck', kw: ['truk'] },
+          { char: '🛵', name: 'scooter', kw: ['motor'] },
+          { char: '🏍️', name: 'motorcycle', kw: ['motor gede'] },
+          { char: '🚲', name: 'bicycle', kw: ['sepeda'] },
+          { char: '🚨', name: 'siren', kw: ['darurat'] },
+          { char: '🚦', name: 'traffic light', kw: ['lampu merah'] },
+          { char: '⛽', name: 'fuel pump', kw: ['spbu', 'bensin'] },
+          { char: '🚂', name: 'locomotive', kw: ['kereta'] },
+          { char: '✈️', name: 'plane', kw: ['pesawat'] },
+          { char: '🚁', name: 'helicopter', kw: ['helikopter'] },
+          { char: '🚀', name: 'rocket', kw: ['roket'] },
+          { char: '⛵', name: 'sailboat', kw: ['kapal layar'] },
+          { char: '🚢', name: 'ship', kw: ['kapal pesiar'] },
+          { char: '⚓', name: 'anchor', kw: ['jangkar'] },
+          { char: '🗺️', name: 'map', kw: ['peta'] },
+          { char: '🏖️', name: 'beach', kw: ['pantai'] },
+          { char: '🏕️', name: 'camping', kw: ['kemah'] },
+          { char: '🏠', name: 'house', kw: ['rumah'] },
+          { char: '🏢', name: 'office', kw: ['kantor'] },
+          { char: '🏥', name: 'hospital', kw: ['rumah sakit'] },
+          { char: '🕌', name: 'mosque', kw: ['masjid'] },
+          { char: '⛪', name: 'church', kw: ['gereja'] }
+        ]
+      },
+      {
+        id: 'objects', icon: '📱', titleId: 'Objek & Barang', titleEn: 'Objects & Tech',
+        emojis: [
+          { char: '📱', name: 'phone', kw: ['hp', 'ponsel', 'whatsapp'] },
+          { char: '💻', name: 'laptop', kw: ['komputer', 'pc'] },
+          { char: '⌨️', name: 'keyboard', kw: ['papan ketik'] },
+          { char: '🖥️', name: 'desktop', kw: ['monitor'] },
+          { char: '🖨️', name: 'printer', kw: ['cetak'] },
+          { char: '📷', name: 'camera', kw: ['kamera', 'foto'] },
+          { char: '📹', name: 'video camera', kw: ['video'] },
+          { char: '📞', name: 'telephone', kw: ['telepon'] },
+          { char: '⏰', name: 'alarm', kw: ['jam'] },
+          { char: '🔋', name: 'battery', kw: ['baterai'] },
+          { char: '🔌', name: 'plug', kw: ['colokan', 'listrik'] },
+          { char: '💡', name: 'bulb', kw: ['lampu', 'ide'] },
+          { char: '🔦', name: 'flashlight', kw: ['senter'] },
+          { char: '💸', name: 'money flying', kw: ['uang'] },
+          { char: '💵', name: 'dollar', kw: ['dolar'] },
+          { char: '💰', name: 'money bag', kw: ['cuan', 'kaya'] },
+          { char: '💳', name: 'card', kw: ['kartu atm'] },
+          { char: '💎', name: 'diamond', kw: ['berlian'] },
+          { char: '🔧', name: 'wrench', kw: ['kunci pas'] },
+          { char: '🔨', name: 'hammer', kw: ['palu'] },
+          { char: '⚙️', name: 'gear', kw: ['pengaturan'] },
+          { char: '💣', name: 'bomb', kw: ['bom'] },
+          { char: '🔑', name: 'key', kw: ['kunci'] },
+          { char: '🔒', name: 'locked', kw: ['gembok', 'terkunci'] },
+          { char: '🔔', name: 'bell', kw: ['lonceng', 'notifikasi'] },
+          { char: '📦', name: 'package', kw: ['paket'] },
+          { char: '✉️', name: 'envelope', kw: ['surat'] },
+          { char: '📄', name: 'document', kw: ['dokumen'] },
+          { char: '📅', name: 'calendar', kw: ['kalender'] },
+          { char: '📌', name: 'pin', kw: ['sematan'] },
+          { char: '📎', name: 'paperclip', kw: ['lampiran', 'klip'] },
+          { char: '✂️', name: 'scissors', kw: ['gunting'] },
+          { char: '🗑️', name: 'trash', kw: ['tong sampah', 'hapus'] }
+        ]
+      },
+      {
+        id: 'symbols', icon: '❤️', titleId: 'Simbol & Bendera', titleEn: 'Symbols & Flags',
+        emojis: [
+          { char: '❤️', name: 'red heart', kw: ['hati merah', 'cinta', 'love'] },
+          { char: '🧡', name: 'orange heart', kw: ['hati oranye'] },
+          { char: '💛', name: 'yellow heart', kw: ['hati kuning'] },
+          { char: '💚', name: 'green heart', kw: ['hati hijau', 'whatsapp'] },
+          { char: '💙', name: 'blue heart', kw: ['hati biru'] },
+          { char: '💜', name: 'purple heart', kw: ['hati ungu'] },
+          { char: '🖤', name: 'black heart', kw: ['hati hitam'] },
+          { char: '🤍', name: 'white heart', kw: ['hati putih'] },
+          { char: '💔', name: 'broken heart', kw: ['patah hati'] },
+          { char: '💕', name: 'two hearts', kw: ['dua hati'] },
+          { char: '💖', name: 'sparkle heart', kw: ['hati berkilau'] },
+          { char: '✨', name: 'sparkles', kw: ['bintang', 'kilau'] },
+          { char: '⭐', name: 'star', kw: ['bintang'] },
+          { char: '⚡', name: 'lightning', kw: ['petir', 'kilat'] },
+          { char: '🔥', name: 'fire', kw: ['api', 'semangat'] },
+          { char: '🌈', name: 'rainbow', kw: ['pelangi'] },
+          { char: '☀️', name: 'sun', kw: ['matahari'] },
+          { char: '🌙', name: 'moon', kw: ['bulan'] },
+          { char: '💯', name: 'hundred', kw: ['100', 'sempurna'] },
+          { char: '❗', name: 'exclamation', kw: ['tanda seru'] },
+          { char: '❓', name: 'question', kw: ['tanda tanya'] },
+          { char: '⚠️', name: 'warning', kw: ['peringatan', 'hati-hati'] },
+          { char: '🛑', name: 'stop sign', kw: ['stop'] },
+          { char: '✅', name: 'check green', kw: ['centang', 'sukses', 'benar'] },
+          { char: '❌', name: 'cross red', kw: ['silang', 'salah'] },
+          { char: '➕', name: 'plus', kw: ['tambah'] },
+          { char: '➖', name: 'minus', kw: ['kurang'] },
+          { char: '🆗', name: 'ok button', kw: ['oke'] },
+          { char: '🆕', name: 'new button', kw: ['baru'] },
+          { char: '🆓', name: 'free button', kw: ['gratis'] },
+          { char: '🔴', name: 'red circle', kw: ['lingkaran merah'] },
+          { char: '🟢', name: 'green circle', kw: ['lingkaran hijau'] },
+          { char: '🔵', name: 'blue circle', kw: ['lingkaran biru'] },
+          { char: '🏁', name: 'checkered flag', kw: ['finish'] },
+          { char: '🚩', name: 'red flag', kw: ['bendera merah'] },
+          { char: '🇮🇩', name: 'Indonesia flag', kw: ['indonesia', 'merah putih'] },
+          { char: '🇲🇾', name: 'Malaysia flag', kw: ['malaysia'] },
+          { char: '🇸🇬', name: 'Singapore flag', kw: ['singapura'] },
+          { char: '🇺🇸', name: 'USA flag', kw: ['amerika'] },
+          { char: '🇸🇦', name: 'Saudi flag', kw: ['arab saudi'] }
+        ]
+      }
+    ];
+
+    let currentEmojiCat = 'smileys';
+    let currentEmojiSearch = '';
+
+    function insertInboxEmoji(char) {
+      const input = byId('inboxReplyInput');
+      if (!input) return;
+      const start = input.selectionStart || 0;
+      const end = input.selectionEnd || 0;
+      const val = input.value;
+      input.value = val.slice(0, start) + char + val.slice(end);
+      input.focus();
+      const nextPos = start + char.length;
+      input.setSelectionRange(nextPos, nextPos);
+    }
+
+    function renderEmojiPickerTabs() {
+      const wrap = byId('inboxEmojiCategoryTabs');
+      if (!wrap) return;
+      wrap.innerHTML = '';
+      STANDALONE_EMOJI_CATEGORIES.forEach((cat) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const isActive = currentEmojiCat === cat.id;
+        btn.className = `flex h-7 w-7 items-center justify-center rounded-md text-base transition-colors ${
+          isActive ? 'bg-[#00a884]/25 border-b-2 border-[#00a884]' : 'hover:bg-[#111b21] opacity-70 hover:opacity-100'
+        }`;
+        btn.title = isEn() ? cat.titleEn : cat.titleId;
+        btn.textContent = cat.icon;
+        btn.addEventListener('click', () => {
+          currentEmojiCat = cat.id;
+          byId('inboxEmojiSearchInput').value = '';
+          currentEmojiSearch = '';
+          byId('inboxEmojiSearchClearBtn').classList.add('hidden');
+          renderEmojiPickerTabs();
+          renderEmojiGrid();
+        });
+        wrap.appendChild(btn);
+      });
+    }
+
+    function renderEmojiGrid() {
+      const grid = byId('inboxEmojiGrid');
+      const titleEl = byId('inboxEmojiSectionTitle');
+      const tabsWrap = byId('inboxEmojiCategoryTabs');
+      if (!grid) return;
+      grid.innerHTML = '';
+
+      const q = currentEmojiSearch.trim().toLowerCase();
+      if (q) {
+        tabsWrap.classList.add('hidden');
+        const results = [];
+        const seen = new Set();
+        STANDALONE_EMOJI_CATEGORIES.forEach((cat) => {
+          cat.emojis.forEach((item) => {
+            if (seen.has(item.char)) return;
+            const match = item.char === q || item.name.toLowerCase().includes(q) || item.kw.some((k) => k.toLowerCase().includes(q));
+            if (match) {
+              seen.add(item.char);
+              results.push(item);
+            }
+          });
+        });
+        titleEl.textContent = isEn() ? `${results.length} results for "${q}"` : `${results.length} hasil untuk "${q}"`;
+        if (results.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'col-span-8 flex h-32 items-center justify-center text-xs text-[#8696a0]';
+          empty.textContent = isEn() ? 'No emojis found' : 'Emoji tidak ditemukan';
+          grid.appendChild(empty);
+          return;
+        }
+        results.forEach((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'flex h-8 w-8 items-center justify-center rounded-lg text-xl transition-transform hover:scale-125 hover:bg-[#111b21] active:scale-95';
+          btn.title = item.name;
+          btn.textContent = item.char;
+          btn.addEventListener('click', () => insertInboxEmoji(item.char));
+          grid.appendChild(btn);
+        });
+      } else {
+        tabsWrap.classList.remove('hidden');
+        const activeCat = STANDALONE_EMOJI_CATEGORIES.find((c) => c.id === currentEmojiCat) || STANDALONE_EMOJI_CATEGORIES[0];
+        titleEl.textContent = isEn() ? activeCat.titleEn : activeCat.titleId;
+        activeCat.emojis.forEach((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'flex h-8 w-8 items-center justify-center rounded-lg text-xl transition-transform hover:scale-125 hover:bg-[#111b21] active:scale-95';
+          btn.title = item.name;
+          btn.textContent = item.char;
+          btn.addEventListener('click', () => insertInboxEmoji(item.char));
+          grid.appendChild(btn);
+        });
+      }
+    }
+
+    byId('inboxEmojiToggleBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const picker = byId('inboxEmojiPicker');
+      const isHidden = picker.classList.contains('hidden');
+      if (isHidden) {
+        byId('inboxAttachMenu').classList.add('hidden');
+        picker.classList.remove('hidden');
+        renderEmojiPickerTabs();
+        renderEmojiGrid();
+        byId('inboxEmojiSearchInput').focus();
+      } else {
+        picker.classList.add('hidden');
+      }
+    });
+
+    byId('inboxEmojiSearchInput').addEventListener('input', (e) => {
+      currentEmojiSearch = e.target.value;
+      if (currentEmojiSearch) {
+        byId('inboxEmojiSearchClearBtn').classList.remove('hidden');
+      } else {
+        byId('inboxEmojiSearchClearBtn').classList.add('hidden');
+      }
+      renderEmojiGrid();
+    });
+
+    byId('inboxEmojiSearchClearBtn').addEventListener('click', () => {
+      byId('inboxEmojiSearchInput').value = '';
+      currentEmojiSearch = '';
+      byId('inboxEmojiSearchClearBtn').classList.add('hidden');
+      renderEmojiGrid();
+      byId('inboxEmojiSearchInput').focus();
+    });
+
+    document.addEventListener('click', (e) => {
+      const picker = byId('inboxEmojiPicker');
+      const emojiBtn = byId('inboxEmojiToggleBtn');
+      if (picker && !picker.classList.contains('hidden')) {
+        if (!picker.contains(e.target) && !emojiBtn.contains(e.target)) {
+          picker.classList.add('hidden');
+        }
+      }
+      const attachMenu = byId('inboxAttachMenu');
+      const attachBtn = byId('inboxAttachToggleBtn');
+      if (attachMenu && !attachMenu.classList.contains('hidden')) {
+        if (!attachMenu.contains(e.target) && !attachBtn.contains(e.target)) {
+          attachMenu.classList.add('hidden');
+        }
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const picker = byId('inboxEmojiPicker');
+        if (picker) picker.classList.add('hidden');
+        const attachMenu = byId('inboxAttachMenu');
+        if (attachMenu) attachMenu.classList.add('hidden');
+      }
+    });
+
     byId('inboxAttachToggleBtn').addEventListener('click', () => {
+      byId('inboxEmojiPicker').classList.add('hidden');
       byId('inboxAttachMenu').classList.toggle('hidden');
     });
     byId('inboxAttachMenu').querySelectorAll('button[data-attach-kind]').forEach((btn) => {
@@ -3355,6 +3915,8 @@
         pairingCodeTitle: 'Kode Tautan Manual WhatsApp',
         copyPairingCodeBtn: 'Salin',
         pairingStepsHint: 'Buka WhatsApp di HP > Perangkat Tertaut > Tautkan Perangkat > Tautkan dengan nomor telepon saja > ketik kode 8 karakter di atas secara manual.',
+        inboxEmojiSearchPh: 'Cari emoji...',
+        inboxEmojiBtnTitle: 'Pilih Emoji',
       },
       en: {
         tabToolsBtn: 'All Tools',
@@ -3415,6 +3977,8 @@
         pairingCodeTitle: 'Manual WhatsApp Pairing Code',
         copyPairingCodeBtn: 'Copy',
         pairingStepsHint: 'Open WhatsApp on your phone > Linked Devices > Link a Device > Link with phone number instead > enter the 8-character code above manually.',
+        inboxEmojiSearchPh: 'Search emoji...',
+        inboxEmojiBtnTitle: 'Choose Emoji',
       },
     };
     function applyStandaloneLang(lang) {
@@ -3460,6 +4024,15 @@
       if (pInput) pInput.placeholder = dict.inboxOpenPhonePh;
       const rInput = byId('inboxReplyInput');
       if (rInput) rInput.placeholder = dict.inboxReplyPh;
+      const emojiSearch = byId('inboxEmojiSearchInput');
+      if (emojiSearch) emojiSearch.placeholder = dict.inboxEmojiSearchPh;
+      const emojiBtn = byId('inboxEmojiToggleBtn');
+      if (emojiBtn) emojiBtn.title = dict.inboxEmojiBtnTitle;
+      const emojiPicker = byId('inboxEmojiPicker');
+      if (emojiPicker && !emojiPicker.classList.contains('hidden')) {
+        renderEmojiPickerTabs();
+        renderEmojiGrid();
+      }
       renderInboxChatList();
       if (inboxActiveChat) {
         renderInboxHeader(inboxActiveChat);

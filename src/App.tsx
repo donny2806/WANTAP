@@ -46,6 +46,7 @@ import {
   Send,
   Server,
   Smartphone,
+  Smile,
   Square,
   Sticker,
   Trash2,
@@ -54,6 +55,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { EMOJI_CATEGORIES } from './emojiData';
 import {
   BUG_FIXES,
   COUNTRY_CODES,
@@ -510,6 +512,12 @@ export default function App() {
   const [inboxSendingReply, setInboxSendingReply] = useState(false);
   const [stagedAttachment, setStagedAttachment] = useState<StagedAttachment | null>(null);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [emojiCategory, setEmojiCategory] = useState<'smileys' | 'people' | 'animals' | 'food' | 'activities' | 'travel' | 'objects' | 'symbols'>('smileys');
+  const [emojiSearchQuery, setEmojiSearchQuery] = useState('');
+  const emojiPickerRef = useRef<HTMLDivElement | null>(null);
+  const emojiButtonRef = useRef<HTMLButtonElement | null>(null);
+  const inboxReplyInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [inboxMediaMap, setInboxMediaMap] = useState<Record<string, InboxMediaItem>>({});
@@ -617,17 +625,28 @@ export default function App() {
     }
   }, [activePage, isSocketConnected, isWhatsAppReady]);
 
-  // Close mobile dropdown menu on outside click or Escape, and close Message Info modal on Escape
+  // Close mobile dropdown menu, emoji picker, and modals on outside click or Escape
   useEffect(() => {
     const handlePointerDown = (e: MouseEvent) => {
-      if (mobileMenuOpen && mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (mobileMenuOpen && mobileMenuRef.current && !mobileMenuRef.current.contains(target)) {
         setMobileMenuOpen(false);
+      }
+      if (
+        showEmojiPicker &&
+        emojiPickerRef.current &&
+        !emojiPickerRef.current.contains(target) &&
+        (!emojiButtonRef.current || !emojiButtonRef.current.contains(target))
+      ) {
+        setShowEmojiPicker(false);
       }
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMobileMenuOpen(false);
         setMessageInfoModal(null);
+        setShowEmojiPicker(false);
+        setShowAttachMenu(false);
       }
     };
     document.addEventListener('mousedown', handlePointerDown);
@@ -636,7 +655,56 @@ export default function App() {
       document.removeEventListener('mousedown', handlePointerDown);
       window.removeEventListener('keydown', handleKey);
     };
-  }, [mobileMenuOpen]);
+  }, [mobileMenuOpen, showEmojiPicker]);
+
+  // Insert selected emoji at current cursor position in inbox composer textarea
+  const handleInsertEmoji = useCallback((emojiChar: string) => {
+    const textarea = inboxReplyInputRef.current;
+    if (!textarea) {
+      setInboxReplyText((prev) => prev + emojiChar);
+      return;
+    }
+    const start = textarea.selectionStart ?? 0;
+    const end = textarea.selectionEnd ?? 0;
+    setInboxReplyText((prev) => {
+      const safeStart = Math.min(start, prev.length);
+      const safeEnd = Math.min(end, prev.length);
+      return prev.slice(0, safeStart) + emojiChar + prev.slice(safeEnd);
+    });
+    // Restore focus and place cursor after inserted emoji
+    window.requestAnimationFrame(() => {
+      if (inboxReplyInputRef.current) {
+        inboxReplyInputRef.current.focus();
+        const nextPos = start + emojiChar.length;
+        inboxReplyInputRef.current.setSelectionRange(nextPos, nextPos);
+      }
+    });
+  }, []);
+
+  // Filter emojis based on active category or search query
+  const filteredEmojis = useMemo(() => {
+    const q = emojiSearchQuery.trim().toLowerCase();
+    if (!q) {
+      const activeCat = EMOJI_CATEGORIES.find((c) => c.id === emojiCategory) || EMOJI_CATEGORIES[0];
+      return { isSearch: false, list: activeCat.emojis, titleKey: activeCat.titleKey };
+    }
+    const results: Array<{ char: string; name: string; keywords: string[] }> = [];
+    const seen = new Set<string>();
+    for (const cat of EMOJI_CATEGORIES) {
+      for (const item of cat.emojis) {
+        if (seen.has(item.char)) continue;
+        const match =
+          item.char === q ||
+          item.name.toLowerCase().includes(q) ||
+          item.keywords.some((kw) => kw.toLowerCase().includes(q));
+        if (match) {
+          seen.add(item.char);
+          results.push(item);
+        }
+      }
+    }
+    return { isSearch: true, list: results, titleKey: null };
+  }, [emojiSearchQuery, emojiCategory]);
 
   // Live refresh presence (online / terakhir aktif) while a 1-on-1 chat is open
   useEffect(() => {
@@ -2417,19 +2485,23 @@ export default function App() {
     <div className="relative min-h-screen overflow-x-hidden bg-[#18181b] text-[#d1fae5]">
       <div className="relative z-10 flex min-h-screen flex-col">
         {/* Top Bar (Desktop 3-zone + Mobile WANTAP Dropdown) */}
+        {/* Top Header with Dedicated Centered Brand Bar */}
         <header className="sticky top-0 z-30 border-b border-[#184a27] bg-[#040c06]/95 backdrop-blur">
-          <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-3 sm:h-16 sm:gap-4 sm:px-6">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className="whitespace-nowrap text-base font-bold tracking-wider text-[#00ff66]">
+          {/* Dedicated Centered App Name Header Bar */}
+          <div className="border-b border-[#143d20]/80 bg-[#020904] px-4 py-1.5 sm:py-2 text-center">
+            <div className="mx-auto flex items-center justify-center gap-2">
+              <h1 className="select-none font-mono text-base font-extrabold tracking-[0.25em] text-[#00ff66] sm:text-lg sm:tracking-[0.3em]">
                 {t.brand}
-              </span>
+              </h1>
               {activePage === 'inbox' && totalUnreadInbox > 0 && (
-                <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#00a884] px-1.5 text-[11px] font-bold text-[#111b21] tabular-nums md:hidden">
+                <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#00a884] px-1.5 text-[11px] font-bold text-[#111b21] tabular-nums">
                   {totalUnreadInbox}
                 </span>
               )}
             </div>
+          </div>
 
+          <div className="mx-auto flex h-12 sm:h-14 max-w-[1440px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6">
             {/* Desktop Navigation */}
             <nav
               className="hidden items-center gap-1 rounded-lg border border-[#184a27] bg-[#07150a] p-1 md:flex"
@@ -2481,7 +2553,116 @@ export default function App() {
               </button>
             </nav>
 
-            {/* Right Utilities (Desktop full + Mobile compact Dropdown trigger) */}
+            {/* Mobile Dropdown Menu Button on the Left */}
+            <div ref={mobileMenuRef} className="relative md:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen((v) => !v)}
+                aria-expanded={mobileMenuOpen}
+                aria-haspopup="menu"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-[#07150a] px-3 py-1.5 text-xs font-semibold text-[#ecfdf5] transition-colors hover:border-[#00ff66]"
+              >
+                <Menu className="h-4 w-4 text-[#00ff66]" />
+                <span className="max-w-[120px] truncate">{activePageLabel}</span>
+                {totalUnreadInbox > 0 && (
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-[#00ff66]" />
+                )}
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-[#86efac] transition-transform ${
+                    mobileMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {mobileMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute left-0 top-[calc(100%+8px)] z-50 w-64 overflow-hidden rounded-xl border border-[#1e5c31] bg-[#061409] p-1.5 shadow-2xl"
+                >
+                  <div className="space-y-1">
+                    {(
+                      [
+                        { id: 'tools', label: t.navTools, badge: 0 },
+                        { id: 'send', label: t.navSend, badge: 0 },
+                        { id: 'inbox', label: t.navInbox, badge: totalUnreadInbox },
+                        { id: 'fixes', label: t.navFixes, badge: 0 },
+                      ] as const
+                    ).map((item) => {
+                      const active = activePage === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setActivePage(item.id);
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 py-2 text-left text-xs font-semibold transition-colors ${
+                            active
+                              ? 'bg-[#00ff66] text-[#031207]'
+                              : 'text-[#d1fae5] hover:bg-[#0d2814] hover:text-[#ecfdf5]'
+                          }`}
+                        >
+                          <span>{item.label}</span>
+                          {item.badge > 0 && (
+                            <span
+                              className={`flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums ${
+                                active
+                                  ? 'bg-[#031207] text-[#00ff66]'
+                                  : 'bg-[#00a884] text-[#111b21]'
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="my-1.5 border-t border-[#184a27]" />
+
+                  <div className="space-y-1">
+                    {!isAppInstalled && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          handleInstallClick();
+                        }}
+                        className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3.5 py-2 text-left text-xs font-semibold text-[#00ff66] hover:bg-[#0d2814]"
+                      >
+                        <MonitorDown className="h-4 w-4" />
+                        <span>{t.installPc}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        setServerDraft(backendUrl);
+                        setServerError('');
+                        setServerModalOpen(true);
+                      }}
+                      className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 py-2 text-left text-xs font-medium text-[#86efac] hover:bg-[#0d2814]"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Server className="h-4 w-4" />
+                        {t.serverUrl}
+                      </span>
+                      <span className="text-[11px] text-[#6ee7a0]/80 tabular-nums">
+                        {t.online}: {onlineCount}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Right Utilities (Desktop full + Language selector) */}
             <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
               <div
                 className="inline-flex items-center rounded-lg border border-[#1e5c31] bg-[#07150a] p-0.5 text-[11px] font-bold"
@@ -2532,115 +2713,6 @@ export default function App() {
                 <Server className="h-3.5 w-3.5" />
                 {t.serverUrl}
               </button>
-
-              {/* Mobile Dropdown Menu Button inside WANTAP Header */}
-              <div ref={mobileMenuRef} className="relative md:hidden">
-                <button
-                  type="button"
-                  onClick={() => setMobileMenuOpen((v) => !v)}
-                  aria-expanded={mobileMenuOpen}
-                  aria-haspopup="menu"
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-[#07150a] px-3 py-1.5 text-xs font-semibold text-[#ecfdf5] transition-colors hover:border-[#00ff66]"
-                >
-                  <Menu className="h-4 w-4 text-[#00ff66]" />
-                  <span className="max-w-[110px] truncate">{activePageLabel}</span>
-                  {totalUnreadInbox > 0 && (
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-[#00ff66]" />
-                  )}
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 text-[#86efac] transition-transform ${
-                      mobileMenuOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {mobileMenuOpen && (
-                  <div
-                    role="menu"
-                    className="absolute right-0 top-[calc(100%+8px)] z-50 w-64 overflow-hidden rounded-xl border border-[#1e5c31] bg-[#061409] p-1.5 shadow-2xl"
-                  >
-                    <div className="space-y-1">
-                      {(
-                        [
-                          { id: 'tools', label: t.navTools, badge: 0 },
-                          { id: 'send', label: t.navSend, badge: 0 },
-                          { id: 'inbox', label: t.navInbox, badge: totalUnreadInbox },
-                          { id: 'fixes', label: t.navFixes, badge: 0 },
-                        ] as const
-                      ).map((item) => {
-                        const active = activePage === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setActivePage(item.id);
-                              setMobileMenuOpen(false);
-                            }}
-                            className={`flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 py-2 text-left text-xs font-semibold transition-colors ${
-                              active
-                                ? 'bg-[#00ff66] text-[#031207]'
-                                : 'text-[#d1fae5] hover:bg-[#0d2814] hover:text-[#ecfdf5]'
-                            }`}
-                          >
-                            <span>{item.label}</span>
-                            {item.badge > 0 && (
-                              <span
-                                className={`flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums ${
-                                  active
-                                    ? 'bg-[#031207] text-[#00ff66]'
-                                    : 'bg-[#00a884] text-[#111b21]'
-                                }`}
-                              >
-                                {item.badge}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="my-1.5 border-t border-[#184a27]" />
-
-                    <div className="space-y-1">
-                      {!isAppInstalled && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            handleInstallClick();
-                          }}
-                          className="flex min-h-[44px] w-full items-center gap-2 rounded-lg px-3.5 py-2 text-left text-xs font-semibold text-[#00ff66] hover:bg-[#0d2814]"
-                        >
-                          <MonitorDown className="h-4 w-4" />
-                          <span>{t.installPc}</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setMobileMenuOpen(false);
-                          setServerDraft(backendUrl);
-                          setServerError('');
-                          setServerModalOpen(true);
-                        }}
-                        className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 py-2 text-left text-xs font-medium text-[#86efac] hover:bg-[#0d2814]"
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <Server className="h-4 w-4" />
-                          {t.serverUrl}
-                        </span>
-                        <span className="text-[11px] text-[#6ee7a0]/80 tabular-nums">
-                          {t.online}: {onlineCount}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
             </div>
           </div>
         </header>
@@ -5144,6 +5216,95 @@ export default function App() {
                             </div>
                           )}
 
+                          {/* WhatsApp Web Authentic Emoji Picker Dropdown */}
+                          {showEmojiPicker && (
+                            <div
+                              ref={emojiPickerRef}
+                              className="absolute bottom-[64px] left-2 sm:left-4 z-40 flex w-[320px] sm:w-[380px] max-w-[calc(100vw-24px)] flex-col rounded-xl border border-[#2f3d45] bg-[#233138] p-2.5 shadow-2xl backdrop-blur"
+                            >
+                              {/* Emoji Search Bar */}
+                              <div className="relative mb-2">
+                                <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8696a0]" />
+                                <input
+                                  type="text"
+                                  value={emojiSearchQuery}
+                                  onChange={(e) => setEmojiSearchQuery(e.target.value)}
+                                  placeholder={t.inboxSearchEmojiPlaceholder}
+                                  className="w-full rounded-lg bg-[#111b21] py-1.5 pl-8 pr-7 text-xs text-[#e9edef] placeholder-[#8696a0] focus:outline-none focus:ring-1 focus:ring-[#00a884]"
+                                />
+                                {emojiSearchQuery && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEmojiSearchQuery('')}
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[#8696a0] hover:text-[#e9edef]"
+                                    aria-label="Clear search"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+
+                              {/* WhatsApp Web 8 Category Tabs */}
+                              {!emojiSearchQuery.trim() && (
+                                <div className="mb-2 flex items-center justify-between border-b border-[#2a3942] pb-1.5 px-0.5">
+                                  {EMOJI_CATEGORIES.map((cat) => {
+                                    const isActive = emojiCategory === cat.id;
+                                    return (
+                                      <button
+                                        key={cat.id}
+                                        type="button"
+                                        onClick={() => setEmojiCategory(cat.id)}
+                                        className={`flex h-7 w-7 items-center justify-center rounded-md text-base transition-colors ${
+                                          isActive
+                                            ? 'bg-[#00a884]/20 border-b-2 border-[#00a884]'
+                                            : 'hover:bg-[#111b21] opacity-70 hover:opacity-100'
+                                        }`}
+                                        title={t[cat.titleKey]}
+                                        aria-label={t[cat.titleKey]}
+                                      >
+                                        <span className="leading-none">{cat.icon}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+
+                              {/* Section Title */}
+                              <div className="mb-1 flex items-center justify-between px-1 text-[11px] font-semibold text-[#8696a0]">
+                                <span>
+                                  {filteredEmojis.isSearch
+                                    ? `${filteredEmojis.list.length} hasil untuk "${emojiSearchQuery}"`
+                                    : filteredEmojis.titleKey
+                                    ? t[filteredEmojis.titleKey]
+                                    : ''}
+                                </span>
+                              </div>
+
+                              {/* Emoji Grid */}
+                              <div className="custom-scrollbar max-h-56 min-h-[160px] overflow-y-auto pr-1">
+                                {filteredEmojis.list.length === 0 ? (
+                                  <div className="flex h-36 flex-col items-center justify-center gap-1 text-center text-xs text-[#8696a0]">
+                                    <span>{t.inboxNoEmojiFound}</span>
+                                  </div>
+                                ) : (
+                                  <div className="grid grid-cols-7 sm:grid-cols-8 gap-1">
+                                    {filteredEmojis.list.map((item) => (
+                                      <button
+                                        key={item.char + item.name}
+                                        type="button"
+                                        onClick={() => handleInsertEmoji(item.char)}
+                                        title={item.name}
+                                        className="flex h-8 w-8 items-center justify-center rounded-lg text-xl transition-transform hover:scale-125 hover:bg-[#111b21] active:scale-95"
+                                      >
+                                        <span className="leading-none select-none">{item.char}</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
                           {isRecordingVoice ? (
                             <div className="flex items-center justify-between gap-3 rounded-lg bg-[#2a3942] px-3.5 py-2">
                               <div className="flex items-center gap-2.5">
@@ -5177,10 +5338,34 @@ export default function App() {
                               </div>
                             </div>
                           ) : (
-                            <div className="flex items-end gap-2">
+                            <div className="flex items-end gap-1.5 sm:gap-2">
+                              {/* Emoji Picker Button */}
+                              <button
+                                ref={emojiButtonRef}
+                                type="button"
+                                onClick={() => {
+                                  setShowEmojiPicker((v) => !v);
+                                  setShowAttachMenu(false);
+                                }}
+                                disabled={inboxSendingReply || !isSocketConnected || !isWhatsAppReady}
+                                className={`flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full transition ${
+                                  showEmojiPicker
+                                    ? 'bg-[#2a3942] text-[#00a884]'
+                                    : 'text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]'
+                                } disabled:opacity-40`}
+                                title={t.inboxEmojiTitle}
+                                aria-label={t.inboxEmojiTitle}
+                              >
+                                <Smile className="h-5 w-5" />
+                              </button>
+
+                              {/* Attachment Toggle Button */}
                               <button
                                 type="button"
-                                onClick={() => setShowAttachMenu((v) => !v)}
+                                onClick={() => {
+                                  setShowAttachMenu((v) => !v);
+                                  setShowEmojiPicker(false);
+                                }}
                                 disabled={inboxSendingReply || !isSocketConnected || !isWhatsAppReady}
                                 className={`flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full transition ${
                                   showAttachMenu
@@ -5192,7 +5377,9 @@ export default function App() {
                               >
                                 <Paperclip className="h-5 w-5" />
                               </button>
+
                               <textarea
+                                ref={inboxReplyInputRef}
                                 rows={1}
                                 value={inboxReplyText}
                                 onChange={(e) => setInboxReplyText(e.target.value)}
