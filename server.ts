@@ -168,6 +168,7 @@ interface WhatsAppClientInstance {
   getChats?: () => Promise<WhatsAppChat[]>;
   getChatById?: (chatId: string) => Promise<WhatsAppChat | null>;
   getMessageById?: (messageId: string) => Promise<WhatsAppMessage | null>;
+  requestPairingCode?: (phoneNumber: string, showNotification?: boolean, intervalMs?: number) => Promise<string>;
   sendMessage: (jid: string, content: unknown, options?: Record<string, unknown>) => Promise<WhatsAppMessage | unknown>;
 }
 
@@ -270,6 +271,8 @@ async function startServer() {
   let isClientReady = false;
   let isInitializingClient = false;
   let latestQrDataUrl: string | null = null;
+  let latestPairingCode: string | null = null;
+  let latestPairingPhone: string | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   const currentScan: {
@@ -365,6 +368,8 @@ async function startServer() {
     isClientReady = false;
     isInitializingClient = false;
     latestQrDataUrl = null;
+    latestPairingCode = null;
+    latestPairingPhone = null;
     if (crashedBeforeReady) {
       consecutiveInitFailures += 1;
     }
@@ -1734,6 +1739,8 @@ async function startServer() {
     isInitializingClient = true;
     isClientReady = false;
     latestQrDataUrl = null;
+    latestPairingCode = null;
+    latestPairingPhone = null;
     connectionState = 'initializing';
     console.log('Menginisialisasi klien WhatsApp...');
 
@@ -1900,7 +1907,7 @@ async function startServer() {
         waEngine.qrcodeTerminal.generate(qr, { small: true });
       }
       try {
-        latestQrDataUrl = await QRCode.toDataURL(qr, { width: 240, margin: 2 });
+        latestQrDataUrl = await QRCode.toDataURL(qr, { width: 384, margin: 2 });
         io.emit('qr_code', { qrCodeUrl: latestQrDataUrl });
       } catch (qrErr: unknown) {
         const msg = qrErr instanceof Error ? qrErr.message : String(qrErr);
@@ -1908,10 +1915,23 @@ async function startServer() {
       }
     });
 
+    instance.on('code', (rawCode: unknown) => {
+      if (client !== instance) return;
+      const code = String(rawCode || '').trim();
+      if (!code) return;
+      latestPairingCode = code;
+      io.emit('pairing_code', {
+        code,
+        phoneNumber: latestPairingPhone,
+      });
+    });
+
     instance.on('authenticated', () => {
       if (client !== instance) return;
       console.log('Sesi WhatsApp berhasil diautentikasi.');
       latestQrDataUrl = null;
+      latestPairingCode = null;
+      latestPairingPhone = null;
     });
 
     instance.on('ready', () => {
@@ -1921,6 +1941,8 @@ async function startServer() {
       isClientReady = true;
       isInitializingClient = false;
       latestQrDataUrl = null;
+      latestPairingCode = null;
+      latestPairingPhone = null;
       connectionState = 'ready';
       io.emit('whatsapp_ready', { message: 'WhatsApp client terhubung dan siap!' });
     });
@@ -1934,6 +1956,8 @@ async function startServer() {
       isClientReady = false;
       isInitializingClient = false;
       latestQrDataUrl = null;
+      latestPairingCode = null;
+      latestPairingPhone = null;
       connectionState = 'disconnected';
       io.emit('auth_failure', { message: msg });
       await safeDestroyClient();
@@ -1954,6 +1978,8 @@ async function startServer() {
       isClientReady = false;
       isInitializingClient = false;
       latestQrDataUrl = null;
+      latestPairingCode = null;
+      latestPairingPhone = null;
       connectionState = 'disconnected';
       io.emit('whatsapp_disconnected', {
         reason: isLogout
@@ -2425,6 +2451,12 @@ async function startServer() {
       targetSocket.emit('qr_code', {
         qrCodeUrl: latestQrDataUrl,
       });
+      if (latestPairingCode) {
+        targetSocket.emit('pairing_code', {
+          code: latestPairingCode,
+          phoneNumber: latestPairingPhone,
+        });
+      }
     } else {
       targetSocket.emit('engine_status', {
         engineAvailable: true,
@@ -2651,6 +2683,79 @@ async function startServer() {
       }
       if (!isInitializingClient) {
         await initializeWhatsAppClient();
+      }
+    });
+
+    socket.on('request_pairing_code', async (payload: { phoneNumber?: unknown } = {}) => {
+      if (!engineAvailable) {
+        socket.emit('pairing_code_error', { message: ENGINE_UNAVAILABLE_MSG });
+        return;
+      }
+      if (isClientReady) {
+        socket.emit('pairing_code_error', { message: 'WhatsApp sudah terhubung.' });
+        return;
+      }
+      const rawPhone = typeof payload.phoneNumber === 'string' ? payload.phoneNumber.trim() : '';
+      const cleanedDigits = cleanAndFormatNumber(rawPhone);
+      if (!cleanedDigits || !/^[1-9][0-9]{6,16}$/.test(cleanedDigits)) {
+        socket.emit('pairing_code_error', {
+          message:
+            'Format nomor HP tidak valid. Sertakan kode negara, contoh: +6281234567890 atau 081234567890.',
+        });
+        return;
+      }
+
+      try {
+        if (!client && !isInitializingClient) {
+          initializeWhatsAppClient().catch(() => {});
+        }
+        const deadline = Date.now() + 20000;
+        while (Date.now() < deadline) {
+          if (isClientReady) {
+            socket.emit('pairing_code_error', { message: 'WhatsApp sudah terhubung.' });
+            return;
+          }
+          if (client && connectionState === 'qr' && typeof client.requestPairingCode === 'function') {
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 400));
+        }
+
+        if (!client || typeof client.requestPairingCode !== 'function') {
+          socket.emit('pairing_code_error', {
+            message:
+              'Versi whatsapp-web.js ini belum mendukung tautan nomor HP atau sesi belum siap. Perbarui whatsapp-web.js atau gunakan QR Code.',
+          });
+          return;
+        }
+        if (connectionState !== 'qr' && !client.pupPage) {
+          socket.emit('pairing_code_error', {
+            message: 'Browser WhatsApp Web belum siap menerima kode. Tunggu sebentar lalu coba lagi.',
+          });
+          return;
+        }
+
+        latestPairingPhone = cleanedDigits;
+        const codeRaw = await withTimeout(
+          client.requestPairingCode(cleanedDigits, true),
+          25000,
+          'requestPairingCode',
+        );
+        const code = String(codeRaw || '').trim();
+        if (!code) {
+          throw new Error('Kode pemasangan kosong dari WhatsApp.');
+        }
+        latestPairingCode = code;
+        io.emit('pairing_code', {
+          code,
+          phoneNumber: cleanedDigits,
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn('[PAIRING] Gagal meminta kode tautan nomor HP:', msg);
+        socket.emit('pairing_code_error', {
+          message: `Gagal membuat kode WhatsApp: ${msg}`,
+        });
       }
     });
 
@@ -4015,6 +4120,8 @@ async function startServer() {
           isClientReady = false;
           isInitializingClient = false;
           latestQrDataUrl = null;
+          latestPairingCode = null;
+          latestPairingPhone = null;
           connectionState = 'disconnected';
           io.emit('whatsapp_disconnected', { reason: 'Logout berhasil oleh pengguna.' });
           await safeDestroyClient();
@@ -4046,6 +4153,8 @@ async function startServer() {
         isClientReady = false;
         isInitializingClient = false;
         latestQrDataUrl = null;
+        latestPairingCode = null;
+        latestPairingPhone = null;
         connectionState = 'disconnected';
 
         await safeDestroyClient();

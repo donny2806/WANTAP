@@ -45,6 +45,7 @@ import {
   Search,
   Send,
   Server,
+  Smartphone,
   Square,
   Sticker,
   Trash2,
@@ -373,6 +374,11 @@ export default function App() {
   const [connectionTone, setConnectionTone] = useState<'ready' | 'pending' | 'error'>('pending');
   const [qrCodeUrl, setQrCodeUrl] = useState<string | null>(null);
   const [qrBroken, setQrBroken] = useState(false);
+  const [linkMethod, setLinkMethod] = useState<'qr' | 'phone'>('qr');
+  const [pairingPhone, setPairingPhone] = useState('');
+  const [pairingCode, setPairingCode] = useState<string | null>(null);
+  const [pairingLoading, setPairingLoading] = useState(false);
+  const [pairingError, setPairingError] = useState('');
   const [statusMessage, setStatusMessage] = useState('Menghubungkan ke server Socket.IO...');
 
   // Global scan state
@@ -815,10 +821,28 @@ export default function App() {
       );
     });
 
+    socket.on('pairing_code', (data: { code?: string; phoneNumber?: string }) => {
+      setPairingLoading(false);
+      setPairingError('');
+      const cleanCode = String(data?.code || '').trim();
+      if (cleanCode) {
+        setPairingCode(cleanCode);
+        setLinkMethod('phone');
+      }
+    });
+
+    socket.on('pairing_code_error', (data: { message?: string }) => {
+      setPairingLoading(false);
+      setPairingError(data?.message || 'Gagal meminta kode tautan WhatsApp.');
+    });
+
     socket.on('whatsapp_ready', (data: { message?: string }) => {
       setEngineAvailable(true);
       setIsWhatsAppReady(true);
       setQrCodeUrl(null);
+      setPairingCode(null);
+      setPairingLoading(false);
+      setPairingError('');
       setConnectionLabel('Terhubung');
       setConnectionTone('ready');
       setStatusMessage(data?.message || 'Sesi WhatsApp aktif dan siap memeriksa nomor.');
@@ -827,6 +851,9 @@ export default function App() {
     socket.on('whatsapp_disconnected', (data: { reason?: string }) => {
       setIsWhatsAppReady(false);
       setQrCodeUrl(null);
+      setPairingCode(null);
+      setPairingLoading(false);
+      setPairingError('');
       setIsScanActive(false);
       setIsScanningPaused(false);
       setActiveScanType(null);
@@ -838,6 +865,8 @@ export default function App() {
 
     socket.on('auth_failure', (data: { message?: string }) => {
       setIsWhatsAppReady(false);
+      setPairingCode(null);
+      setPairingLoading(false);
       setIsScanActive(false);
       setActiveScanType(null);
       setGeneralNotice({
@@ -2572,34 +2601,126 @@ export default function App() {
         <main className="mx-auto w-full max-w-[1440px] flex-1 p-3 sm:p-6">
           {activePage === 'tools' ? (
             <div className="space-y-6">
-              {/* Bar Status Koneksi & QR Code */}
+              {/* Bar Status Koneksi, QR Code (Diperbesar & Tengah di Mobile), serta Tautan Nomor HP */}
               <section className="matrix-panel rounded-xl p-5">
-                <div className="flex flex-col items-start gap-5 md:flex-row md:items-center">
-                  <div className="flex h-36 w-36 shrink-0 flex-col items-center justify-center rounded-lg border border-[#1d5b30] bg-[#040c06] p-2.5 text-center">
-                    {qrCodeUrl && !qrBroken ? (
-                      <img
-                        src={qrCodeUrl}
-                        alt={t.qrAlt}
-                        referrerPolicy="no-referrer"
-                        onError={() => setQrBroken(true)}
-                        className="h-full w-full rounded bg-white p-1 object-contain"
-                      />
-                    ) : (
-                      <div className="flex flex-col items-center gap-2 text-[#4ade80]/70">
-                        <QrCode className="h-9 w-9 text-[#00ff66]/70" />
-                        <span className="text-[11px] leading-snug">
-                          {isWhatsAppReady
-                            ? t.qrConnected
-                            : engineAvailable === false
-                              ? t.qrNeedLocal
-                              : t.qrWaiting}
-                        </span>
-                      </div>
-                    )}
+                {!isWhatsAppReady && (
+                  <div className="mb-4 flex flex-wrap items-center justify-center gap-2 border-b border-[#184a27] pb-3 md:justify-start">
+                    <button
+                      type="button"
+                      onClick={() => setLinkMethod('qr')}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                        linkMethod === 'qr'
+                          ? 'bg-[#00ff66] text-[#031207]'
+                          : 'border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]'
+                      }`}
+                    >
+                      <QrCode className="h-3.5 w-3.5" />
+                      {t.linkMethodQr}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLinkMethod('phone')}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                        linkMethod === 'phone'
+                          ? 'bg-[#00ff66] text-[#031207]'
+                          : 'border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]'
+                      }`}
+                    >
+                      <Smartphone className="h-3.5 w-3.5" />
+                      {t.linkMethodPhone}
+                    </button>
                   </div>
+                )}
+
+                <div className="flex flex-col items-center gap-5 text-center md:flex-row md:items-center md:text-left">
+                  {linkMethod === 'qr' || isWhatsAppReady ? (
+                    <div className="mx-auto flex h-56 w-56 shrink-0 flex-col items-center justify-center rounded-xl border border-[#1d5b30] bg-[#040c06] p-3 text-center shadow-lg sm:h-64 sm:w-64 md:mx-0">
+                      {qrCodeUrl && !qrBroken ? (
+                        <img
+                          src={qrCodeUrl}
+                          alt={t.qrAlt}
+                          referrerPolicy="no-referrer"
+                          onError={() => setQrBroken(true)}
+                          className="h-full w-full rounded-lg bg-white p-2 object-contain"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center gap-2.5 text-[#4ade80]/75">
+                          <QrCode className="h-14 w-14 text-[#00ff66]/70" />
+                          <span className="text-xs leading-snug">
+                            {isWhatsAppReady
+                              ? t.qrConnected
+                              : engineAvailable === false
+                                ? t.qrNeedLocal
+                                : t.qrWaiting}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="mx-auto flex w-full max-w-sm shrink-0 flex-col justify-center rounded-xl border border-[#1d5b30] bg-[#040c06] p-4 text-left md:mx-0 md:w-80">
+                      <label htmlFor="pairing-phone-input" className="mb-1.5 block text-[11px] font-semibold text-[#86efac]">
+                        {t.pairingPhoneLabel}
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          id="pairing-phone-input"
+                          type="text"
+                          value={pairingPhone}
+                          onChange={(e) => setPairingPhone(sanitizePrefixInput(e.target.value, true))}
+                          placeholder={t.pairingPhonePlaceholder}
+                          className="matrix-input min-w-0 flex-1 rounded-lg px-3 py-2 text-xs tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          disabled={!isSocketConnected || engineAvailable === false || pairingLoading}
+                          onClick={() => {
+                            const digits = pairingPhone.replace(/[^0-9]/g, '');
+                            if (digits.length < 7 || digits.length > 16) {
+                              setPairingError(t.pairingInvalidPhone);
+                              return;
+                            }
+                            setPairingError('');
+                            setPairingLoading(true);
+                            socketRef.current?.emit('request_pairing_code', { phoneNumber: pairingPhone.trim() });
+                          }}
+                          className="shrink-0 whitespace-nowrap rounded-lg bg-[#00ff66] px-3 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          {pairingLoading ? t.pairingGettingCode : t.pairingGetCode}
+                        </button>
+                      </div>
+
+                      {engineAvailable === false && (
+                        <p className="mt-2 text-[11px] text-amber-300/90">{t.pairingNeedLocalHint}</p>
+                      )}
+                      {pairingError && <p className="mt-2 text-[11px] text-red-400">{pairingError}</p>}
+
+                      {pairingCode && (
+                        <div className="mt-3 rounded-lg border border-[#00ff66]/45 bg-[#052611]/85 p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10.5px] font-medium text-[#a7f3d0]">{t.pairingCodeLabel}</span>
+                            <button
+                              type="button"
+                              onClick={() => copyText('pair-code', pairingCode)}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#00ff66] hover:underline"
+                            >
+                              {copiedKey === 'pair-code' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                              {copiedKey === 'pair-code' ? t.copied : t.copy}
+                            </button>
+                          </div>
+                          <p className="mt-1.5 text-center font-mono text-2xl font-bold tracking-[0.22em] text-[#00ff66] tabular-nums">
+                            {pairingCode.length === 8 && !pairingCode.includes('-')
+                              ? `${pairingCode.slice(0, 4)}-${pairingCode.slice(4)}`
+                              : pairingCode}
+                          </p>
+                        </div>
+                      )}
+
+                      <p className="mt-2.5 text-[11px] leading-relaxed text-[#6ee7a0]/80">{t.pairingStepsHint}</p>
+                    </div>
+                  )}
 
                   <div className="min-w-0 flex-1 space-y-2.5">
-                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <div className="flex flex-wrap items-center justify-center gap-2 text-sm md:justify-start">
                       <span className="text-[#86efac]/80">{t.waStatusLabel}</span>
                       <span className="inline-flex items-center gap-1.5 font-semibold text-[#ecfdf5]">
                         <span
@@ -2621,7 +2742,7 @@ export default function App() {
                       {translateServerStatus(statusMessage, lang)}
                     </p>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1 md:justify-start">
                       {engineAvailable === false ? (
                         <>
                           {backendUrl !== 'http://localhost:3000' && (
@@ -2830,8 +2951,8 @@ export default function App() {
                     )}
                   </section>
 
-                  {/* Generator Nomor Lokal (Indonesia) */}
-                  <section className="matrix-panel rounded-xl p-5 space-y-4">
+                  {/* Generator Nomor Lokal (Indonesia) — diperkecil lebarnya ~3 cm */}
+                  <section className="matrix-panel w-full min-w-[235px] max-w-[calc(100%-3cm)] rounded-xl p-5 space-y-4">
                     <div>
                       <h2 className="text-base font-bold text-[#00ff66]">{t.localGenTitle}</h2>
                       <p className="mt-1 text-xs text-[#6ee7a0]/75">
@@ -3013,8 +3134,8 @@ export default function App() {
                     </div>
                   </section>
 
-                  {/* Generator Nomor Internasional */}
-                  <section className="matrix-panel rounded-xl p-5 space-y-4">
+                  {/* Generator Nomor Internasional — diperkecil lebarnya ~3 cm */}
+                  <section className="matrix-panel w-full min-w-[235px] max-w-[calc(100%-3cm)] rounded-xl p-5 space-y-4">
                     <div>
                       <h2 className="text-base font-bold text-[#00ff66]">{t.intGenTitle}</h2>
                       <p className="mt-1 text-xs text-[#6ee7a0]/75">
@@ -3297,7 +3418,7 @@ export default function App() {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <span className="truncate font-semibold text-[#00ff66]">
@@ -3369,42 +3490,42 @@ export default function App() {
                           className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
                         />
                       </div>
+                    </div>
 
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="truncate font-semibold text-red-400">
-                            {t.notFound} ({instantNotFound.length})
-                          </span>
-                          <div className="flex shrink-0 items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => copyText('inst-nf', instantNotFound.join('\n'))}
-                              className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
-                            >
-                              {copiedKey === 'inst-nf' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                              {copiedKey === 'inst-nf' ? t.copied : t.copy}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                instantNotFound.length > 0 &&
-                                downloadTextFile('wa_tidak_ditemukan_instan.txt', instantNotFound.join('\n'))
-                              }
-                              className="inline-flex items-center gap-1 text-[#86efac] hover:underline"
-                            >
-                              <Download className="h-3 w-3" />
-                              {t.download}
-                            </button>
-                          </div>
+                    <div className="rounded-lg border border-red-500/25 bg-[#050b07] p-3.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate font-semibold text-red-400">
+                          {t.notFound} ({instantNotFound.length})
+                        </span>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => copyText('inst-nf', instantNotFound.join('\n'))}
+                            className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
+                          >
+                            {copiedKey === 'inst-nf' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                            {copiedKey === 'inst-nf' ? t.copied : t.copy}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              instantNotFound.length > 0 &&
+                              downloadTextFile('wa_tidak_ditemukan_instan.txt', instantNotFound.join('\n'))
+                            }
+                            className="inline-flex items-center gap-1 text-[#86efac] hover:underline"
+                          >
+                            <Download className="h-3 w-3" />
+                            {t.download}
+                          </button>
                         </div>
-                        <textarea
-                          rows={5}
-                          readOnly
-                          value={instantNotFound.join('\n')}
-                          placeholder={t.notRegisteredPlaceholder}
-                          className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
-                        />
                       </div>
+                      <textarea
+                        rows={4}
+                        readOnly
+                        value={instantNotFound.join('\n')}
+                        placeholder={t.notRegisteredPlaceholder}
+                        className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
+                      />
                     </div>
 
                     {instantRows.length > 0 && renderRowsTable(instantRows)}
@@ -3485,7 +3606,7 @@ export default function App() {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <span className="truncate font-semibold text-[#00ff66]">
@@ -3555,41 +3676,41 @@ export default function App() {
                           className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
                         />
                       </div>
+                    </div>
 
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="truncate font-semibold text-red-400">
-                            {t.notFound} ({massNotFound.length})
-                          </span>
-                          <div className="flex shrink-0 items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => copyText('mass-nf', massNotFound.join('\n'))}
-                              className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
-                            >
-                              {copiedKey === 'mass-nf' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                              {copiedKey === 'mass-nf' ? t.copied : t.copy}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                massNotFound.length > 0 &&
-                                downloadTextFile('wa_tidak_ditemukan_massal.txt', massNotFound.join('\n'))
-                              }
-                              className="text-[#86efac] hover:underline"
-                            >
-                              {t.download}
-                            </button>
-                          </div>
+                    <div className="rounded-lg border border-red-500/25 bg-[#050b07] p-3.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate font-semibold text-red-400">
+                          {t.notFound} ({massNotFound.length})
+                        </span>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => copyText('mass-nf', massNotFound.join('\n'))}
+                            className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
+                          >
+                            {copiedKey === 'mass-nf' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                            {copiedKey === 'mass-nf' ? t.copied : t.copy}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              massNotFound.length > 0 &&
+                              downloadTextFile('wa_tidak_ditemukan_massal.txt', massNotFound.join('\n'))
+                            }
+                            className="text-[#86efac] hover:underline"
+                          >
+                            {t.download}
+                          </button>
                         </div>
-                        <textarea
-                          rows={5}
-                          readOnly
-                          value={massNotFound.join('\n')}
-                          placeholder={t.notRegisteredPlaceholder}
-                          className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
-                        />
                       </div>
+                      <textarea
+                        rows={4}
+                        readOnly
+                        value={massNotFound.join('\n')}
+                        placeholder={t.notRegisteredPlaceholder}
+                        className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
+                      />
                     </div>
 
                     {massRows.length > 0 && renderRowsTable(massRows)}

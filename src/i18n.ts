@@ -27,6 +27,16 @@ export interface TranslationDict {
   openFixes: string;
   connectLocal: string;
   refreshQr: string;
+  linkMethodQr: string;
+  linkMethodPhone: string;
+  pairingPhoneLabel: string;
+  pairingPhonePlaceholder: string;
+  pairingGetCode: string;
+  pairingGettingCode: string;
+  pairingCodeLabel: string;
+  pairingStepsHint: string;
+  pairingInvalidPhone: string;
+  pairingNeedLocalHint: string;
   logout: string;
   logoutTitle: string;
   logoutDesc: string;
@@ -306,6 +316,16 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     openFixes: 'Buka Kode Perbaikan',
     connectLocal: 'Hubungkan Server Lokal',
     refreshQr: 'Segarkan QR',
+    linkMethodQr: 'Scan QR Code',
+    linkMethodPhone: 'Tautkan dengan Nomor HP',
+    pairingPhoneLabel: 'Nomor HP WhatsApp (dengan kode negara)',
+    pairingPhonePlaceholder: 'Contoh: +6281234567890 atau 081234567890',
+    pairingGetCode: 'Dapatkan Kode WhatsApp',
+    pairingGettingCode: 'Meminta kode...',
+    pairingCodeLabel: 'Kode Tautan Manual WhatsApp (masukkan di HP Anda)',
+    pairingStepsHint: 'Buka WhatsApp di HP > Perangkat Tertaut > Tautkan Perangkat > Tautkan dengan nomor telepon saja > ketik kode 8 karakter di atas secara manual.',
+    pairingInvalidPhone: 'Masukkan nomor WhatsApp yang valid (contoh: +6281234567890).',
+    pairingNeedLocalHint: 'Jalankan server lokal (npm start) agar kode manual WhatsApp dapat dibuat langsung dari akun Anda.',
     logout: 'Logout',
     logoutTitle: 'Logout Sesi WhatsApp',
     logoutDesc: 'Sesi aktif akan ditutup dan Anda perlu memindai ulang QR Code.',
@@ -583,6 +603,16 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     openFixes: 'Open Fix Code',
     connectLocal: 'Connect Local Server',
     refreshQr: 'Refresh QR',
+    linkMethodQr: 'Scan QR Code',
+    linkMethodPhone: 'Link with Phone Number',
+    pairingPhoneLabel: 'WhatsApp Phone Number (with country code)',
+    pairingPhonePlaceholder: 'Example: +6281234567890 or 081234567890',
+    pairingGetCode: 'Get WhatsApp Code',
+    pairingGettingCode: 'Requesting code...',
+    pairingCodeLabel: 'Manual WhatsApp Pairing Code (enter on your phone)',
+    pairingStepsHint: 'Open WhatsApp on your phone > Linked Devices > Link a Device > Link with phone number instead > enter the 8-character code above manually.',
+    pairingInvalidPhone: 'Enter a valid WhatsApp phone number (example: +6281234567890).',
+    pairingNeedLocalHint: 'Run the local server (npm start) to request a manual WhatsApp pairing code.',
     logout: 'Logout',
     logoutTitle: 'Logout WhatsApp Session',
     logoutDesc: 'The active session will be closed and you will need to scan the QR Code again.',

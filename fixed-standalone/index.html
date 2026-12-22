@@ -110,14 +110,49 @@
     </header>
 
     <main class="max-w-[1440px] w-full mx-auto p-4 sm:p-6 space-y-6 flex-1">
-      <!-- Bar Status Koneksi & QR -->
+      <!-- Bar Status Koneksi, QR Code (Diperbesar & Tengah di Mobile), serta Tautan Nomor HP -->
       <section class="matrix-panel rounded-xl p-5">
-        <div class="flex flex-col md:flex-row gap-5 items-start md:items-center">
-          <div class="w-36 h-36 shrink-0 rounded-lg border border-[#1d5b30] bg-[#040c06] flex items-center justify-center p-2.5 text-center">
-            <img id="whatsappQrCode" alt="QR Code WhatsApp" class="hidden w-full h-full object-contain rounded bg-white p-1" />
-            <div id="qrPlaceholder" class="text-[11px] text-[#6ee7a0]/80 leading-snug">Menunggu QR Code...</div>
+        <div id="linkMethodTabs" class="mb-4 flex flex-wrap items-center justify-center md:justify-start gap-2 border-b border-[#184a27] pb-3">
+          <button id="linkMethodQrBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-[#00ff66] text-[#031207] transition-colors">
+            Scan QR Code
+          </button>
+          <button id="linkMethodPhoneBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66] transition-colors">
+            Tautkan dengan Nomor HP
+          </button>
+        </div>
+
+        <div class="flex flex-col md:flex-row gap-5 items-center text-center md:text-left">
+          <div id="qrBoxWrap" class="mx-auto md:mx-0 w-56 h-56 sm:w-64 sm:h-64 shrink-0 rounded-xl border border-[#1d5b30] bg-[#040c06] flex items-center justify-center p-3 text-center shadow-lg">
+            <img id="whatsappQrCode" alt="QR Code WhatsApp" class="hidden w-full h-full object-contain rounded-lg bg-white p-2" />
+            <div id="qrPlaceholder" class="text-xs text-[#6ee7a0]/80 leading-snug">Menunggu QR Code...</div>
           </div>
-          <div class="flex-1 space-y-2.5">
+
+          <div id="pairingPhonePanel" class="hidden mx-auto md:mx-0 w-full max-w-sm md:w-80 shrink-0 rounded-xl border border-[#1d5b30] bg-[#040c06] p-4 text-left space-y-2.5">
+            <label for="pairingPhoneInput" id="pairingPhoneLabel" class="block text-[11px] font-semibold text-[#86efac]">
+              Nomor HP WhatsApp (dengan kode negara)
+            </label>
+            <div class="flex gap-2">
+              <input id="pairingPhoneInput" type="text" placeholder="Contoh: +6281234567890"
+                class="matrix-input flex-1 min-w-0 px-3 py-2 text-xs rounded-lg tabular-nums" />
+              <button id="requestPairingCodeBtn" type="button"
+                class="shrink-0 px-3 py-2 text-xs font-bold text-[#031207] bg-[#00ff66] hover:bg-[#34ff85] rounded-lg disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap">
+                Dapatkan Kode
+              </button>
+            </div>
+            <p id="pairingErrorText" class="hidden text-[11px] text-red-400"></p>
+            <div id="pairingCodeBox" class="hidden rounded-lg border border-[#00ff66]/45 bg-[#052611]/85 p-3">
+              <div class="flex items-center justify-between gap-2">
+                <span id="pairingCodeTitle" class="text-[10.5px] font-medium text-[#a7f3d0]">Kode Tautan Manual WhatsApp</span>
+                <button id="copyPairingCodeBtn" type="button" class="text-[11px] font-semibold text-[#00ff66] hover:underline">Salin</button>
+              </div>
+              <p id="pairingCodeValue" class="mt-1.5 text-center font-mono text-2xl font-bold tracking-[0.22em] text-[#00ff66] tabular-nums"></p>
+            </div>
+            <p id="pairingStepsHint" class="text-[11px] leading-relaxed text-[#6ee7a0]/80">
+              Buka WhatsApp di HP &gt; Perangkat Tertaut &gt; Tautkan Perangkat &gt; Tautkan dengan nomor telepon saja &gt; ketik kode 8 karakter di atas secara manual.
+            </p>
+          </div>
+
+          <div class="flex-1 min-w-0 space-y-2.5">
             <p class="text-sm">
               <span class="text-[#86efac]/80">Status WhatsApp:</span>
               <span id="connectionStatus" class="font-semibold text-amber-400 ml-1.5">Menghubungkan...</span>
@@ -125,7 +160,7 @@
             <p id="qrInstruction" class="text-xs text-[#a7f3d0]/85">
               Buka WhatsApp di ponsel Anda, pilih Perangkat Tertaut lalu pindai QR Code.
             </p>
-            <div class="flex flex-wrap gap-2 pt-1">
+            <div class="flex flex-wrap justify-center md:justify-start gap-2 pt-1">
               <button id="refreshQrButton" type="button" disabled
                 class="px-3 py-1.5 text-xs font-medium text-[#86efac] bg-[#081a0c] border border-[#1e5c31] hover:border-[#00ff66] rounded-lg disabled:opacity-45 disabled:cursor-not-allowed">
                 Segarkan QR
@@ -182,8 +217,8 @@
             </div>
           </section>
 
-          <!-- Generator Lokal -->
-          <section class="matrix-panel rounded-xl p-5 space-y-4">
+          <!-- Generator Lokal — diperkecil lebarnya ~3 cm -->
+          <section class="matrix-panel w-full min-w-[235px] max-w-[calc(100%-3cm)] rounded-xl p-5 space-y-4">
             <div>
               <h2 class="text-base font-bold text-[#00ff66]">Generator Nomor Lokal (ID)</h2>
               <p class="text-xs text-[#6ee7a0]/75 mt-1">Awalan 4–6 karakter (+ hanya di depan), HLR 2 digit.</p>
@@ -222,8 +257,8 @@
             </div>
           </section>
 
-          <!-- Generator Internasional -->
-          <section class="matrix-panel rounded-xl p-5 space-y-4">
+          <!-- Generator Internasional — diperkecil lebarnya ~3 cm -->
+          <section class="matrix-panel w-full min-w-[235px] max-w-[calc(100%-3cm)] rounded-xl p-5 space-y-4">
             <div>
               <h2 class="text-base font-bold text-[#00ff66]">Generator Nomor Internasional</h2>
               <p class="text-xs text-[#6ee7a0]/75 mt-1">Kode negara tanpa tanda '+' dan rentang angka akhir.</p>
@@ -288,7 +323,7 @@
             </div>
             <p id="instantScanButtonHint" class="text-xs text-[#6ee7a0]/80">Menunggu koneksi WhatsApp...</p>
             <div id="instantScanMessageBox" class="hidden p-3 rounded-lg text-xs"></div>
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between text-xs gap-2">
                   <label for="instantNumbersFoundWithPhoto" class="font-semibold text-[#00ff66] truncate">
@@ -309,16 +344,16 @@
                 </div>
                 <textarea id="instantNumbersFoundWithoutPhoto" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
               </div>
-              <div class="space-y-1.5">
-                <div class="flex items-center justify-between text-xs gap-2">
-                  <label for="instantNumbersNotFound" class="font-semibold text-red-400 truncate">
-                    <span id="instantNotFoundLabel">Tidak Ditemukan</span>
-                    <span id="instantNotFoundCount" class="tabular-nums opacity-80"> (0)</span>
-                  </label>
-                  <button type="button" id="downloadInstantNotFoundBtn" class="text-[#86efac] hover:underline shrink-0">Unduh .txt</button>
-                </div>
-                <textarea id="instantNumbersNotFound" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
+            </div>
+            <div class="rounded-lg border border-red-500/25 bg-[#050b07] p-3.5 space-y-1.5">
+              <div class="flex items-center justify-between text-xs gap-2">
+                <label for="instantNumbersNotFound" class="font-semibold text-red-400 truncate">
+                  <span id="instantNotFoundLabel">Tidak Ditemukan</span>
+                  <span id="instantNotFoundCount" class="tabular-nums opacity-80"> (0)</span>
+                </label>
+                <button type="button" id="downloadInstantNotFoundBtn" class="text-[#86efac] hover:underline shrink-0">Unduh .txt</button>
               </div>
+              <textarea id="instantNumbersNotFound" rows="4" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
             </div>
             <div id="instantResultsContainer" class="hidden overflow-x-auto border border-[#184a27] rounded-lg max-h-72 overflow-y-auto bg-[#040c06]">
               <table class="w-full text-xs">
@@ -366,7 +401,7 @@
                 <button type="button" id="cancelScanButton" disabled class="px-3 py-1.5 text-xs font-medium text-red-200 bg-red-950/60 border border-red-500/50 rounded-lg disabled:opacity-40">Batalkan</button>
               </div>
             </div>
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between text-xs gap-2">
                   <label for="numbersFoundWithPhoto" class="font-semibold text-[#00ff66] truncate">
@@ -387,16 +422,16 @@
                 </div>
                 <textarea id="numbersFoundWithoutPhoto" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
               </div>
-              <div class="space-y-1.5">
-                <div class="flex items-center justify-between text-xs gap-2">
-                  <label for="numbersNotFound" class="font-semibold text-red-400 truncate">
-                    <span id="massNotFoundLabel">Tidak Ditemukan</span>
-                    <span id="massNotFoundCount" class="tabular-nums opacity-80"> (0)</span>
-                  </label>
-                  <button type="button" id="downloadMassNotFoundBtn" class="text-[#86efac] hover:underline shrink-0">Unduh .txt</button>
-                </div>
-                <textarea id="numbersNotFound" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
+            </div>
+            <div class="rounded-lg border border-red-500/25 bg-[#050b07] p-3.5 space-y-1.5">
+              <div class="flex items-center justify-between text-xs gap-2">
+                <label for="numbersNotFound" class="font-semibold text-red-400 truncate">
+                  <span id="massNotFoundLabel">Tidak Ditemukan</span>
+                  <span id="massNotFoundCount" class="tabular-nums opacity-80"> (0)</span>
+                </label>
+                <button type="button" id="downloadMassNotFoundBtn" class="text-[#86efac] hover:underline shrink-0">Unduh .txt</button>
               </div>
+              <textarea id="numbersNotFound" rows="4" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
             </div>
             <div id="resultsContainer" class="hidden overflow-x-auto border border-[#184a27] rounded-lg max-h-80 overflow-y-auto bg-[#040c06]">
               <table class="w-full text-xs">
@@ -1335,9 +1370,63 @@
       byId('qrInstruction').textContent = instruction;
     }
 
+    let standaloneLinkMethod = 'qr';
+    let standalonePairingCode = '';
+    function setStandaloneLinkMethod(method) {
+      standaloneLinkMethod = method === 'phone' ? 'phone' : 'qr';
+      const showPhone = standaloneLinkMethod === 'phone' && !isWhatsAppReady;
+      const qrBtn = byId('linkMethodQrBtn');
+      const phBtn = byId('linkMethodPhoneBtn');
+      const activeMethodCls = 'px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-[#00ff66] text-[#031207] transition-colors';
+      const idleMethodCls = 'px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66] transition-colors';
+      if (qrBtn && phBtn) {
+        qrBtn.className = standaloneLinkMethod === 'qr' ? activeMethodCls : idleMethodCls;
+        phBtn.className = standaloneLinkMethod === 'phone' ? activeMethodCls : idleMethodCls;
+      }
+      if (byId('qrBoxWrap')) byId('qrBoxWrap').classList.toggle('hidden', showPhone);
+      if (byId('pairingPhonePanel')) byId('pairingPhonePanel').classList.toggle('hidden', !showPhone);
+    }
+
+    byId('linkMethodQrBtn').addEventListener('click', () => setStandaloneLinkMethod('qr'));
+    byId('linkMethodPhoneBtn').addEventListener('click', () => setStandaloneLinkMethod('phone'));
+    byId('pairingPhoneInput').addEventListener('input', (e) => {
+      e.target.value = sanitizePrefix(e.target.value, true);
+    });
+    byId('requestPairingCodeBtn').addEventListener('click', () => {
+      if (!isSocketConnected) return;
+      const rawPhone = byId('pairingPhoneInput').value.trim();
+      const digits = rawPhone.replace(/[^0-9]/g, '');
+      const errEl = byId('pairingErrorText');
+      if (digits.length < 7 || digits.length > 16) {
+        errEl.textContent = isEn()
+          ? 'Enter a valid WhatsApp phone number (example: +6281234567890).'
+          : 'Masukkan nomor WhatsApp yang valid (contoh: +6281234567890).';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      errEl.classList.add('hidden');
+      const reqBtn = byId('requestPairingCodeBtn');
+      reqBtn.disabled = true;
+      reqBtn.textContent = isEn() ? 'Requesting...' : 'Meminta kode...';
+      socket.emit('request_pairing_code', { phoneNumber: rawPhone });
+    });
+    byId('copyPairingCodeBtn').addEventListener('click', async () => {
+      if (!standalonePairingCode) return;
+      try {
+        await navigator.clipboard.writeText(standalonePairingCode);
+        const cBtn = byId('copyPairingCodeBtn');
+        cBtn.textContent = isEn() ? 'Copied' : 'Tersalin';
+        setTimeout(() => {
+          cBtn.textContent = isEn() ? 'Copy' : 'Salin';
+        }, 1800);
+      } catch {}
+    });
+
     socket.on('connect', () => { isSocketConnected = true; updateButtonStates(); });
     socket.on('disconnect', () => {
       isSocketConnected = false; isWhatsAppReady = false; isScanActive = false; isScanningPaused = false; activeScanType = null; isBulkSending = false;
+      byId('requestPairingCodeBtn').disabled = false;
+      byId('requestPairingCodeBtn').textContent = isEn() ? 'Get Code' : 'Dapatkan Kode';
       setConnectionDisplay('Terputus', 'text-red-400', null, 'Koneksi terputus', 'Pastikan server Node.js berjalan.');
       updateButtonStates();
     });
@@ -1348,23 +1437,55 @@
     });
     socket.on('qr_code', (data) => {
       isWhatsAppReady = false;
+      if (byId('linkMethodTabs')) byId('linkMethodTabs').classList.remove('hidden');
+      setStandaloneLinkMethod(standaloneLinkMethod);
       setConnectionDisplay('Menunggu Pindai QR', 'text-amber-400', data.qrCodeUrl, 'QR belum tersedia', 'Buka WhatsApp di ponsel > Perangkat Tertaut lalu pindai QR Code.');
       updateButtonStates();
     });
+    socket.on('pairing_code', (data) => {
+      const reqBtn = byId('requestPairingCodeBtn');
+      reqBtn.disabled = false;
+      reqBtn.textContent = isEn() ? 'Get Code' : 'Dapatkan Kode';
+      byId('pairingErrorText').classList.add('hidden');
+      const code = String((data && data.code) || '').trim();
+      if (code) {
+        standalonePairingCode = code;
+        byId('pairingCodeValue').textContent = code.length === 8 && !code.includes('-') ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
+        byId('pairingCodeBox').classList.remove('hidden');
+        setStandaloneLinkMethod('phone');
+      }
+    });
+    socket.on('pairing_code_error', (data) => {
+      const reqBtn = byId('requestPairingCodeBtn');
+      reqBtn.disabled = false;
+      reqBtn.textContent = isEn() ? 'Get Code' : 'Dapatkan Kode';
+      const errEl = byId('pairingErrorText');
+      errEl.textContent = (data && data.message) || (isEn() ? 'Failed to request pairing code.' : 'Gagal meminta kode tautan WhatsApp.');
+      errEl.classList.remove('hidden');
+    });
     socket.on('whatsapp_ready', () => {
       isWhatsAppReady = true;
+      standalonePairingCode = '';
+      if (byId('pairingCodeBox')) byId('pairingCodeBox').classList.add('hidden');
+      if (byId('linkMethodTabs')) byId('linkMethodTabs').classList.add('hidden');
+      setStandaloneLinkMethod('qr');
       setConnectionDisplay('Terhubung', 'text-[#00ff66]', null, 'WhatsApp Terhubung', 'Sesi WhatsApp aktif dan siap digunakan.');
       updateButtonStates();
     });
     socket.on('whatsapp_disconnected', (data) => {
       isWhatsAppReady = false; isScanActive = false; isScanningPaused = false; activeScanType = null; isBulkSending = false;
+      standalonePairingCode = '';
       inboxCalls = [];
       inboxLoadingCalls = false;
+      if (byId('pairingCodeBox')) byId('pairingCodeBox').classList.add('hidden');
+      if (byId('linkMethodTabs')) byId('linkMethodTabs').classList.remove('hidden');
       setConnectionDisplay('Terputus', 'text-red-400', null, 'Menunggu inisialisasi...', data?.reason || 'Koneksi terputus.');
       updateButtonStates();
     });
     socket.on('auth_failure', (data) => {
       isWhatsAppReady = false; isScanActive = false; activeScanType = null;
+      standalonePairingCode = '';
+      if (byId('pairingCodeBox')) byId('pairingCodeBox').classList.add('hidden');
       setBoxMessage(byId('generalMessageBox'), `Autentikasi gagal: ${data?.message || 'Pindai ulang.'}`, 'error');
       updateButtonStates();
     });
@@ -3092,6 +3213,14 @@
         downloadMassFoundPhotoBtn: 'Unduh .txt',
         downloadMassFoundNoPhotoBtn: 'Unduh .txt',
         downloadMassNotFoundBtn: 'Unduh .txt',
+        linkMethodQrBtn: 'Scan QR Code',
+        linkMethodPhoneBtn: 'Tautkan dengan Nomor HP',
+        pairingPhoneLabel: 'Nomor HP WhatsApp (dengan kode negara)',
+        pairingPhonePh: 'Contoh: +6281234567890',
+        requestPairingCodeBtn: 'Dapatkan Kode',
+        pairingCodeTitle: 'Kode Tautan Manual WhatsApp',
+        copyPairingCodeBtn: 'Salin',
+        pairingStepsHint: 'Buka WhatsApp di HP > Perangkat Tertaut > Tautkan Perangkat > Tautkan dengan nomor telepon saja > ketik kode 8 karakter di atas secara manual.',
       },
       en: {
         tabToolsBtn: 'All Tools',
@@ -3144,6 +3273,14 @@
         downloadMassFoundPhotoBtn: 'Download .txt',
         downloadMassFoundNoPhotoBtn: 'Download .txt',
         downloadMassNotFoundBtn: 'Download .txt',
+        linkMethodQrBtn: 'Scan QR Code',
+        linkMethodPhoneBtn: 'Link with Phone Number',
+        pairingPhoneLabel: 'WhatsApp Phone Number (with country code)',
+        pairingPhonePh: 'Example: +6281234567890',
+        requestPairingCodeBtn: 'Get Code',
+        pairingCodeTitle: 'Manual WhatsApp Pairing Code',
+        copyPairingCodeBtn: 'Copy',
+        pairingStepsHint: 'Open WhatsApp on your phone > Linked Devices > Link a Device > Link with phone number instead > enter the 8-character code above manually.',
       },
     };
     function applyStandaloneLang(lang) {
@@ -3175,10 +3312,14 @@
         'massFoundPhotoLabel', 'massFoundNoPhotoLabel', 'massNotFoundLabel',
         'downloadInstantFoundPhotoBtn', 'downloadInstantFoundNoPhotoBtn', 'downloadInstantNotFoundBtn',
         'downloadMassFoundPhotoBtn', 'downloadMassFoundNoPhotoBtn', 'downloadMassNotFoundBtn',
+        'linkMethodQrBtn', 'linkMethodPhoneBtn', 'pairingPhoneLabel', 'requestPairingCodeBtn',
+        'pairingCodeTitle', 'copyPairingCodeBtn', 'pairingStepsHint',
       ].forEach((id) => {
         const el = byId(id);
         if (el && dict[id]) el.textContent = dict[id];
       });
+      const pairInput = byId('pairingPhoneInput');
+      if (pairInput) pairInput.placeholder = dict.pairingPhonePh;
       const sInput = byId('inboxSearchInput');
       if (sInput) sInput.placeholder = dict.inboxSearchPh;
       const pInput = byId('inboxOpenPhoneInput');
