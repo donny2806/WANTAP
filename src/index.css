@@ -122,8 +122,10 @@
 }
 
 .wa-video-box {
-  width: 3cm;
-  height: 3cm;
+  width: 10cm;
+  height: 10cm;
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
 }
 
 @media (prefers-reduced-motion: reduce) {

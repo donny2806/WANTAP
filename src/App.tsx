@@ -2903,11 +2903,11 @@ export default function App() {
               )}
 
               {/* Semua Alat Dalam Satu Halaman (2 Kolom Desktop) */}
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <div className="grid grid-cols-1 gap-6 lg:gap-3.5 lg:grid-cols-12">
                 {/* Kolom Kiri: Profil + Generator Lokal + Generator Internasional */}
-                <div className="space-y-6 lg:col-span-5">
-                  {/* Pencarian Info Profil WhatsApp — diperkecil lebarnya ~3 cm */}
-                  <section className="matrix-panel w-full min-w-[235px] max-w-[calc(100%-3cm)] rounded-xl p-5 space-y-4">
+                <div className="space-y-6 lg:col-span-5 min-w-0">
+                  {/* Pencarian Info Profil WhatsApp — dilebarkan 1 cm & fleksibel sejajar di tablet */}
+                  <section className="matrix-panel w-full max-w-full lg:max-w-[calc(100%-2cm)] min-w-0 rounded-xl p-5 space-y-4">
                     <div>
                       <h2 className="text-base font-bold text-[#00ff66]">{t.profileTitle}</h2>
                       <p className="mt-1 text-xs text-[#6ee7a0]/75">
@@ -2998,8 +2998,8 @@ export default function App() {
                     )}
                   </section>
 
-                  {/* Generator Nomor Lokal (Indonesia) — diperkecil lebarnya ~3 cm */}
-                  <section className="matrix-panel w-full min-w-[235px] max-w-[calc(100%-3cm)] rounded-xl p-5 space-y-4">
+                  {/* Generator Nomor Lokal (Indonesia) — dilebarkan 1 cm & fleksibel sejajar di tablet */}
+                  <section className="matrix-panel w-full max-w-full lg:max-w-[calc(100%-2cm)] min-w-0 rounded-xl p-5 space-y-4">
                     <div>
                       <h2 className="text-base font-bold text-[#00ff66]">{t.localGenTitle}</h2>
                       <p className="mt-1 text-xs text-[#6ee7a0]/75">
@@ -3181,8 +3181,8 @@ export default function App() {
                     </div>
                   </section>
 
-                  {/* Generator Nomor Internasional — diperkecil lebarnya ~3 cm */}
-                  <section className="matrix-panel w-full min-w-[235px] max-w-[calc(100%-3cm)] rounded-xl p-5 space-y-4">
+                  {/* Generator Nomor Internasional — dilebarkan 1 cm & fleksibel sejajar di tablet */}
+                  <section className="matrix-panel w-full max-w-full lg:max-w-[calc(100%-2cm)] min-w-0 rounded-xl p-5 space-y-4">
                     <div>
                       <h2 className="text-base font-bold text-[#00ff66]">{t.intGenTitle}</h2>
                       <p className="mt-1 text-xs text-[#6ee7a0]/75">
@@ -3349,8 +3349,8 @@ export default function App() {
                   </section>
                 </div>
 
-                {/* Kolom Kanan: Pemeriksa Instan + Pemeriksa File Massal (.txt) */}
-                <div className="space-y-6 lg:col-span-7">
+                {/* Kolom Kanan: Pemeriksa Instan + Pemeriksa File Massal (.txt) — dempet ke kiri di PC */}
+                <div className="space-y-6 lg:col-span-7 lg:-ml-[2cm] lg:w-[calc(100%+2cm)] min-w-0">
                   {/* Pemeriksa Nomor Instan */}
                   <section ref={instantSectionRef} className="matrix-panel rounded-xl p-5 space-y-4">
                     <div>
@@ -4757,7 +4757,7 @@ export default function App() {
                                         </div>
                                       )}
 
-                                      {/* Video — ukuran tetap 3x3 cm saat belum dimuat, mengunduh, maupun diputar */}
+                                      {/* Video — ukuran tetap 10x10 cm saat belum dimuat, mengunduh, maupun diputar */}
                                       {isVideoType && (() => {
                                         const safeThumb = getSafePreviewUrl(msg.thumbnailUrl, true);
                                         return (
@@ -4781,16 +4781,16 @@ export default function App() {
                                                     />
                                                   ) : (
                                                     <div className="flex h-full w-full items-center justify-center bg-[#111b21]">
-                                                      <Film className="h-7 w-7 text-[#8696a0]/60" />
+                                                      <Film className="h-10 w-10 text-[#8696a0]/60" />
                                                     </div>
                                                   )}
-                                                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/45 p-1.5 text-center">
+                                                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/45 p-2 text-center">
                                                     {media?.loading ? (
                                                       <>
-                                                        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/75 ring-1 ring-white/15">
-                                                          <Loader2 className="h-5 w-5 animate-spin text-[#00a884]" />
+                                                        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black/75 ring-1 ring-white/15">
+                                                          <Loader2 className="h-6 w-6 animate-spin text-[#00a884]" />
                                                         </span>
-                                                        <span className="rounded bg-black/75 px-1.5 py-0.5 text-[10px] leading-tight text-[#e9edef]">
+                                                        <span className="rounded bg-black/75 px-2.5 py-1 text-xs leading-tight text-[#e9edef] border border-white/10">
                                                           {t.inboxDownloadingVideo}
                                                         </span>
                                                       </>
@@ -4798,13 +4798,13 @@ export default function App() {
                                                       <button
                                                         type="button"
                                                         onClick={() => handleRequestMedia(msg)}
-                                                        className="flex h-full w-full flex-col items-center justify-center gap-1.5 transition hover:bg-black/25"
+                                                        className="flex h-full w-full flex-col items-center justify-center gap-2 transition hover:bg-black/25"
                                                         title={media?.error ? t.inboxReloadVideo : t.inboxLoadVideo}
                                                       >
-                                                        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] shadow-md">
-                                                          <Play className="h-4 w-4 fill-current" />
+                                                        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] shadow-lg">
+                                                          <Play className="h-5 w-5 fill-current ml-0.5" />
                                                         </span>
-                                                        <span className="rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-medium leading-tight text-[#e9edef]">
+                                                        <span className="rounded bg-black/75 px-2.5 py-1 text-xs font-medium leading-tight text-[#e9edef] border border-white/10">
                                                           {media?.error ? t.inboxReloadVideo : t.inboxLoadVideo}
                                                         </span>
                                                       </button>

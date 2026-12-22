@@ -83,8 +83,10 @@
       animation: wantapProgressStripe 0.7s linear infinite;
     }
     .wa-video-box {
-      width: 3cm;
-      height: 3cm;
+      width: 10cm;
+      height: 10cm;
+      max-width: 100%;
+      aspect-ratio: 1 / 1;
     }
   </style>
 </head>
@@ -207,11 +209,11 @@
       <div id="generalMessageBox" class="hidden p-3 rounded-lg text-xs"></div>
 
       <!-- Semua Alat Dalam Satu Halaman -->
-      <div id="toolsSection" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div id="toolsSection" class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-3.5">
         <!-- Kolom Kiri -->
-        <div class="lg:col-span-5 space-y-6">
-          <!-- Pencarian Profil — diperkecil lebarnya ~3 cm -->
-          <section class="matrix-panel w-full min-w-[235px] max-w-[calc(100%-3cm)] rounded-xl p-5 space-y-4">
+        <div class="lg:col-span-5 min-w-0 space-y-6">
+          <!-- Pencarian Profil — dilebarkan 1 cm & fleksibel sejajar di tablet -->
+          <section class="matrix-panel w-full max-w-full lg:max-w-[calc(100%-2cm)] min-w-0 rounded-xl p-5 space-y-4">
             <div>
               <h2 class="text-base font-bold text-[#00ff66]">Pencarian Info Profil WhatsApp</h2>
               <p class="text-xs text-[#6ee7a0]/75 mt-1">Masukkan nomor lengkap dengan kode negara (contoh: +6281234567890).</p>
@@ -239,8 +241,8 @@
             </div>
           </section>
 
-          <!-- Generator Lokal — diperkecil lebarnya ~3 cm -->
-          <section class="matrix-panel w-full min-w-[235px] max-w-[calc(100%-3cm)] rounded-xl p-5 space-y-4">
+          <!-- Generator Lokal — dilebarkan 1 cm & fleksibel sejajar di tablet -->
+          <section class="matrix-panel w-full max-w-full lg:max-w-[calc(100%-2cm)] min-w-0 rounded-xl p-5 space-y-4">
             <div>
               <h2 class="text-base font-bold text-[#00ff66]">Generator Nomor Lokal (ID)</h2>
               <p class="text-xs text-[#6ee7a0]/75 mt-1">Awalan 4–6 karakter (+ hanya di depan), HLR 2 digit.</p>
@@ -279,8 +281,8 @@
             </div>
           </section>
 
-          <!-- Generator Internasional — diperkecil lebarnya ~3 cm -->
-          <section class="matrix-panel w-full min-w-[235px] max-w-[calc(100%-3cm)] rounded-xl p-5 space-y-4">
+          <!-- Generator Internasional — dilebarkan 1 cm & fleksibel sejajar di tablet -->
+          <section class="matrix-panel w-full max-w-full lg:max-w-[calc(100%-2cm)] min-w-0 rounded-xl p-5 space-y-4">
             <div>
               <h2 class="text-base font-bold text-[#00ff66]">Generator Nomor Internasional</h2>
               <p class="text-xs text-[#6ee7a0]/75 mt-1">Kode negara tanpa tanda '+' dan rentang angka akhir.</p>
@@ -315,8 +317,8 @@
           </section>
         </div>
 
-        <!-- Kolom Kanan -->
-        <div class="lg:col-span-7 space-y-6">
+        <!-- Kolom Kanan — dempet ke kiri di tampilan PC -->
+        <div class="lg:col-span-7 lg:-ml-[2cm] lg:w-[calc(100%+2cm)] min-w-0 space-y-6">
           <!-- Pemeriksa Nomor Instan -->
           <section class="matrix-panel rounded-xl p-5 space-y-4">
             <div>
@@ -2607,12 +2609,12 @@
             }
             if (cachedMedia && cachedMedia.loading) {
               const ovLoad = document.createElement('div');
-              ovLoad.className = 'absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/50 p-1.5 text-center';
+              ovLoad.className = 'absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/50 p-2 text-center';
               const spinRing = document.createElement('span');
-              spinRing.className = 'flex h-9 w-9 items-center justify-center rounded-full bg-black/75 border border-white/15';
-              spinRing.appendChild(createCircularSpinner('w-5 h-5'));
+              spinRing.className = 'flex h-12 w-12 items-center justify-center rounded-full bg-black/75 border border-white/15';
+              spinRing.appendChild(createCircularSpinner('w-6 h-6'));
               const statusPill = document.createElement('span');
-              statusPill.className = 'rounded bg-black/75 px-1.5 py-0.5 text-[10px] leading-tight text-[#e9edef]';
+              statusPill.className = 'rounded bg-black/75 px-2.5 py-1 text-xs leading-tight text-[#e9edef] border border-white/10';
               statusPill.textContent = isEn() ? 'Downloading...' : 'Mengunduh...';
               ovLoad.appendChild(spinRing);
               ovLoad.appendChild(statusPill);
@@ -2620,12 +2622,12 @@
             } else {
               const ovBtn = document.createElement('button');
               ovBtn.type = 'button';
-              ovBtn.className = 'absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/40 hover:bg-black/50 transition-colors p-1.5 text-center';
+              ovBtn.className = 'absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/40 hover:bg-black/50 transition-colors p-2 text-center';
               const playBadge = document.createElement('span');
-              playBadge.className = 'flex h-9 w-9 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] text-sm font-bold shadow-lg';
+              playBadge.className = 'flex h-12 w-12 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] text-base font-bold shadow-lg';
               playBadge.textContent = '▶';
               const statusPill = document.createElement('span');
-              statusPill.className = 'rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-medium leading-tight text-[#e9edef]';
+              statusPill.className = 'rounded bg-black/75 px-2.5 py-1 text-xs font-medium leading-tight text-[#e9edef] border border-white/10';
               statusPill.textContent = cachedMedia && cachedMedia.error
                 ? (isEn() ? 'Retry Video' : 'Muat ulang')
                 : (isEn() ? 'Play Video' : 'Putar Video');
