@@ -129,6 +129,10 @@ export interface TranslationDict {
   sendChars: (n: number) => string;
   sendMessagePlaceholder: string;
   sendDelayNote: string;
+  sendDelayLabel: string;
+  sendDelayUnit: string;
+  sendDelayHint: string;
+  sendDelayDynamicNote: (sec: number) => string;
   sendBtn: string;
   sendBtnCount: (n: number) => string;
   sendProgressTitle: string;
@@ -136,7 +140,46 @@ export interface TranslationDict {
   sendSent: string;
   sendFailed: string;
   sendSending: string;
+  sendWaiting: string;
+  sendWaitingSec: (sec: number) => string;
   sendPending: string;
+  navSessions: string;
+  sessionSelectLabel: string;
+  sessionsTitle: string;
+  sessionsSubtitle: string;
+  sessionMaxHint: string;
+  sessionSlotLabel: (n: number) => string;
+  sessionActiveBadge: string;
+  sessionConnectedBadge: string;
+  sessionWaitingQrBadge: string;
+  sessionConnectingBadge: string;
+  sessionDisconnectedBadge: string;
+  sessionAuthFailedBadge: string;
+  sessionSavedBadge: string;
+  sessionEmptyBadge: string;
+  sessionSwitchBtn: string;
+  sessionActiveNowLabel: string;
+  sessionConnectBtn: string;
+  sessionReconnectBtn: string;
+  sessionLogoutBtn: string;
+  sessionDeleteBtn: string;
+  sessionRenameBtn: string;
+  sessionRenamePlaceholder: string;
+  sessionSaveNameBtn: string;
+  sessionFailoverTitle: string;
+  sessionFailoverDismiss: string;
+  sessionDeleteTitle: string;
+  sessionDeleteDesc: (label: string) => string;
+  sessionLogoutTitle: string;
+  sessionLogoutDesc: (label: string) => string;
+  sessionQrTab: string;
+  sessionPairingTab: string;
+  sessionNoNumber: string;
+  sessionLastConnectedLabel: string;
+  sessionSwitchHint: string;
+  sessionAutoFailoverNote: string;
+  sessionWaitingQrHint: string;
+  sessionRefreshQr: string;
   inboxLoadingTitle: string;
   inboxLoadingDefault: string;
   inboxChatUnit: string;
@@ -314,6 +357,7 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     navTools: 'Semua Alat',
     navSend: 'Kirim Pesan',
     navInbox: 'Pesan Masuk',
+    navSessions: 'Multi Sesi',
     navFixes: 'Kode Perbaikan',
     online: 'Online',
     installPc: 'Install PC',
@@ -428,7 +472,14 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     sendMessageLabel: 'Isi Pesan',
     sendChars: (n) => `${n} karakter`,
     sendMessagePlaceholder: 'Tulis pesan yang ingin dikirim ke semua nomor di sebelah kiri...',
-    sendDelayNote: 'Pesan dikirim satu per satu dengan jeda singkat 0,8 detik antar nomor.',
+    sendDelayNote: 'Atur jeda waktu manual (detik) sebelum pesan dikirim ke nomor berikutnya.',
+    sendDelayLabel: 'Jeda Waktu per Nomor (Detik)',
+    sendDelayUnit: 'detik',
+    sendDelayHint: 'Rentang 0 – 300 detik. Contoh: 5 detik berarti menunggu 5 detik sebelum lanjut ke nomor berikutnya.',
+    sendDelayDynamicNote: (sec) =>
+      sec <= 0
+        ? 'Tanpa jeda — pesan dikirim berurutan secepat mungkin.'
+        : `Pesan dikirim satu per satu dengan jeda ${sec} detik antar nomor.`,
     sendBtn: 'Kirim',
     sendBtnCount: (n) => `Kirim (${n} Nomor)`,
     sendProgressTitle: 'Progres Pengiriman Berurutan',
@@ -436,7 +487,45 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     sendSent: 'Terkirim',
     sendFailed: 'Gagal',
     sendSending: 'Mengirim...',
+    sendWaiting: 'Menunggu jeda',
+    sendWaitingSec: (sec) => `Jeda ${sec}d`,
     sendPending: 'Menunggu',
+    sessionSelectLabel: 'Pilih Sesi WhatsApp',
+    sessionsTitle: 'Multi Sesi WhatsApp (Maks. 5 Sesi)',
+    sessionsSubtitle: 'Kelola hingga 5 akun WhatsApp berbeda menggunakan scan QR Code atau tautan nomor HP. Jika sesi aktif terputus mendadak, aplikasi otomatis berpindah ke sesi lain yang pernah terhubung.',
+    sessionMaxHint: 'Maks. 5 sesi aktif/tersimpan terpisah',
+    sessionSlotLabel: (n) => `Sesi ${n}`,
+    sessionActiveBadge: 'Aktif Dipakai',
+    sessionConnectedBadge: 'Terhubung',
+    sessionWaitingQrBadge: 'Menunggu QR',
+    sessionConnectingBadge: 'Menghubungkan',
+    sessionDisconnectedBadge: 'Terputus',
+    sessionAuthFailedBadge: 'Auth Gagal',
+    sessionSavedBadge: 'Tersimpan',
+    sessionEmptyBadge: 'Kosong',
+    sessionSwitchBtn: 'Gunakan Sesi Ini',
+    sessionActiveNowLabel: 'Sedang Dipakai',
+    sessionConnectBtn: 'Mulai / Tautkan',
+    sessionReconnectBtn: 'Hubungkan Ulang',
+    sessionLogoutBtn: 'Logout',
+    sessionDeleteBtn: 'Reset / Hapus',
+    sessionRenameBtn: 'Ubah Nama',
+    sessionRenamePlaceholder: 'Nama label sesi...',
+    sessionSaveNameBtn: 'Simpan',
+    sessionFailoverTitle: 'Pengalihan Sesi Otomatis',
+    sessionFailoverDismiss: 'Tutup pemberitahuan',
+    sessionDeleteTitle: 'Reset & Hapus Sesi',
+    sessionDeleteDesc: (label) => `Seluruh data login tersimpan untuk "${label}" akan dihapus dari server lokal.`,
+    sessionLogoutTitle: 'Logout Sesi WhatsApp',
+    sessionLogoutDesc: (label) => `Sesi "${label}" akan diputus secara manual tanpa memicu pengalihan otomatis.`,
+    sessionQrTab: 'Kode QR',
+    sessionPairingTab: 'Nomor HP',
+    sessionNoNumber: 'Belum ada nomor tertaut',
+    sessionLastConnectedLabel: 'Terakhir terhubung',
+    sessionSwitchHint: 'Pilih sesi untuk langsung berpindah akun di Semua Alat, Kirim Pesan, dan Pesan Masuk.',
+    sessionAutoFailoverNote: 'Auto-failover aktif: saat akun aktif putus mendadak, sistem otomatis pindah ke akun lain yang siap atau pernah terhubung.',
+    sessionWaitingQrHint: 'Klik "Mulai / Tautkan" untuk memunculkan QR Code atau gunakan tautan nomor HP.',
+    sessionRefreshQr: 'Segarkan QR',
     inboxLoadingTitle: 'WhatsApp Web',
     inboxLoadingDefault: 'Menghubungkan dan memuat data percakapan...',
     inboxChatUnit: 'chat',
@@ -612,6 +701,7 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     navTools: 'All Tools',
     navSend: 'Send Message',
     navInbox: 'Inbox',
+    navSessions: 'Multi Session',
     navFixes: 'Fix Code',
     online: 'Online',
     installPc: 'Install PC',
@@ -726,7 +816,14 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     sendMessageLabel: 'Message',
     sendChars: (n) => `${n} characters`,
     sendMessagePlaceholder: 'Write the message to send to all numbers on the left...',
-    sendDelayNote: 'Messages are sent one by one with a 0.8 second delay between numbers.',
+    sendDelayNote: 'Set a manual delay (seconds) before sending to the next number.',
+    sendDelayLabel: 'Delay per Number (Seconds)',
+    sendDelayUnit: 'sec',
+    sendDelayHint: 'Range 0 – 300 seconds. Example: 5 sec waits 5 seconds before moving to the next number.',
+    sendDelayDynamicNote: (sec) =>
+      sec <= 0
+        ? 'No delay — messages are sent sequentially right away.'
+        : `Messages are sent one by one with a ${sec} second delay between numbers.`,
     sendBtn: 'Send',
     sendBtnCount: (n) => `Send (${n} Numbers)`,
     sendProgressTitle: 'Sequential Send Progress',
@@ -734,7 +831,45 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     sendSent: 'Sent',
     sendFailed: 'Failed',
     sendSending: 'Sending...',
+    sendWaiting: 'Waiting delay',
+    sendWaitingSec: (sec) => `Wait ${sec}s`,
     sendPending: 'Pending',
+    sessionSelectLabel: 'Select WhatsApp Session',
+    sessionsTitle: 'Multi WhatsApp Sessions (Max. 5)',
+    sessionsSubtitle: 'Manage up to 5 separate WhatsApp accounts via QR Code scan or phone number pairing. If the active session drops unexpectedly, the app automatically switches to another previously connected session.',
+    sessionMaxHint: 'Max. 5 isolated sessions',
+    sessionSlotLabel: (n) => `Session ${n}`,
+    sessionActiveBadge: 'Active',
+    sessionConnectedBadge: 'Connected',
+    sessionWaitingQrBadge: 'Waiting QR',
+    sessionConnectingBadge: 'Connecting',
+    sessionDisconnectedBadge: 'Disconnected',
+    sessionAuthFailedBadge: 'Auth Failed',
+    sessionSavedBadge: 'Saved',
+    sessionEmptyBadge: 'Empty',
+    sessionSwitchBtn: 'Use This Session',
+    sessionActiveNowLabel: 'Currently Active',
+    sessionConnectBtn: 'Start / Link',
+    sessionReconnectBtn: 'Reconnect',
+    sessionLogoutBtn: 'Logout',
+    sessionDeleteBtn: 'Reset / Delete',
+    sessionRenameBtn: 'Rename',
+    sessionRenamePlaceholder: 'Session label...',
+    sessionSaveNameBtn: 'Save',
+    sessionFailoverTitle: 'Automatic Session Failover',
+    sessionFailoverDismiss: 'Dismiss notice',
+    sessionDeleteTitle: 'Reset & Delete Session',
+    sessionDeleteDesc: (label) => `All saved login data for "${label}" will be removed from the local server.`,
+    sessionLogoutTitle: 'Logout WhatsApp Session',
+    sessionLogoutDesc: (label) => `Session "${label}" will be logged out manually without triggering auto-failover.`,
+    sessionQrTab: 'QR Code',
+    sessionPairingTab: 'Phone Number',
+    sessionNoNumber: 'No linked number yet',
+    sessionLastConnectedLabel: 'Last connected',
+    sessionSwitchHint: 'Pick a session to switch accounts across All Tools, Send Message, and Inbox.',
+    sessionAutoFailoverNote: 'Auto-failover enabled: on sudden disconnect, the app switches to another ready or previously connected account.',
+    sessionWaitingQrHint: 'Click "Start / Link" to generate a QR Code or use phone number pairing.',
+    sessionRefreshQr: 'Refresh QR',
     inboxLoadingTitle: 'WhatsApp Web',
     inboxLoadingDefault: 'Connecting and loading conversations...',
     inboxChatUnit: 'chats',

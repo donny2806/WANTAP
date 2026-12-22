@@ -26,6 +26,7 @@ import {
   Film,
   Image as ImageIcon,
   Info,
+  Layers,
   Loader2,
   LogOut,
   Menu,
@@ -34,11 +35,13 @@ import {
   MonitorDown,
   Paperclip,
   Pause,
+  Pencil,
   Phone,
   PhoneIncoming,
   PhoneMissed,
   PhoneOutgoing,
   Play,
+  Power,
   QrCode,
   RefreshCw,
   Reply,
@@ -77,11 +80,42 @@ import {
   type Lang,
 } from './i18n';
 
-type PageView = 'tools' | 'send' | 'inbox' | 'fixes';
+type PageView = 'tools' | 'send' | 'inbox' | 'sessions' | 'fixes';
 type ScanType = 'mass' | 'instant' | null;
 type FileFilter = 'semua' | 'server.js' | 'index.html' | 'package.json';
 type StandaloneName = 'server.js' | 'index.html' | 'package.json';
-type SendStatus = 'pending' | 'sending' | 'sent' | 'failed';
+type SendStatus = 'pending' | 'waiting' | 'sending' | 'sent' | 'failed';
+type SessionStatus = 'idle' | 'initializing' | 'qr' | 'ready' | 'disconnected' | 'auth_failure';
+
+interface SessionSnapshot {
+  id: string;
+  slot: number;
+  label: string;
+  phoneDigits: string | null;
+  pushname: string | null;
+  everConnected: boolean;
+  lastConnectedAt: number | null;
+  lastDisconnectedAt: number | null;
+  lastDisconnectReason: string | null;
+  status: SessionStatus;
+  isReady: boolean;
+  isInitializing: boolean;
+  isActive: boolean;
+  hasSavedAuth: boolean;
+  qrCodeUrl: string | null;
+  pairingCode: string | null;
+  pairingPhone: string | null;
+}
+
+interface FailoverNotice {
+  fromSessionId: string;
+  fromLabel: string;
+  toSessionId: string;
+  toLabel: string;
+  toPhone: string | null;
+  reason: string;
+  timestamp: number;
+}
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -94,6 +128,7 @@ interface BulkSendRow {
   formattedNumber: string;
   status: SendStatus;
   detail: string;
+  delayRemainingSec?: number;
 }
 
 interface ScanRow {
@@ -449,11 +484,23 @@ export default function App() {
   // Bulk send state (max 10 numbers, sequential)
   const [sendNumbersInput, setSendNumbersInput] = useState('');
   const [sendMessageText, setSendMessageText] = useState('');
+  const [sendDelaySeconds, setSendDelaySeconds] = useState<number>(3);
   const [isSending, setIsSending] = useState(false);
   const [sendRows, setSendRows] = useState<BulkSendRow[]>([]);
   const [sendTotal, setSendTotal] = useState(0);
   const [sendDoneCount, setSendDoneCount] = useState(0);
   const [sendNotice, setSendNotice] = useState<Notice | null>(null);
+
+  // Multi-session state (up to 5 WhatsApp sessions)
+  const [sessions, setSessions] = useState<SessionSnapshot[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string>('session-1');
+  const [failoverNotice, setFailoverNotice] = useState<FailoverNotice | null>(null);
+  const [sessionLinkTab, setSessionLinkTab] = useState<Record<string, 'qr' | 'phone'>>({});
+  const [sessionPairPhones, setSessionPairPhones] = useState<Record<string, string>>({});
+  const [sessionPairLoading, setSessionPairLoading] = useState<Record<string, boolean>>({});
+  const [sessionPairError, setSessionPairError] = useState<Record<string, string>>({});
+  const [sessionEditingId, setSessionEditingId] = useState<string | null>(null);
+  const [sessionLabelDraft, setSessionLabelDraft] = useState('');
 
   // Fixes view state
   const [fixFilter, setFixFilter] = useState<FileFilter>('semua');
@@ -910,6 +957,76 @@ export default function App() {
       setPairingError(data?.message || 'Gagal meminta kode tautan WhatsApp.');
     });
 
+    socket.on(
+      'sessions_update',
+      (data: { activeSessionId?: string; sessions?: SessionSnapshot[] }) => {
+        if (typeof data?.activeSessionId === 'string' && data.activeSessionId) {
+          setActiveSessionId(data.activeSessionId);
+        }
+        if (Array.isArray(data?.sessions)) {
+          setSessions(
+            data.sessions.map((s) => ({
+              ...s,
+              qrCodeUrl: getSafeQrSrc(s?.qrCodeUrl),
+            })),
+          );
+        }
+      },
+    );
+
+    socket.on('session_qr', (data: { sessionId?: string; qrCodeUrl?: string }) => {
+      const sid = String(data?.sessionId || '');
+      if (!sid) return;
+      const safeQr = getSafeQrSrc(data?.qrCodeUrl);
+      setSessions((prev) =>
+        prev.map((s) => (s.id === sid ? { ...s, qrCodeUrl: safeQr, status: 'qr', isReady: false } : s)),
+      );
+    });
+
+    socket.on(
+      'session_pairing_code',
+      (data: { sessionId?: string; code?: string; phoneNumber?: string }) => {
+        const sid = String(data?.sessionId || '');
+        if (!sid) return;
+        const cleanCode = String(data?.code || '').trim();
+        setSessionPairLoading((prev) => ({ ...prev, [sid]: false }));
+        setSessionPairError((prev) => ({ ...prev, [sid]: '' }));
+        if (cleanCode) {
+          setSessions((prev) =>
+            prev.map((s) =>
+              s.id === sid
+                ? { ...s, pairingCode: cleanCode, pairingPhone: data?.phoneNumber || s.pairingPhone }
+                : s,
+            ),
+          );
+          setSessionLinkTab((prev) => ({ ...prev, [sid]: 'phone' }));
+        }
+      },
+    );
+
+    socket.on('session_pairing_error', (data: { sessionId?: string; message?: string }) => {
+      const sid = String(data?.sessionId || '');
+      const msg = data?.message || 'Gagal meminta kode tautan WhatsApp.';
+      if (sid) {
+        setSessionPairLoading((prev) => ({ ...prev, [sid]: false }));
+        setSessionPairError((prev) => ({ ...prev, [sid]: msg }));
+      }
+    });
+
+    socket.on('session_failover', (data: Partial<FailoverNotice>) => {
+      if (!data?.toSessionId) return;
+      setFailoverNotice({
+        fromSessionId: String(data.fromSessionId || ''),
+        fromLabel: String(data.fromLabel || 'Sesi Sebelumnya'),
+        toSessionId: String(data.toSessionId),
+        toLabel: String(data.toLabel || data.toSessionId),
+        toPhone: data.toPhone ? String(data.toPhone) : null,
+        reason: String(data.reason || 'Terputus mendadak'),
+        timestamp: Date.now(),
+      });
+      setActiveSessionId(String(data.toSessionId));
+    });
+
     socket.on('whatsapp_ready', (data: { message?: string }) => {
       setEngineAvailable(true);
       setIsWhatsAppReady(true);
@@ -1186,13 +1303,21 @@ export default function App() {
         formattedNumber?: string;
         status?: SendStatus;
         detail?: string;
+        delayRemainingSec?: number;
       }) => {
         const seqIndex = Number(data?.index ?? 0);
         const status: SendStatus =
-          data?.status === 'sent' || data?.status === 'failed' || data?.status === 'sending'
+          data?.status === 'sent' ||
+          data?.status === 'failed' ||
+          data?.status === 'sending' ||
+          data?.status === 'waiting'
             ? data.status
             : 'pending';
         const formatted = String(data?.formattedNumber ?? '').replace(/[^0-9]/g, '');
+        const delayRemainingSec =
+          typeof data?.delayRemainingSec === 'number' && Number.isFinite(data.delayRemainingSec)
+            ? data.delayRemainingSec
+            : undefined;
         setSendRows((prev) => {
           const exists = prev.some((r) => r.index === seqIndex);
           const updated: BulkSendRow = {
@@ -1201,6 +1326,7 @@ export default function App() {
             formattedNumber: formatted,
             status,
             detail: String(data?.detail || ''),
+            delayRemainingSec,
           };
           if (exists) {
             return prev.map((r) => (r.index === seqIndex ? updated : r));
@@ -1865,15 +1991,81 @@ export default function App() {
       setSendNotice({ type: 'error', text: 'Belum terhubung ke server Socket.IO.' });
       return;
     }
+    const clampedDelay = Math.max(0, Math.min(300, Math.round(Number(sendDelaySeconds) || 0)));
     socketRef.current?.emit('start_bulk_send', {
       numbers: parsedSendNumbers,
       message: trimmedMessage,
+      delaySeconds: clampedDelay,
     });
   };
 
   const handleCancelBulkSend = () => {
     socketRef.current?.emit('cancel_bulk_send');
   };
+
+  const handleSwitchSession = (sessionId: string, autoStart = true) => {
+    if (!sessionId || !socketRef.current || !isSocketConnected) return;
+    setActiveSessionId(sessionId);
+    setInboxChats([]);
+    setInboxMessages([]);
+    setActiveChatId(null);
+    setInboxCalls([]);
+    socketRef.current.emit('switch_session', { sessionId, autoStart });
+  };
+
+  const handleStartSession = (sessionId: string, forceRestart = false) => {
+    if (!sessionId || !socketRef.current || !isSocketConnected) return;
+    socketRef.current.emit('start_session', { sessionId, forceRestart });
+  };
+
+  const handleSaveSessionLabel = (sessionId: string) => {
+    const trimmed = sessionLabelDraft.trim();
+    if (trimmed && socketRef.current && isSocketConnected) {
+      socketRef.current.emit('rename_session', { sessionId, label: trimmed });
+    }
+    setSessionEditingId(null);
+    setSessionLabelDraft('');
+  };
+
+  const handleRequestSessionPairing = (sessionId: string) => {
+    const raw = (sessionPairPhones[sessionId] || '').trim();
+    const cleaned = cleanAndFormatNumber(raw);
+    if (!cleaned || !/^[1-9][0-9]{6,16}$/.test(cleaned)) {
+      setSessionPairError((prev) => ({ ...prev, [sessionId]: t.pairingInvalidPhone }));
+      return;
+    }
+    if (!socketRef.current || !isSocketConnected) return;
+    setSessionPairError((prev) => ({ ...prev, [sessionId]: '' }));
+    setSessionPairLoading((prev) => ({ ...prev, [sessionId]: true }));
+    socketRef.current.emit('request_session_pairing_code', {
+      sessionId,
+      phoneNumber: raw,
+    });
+  };
+
+  const getSessionStatusInfo = (s: SessionSnapshot) => {
+    if (s.isReady || s.status === 'ready') {
+      return { label: t.sessionConnectedBadge, dot: 'bg-[#00ff66]', badge: 'border-[#00ff66]/50 bg-[#0d2814] text-[#00ff66]' };
+    }
+    if (s.status === 'qr') {
+      return { label: t.sessionWaitingQrBadge, dot: 'bg-amber-400', badge: 'border-amber-400/50 bg-amber-950/50 text-amber-200' };
+    }
+    if (s.isInitializing || s.status === 'initializing') {
+      return { label: t.sessionConnectingBadge, dot: 'bg-sky-400 animate-pulse', badge: 'border-sky-400/50 bg-sky-950/50 text-sky-200' };
+    }
+    if (s.status === 'auth_failure') {
+      return { label: t.sessionAuthFailedBadge, dot: 'bg-red-500', badge: 'border-red-500/50 bg-red-950/50 text-red-200' };
+    }
+    if (s.status === 'disconnected') {
+      return { label: t.sessionDisconnectedBadge, dot: 'bg-red-400', badge: 'border-red-400/40 bg-red-950/40 text-red-200' };
+    }
+    if (s.hasSavedAuth || s.everConnected) {
+      return { label: t.sessionSavedBadge, dot: 'bg-[#6ee7a0]', badge: 'border-[#1e5c31] bg-[#081a0c] text-[#86efac]' };
+    }
+    return { label: t.sessionEmptyBadge, dot: 'bg-zinc-500', badge: 'border-zinc-700 bg-zinc-900/60 text-zinc-400' };
+  };
+
+  const activeSessionObj = sessions.find((s) => s.id === activeSessionId) || null;
 
   const openConfirm = (
     title: string,
@@ -2479,7 +2671,9 @@ export default function App() {
           ? totalUnreadInbox > 0
             ? `${t.navInbox} (${totalUnreadInbox})`
             : t.navInbox
-          : t.navFixes;
+          : activePage === 'sessions'
+            ? t.navSessions
+            : t.navFixes;
 
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-[#18181b] text-[#d1fae5]">
@@ -2542,6 +2736,17 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setActivePage('sessions')}
+                className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  activePage === 'sessions'
+                    ? 'bg-[#00ff66] text-[#031207]'
+                    : 'text-[#86efac] hover:bg-[#0d2814] hover:text-[#ecfdf5]'
+                }`}
+              >
+                {t.navSessions}
+              </button>
+              <button
+                type="button"
                 onClick={() => setActivePage('fixes')}
                 className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                   activePage === 'fixes'
@@ -2585,6 +2790,7 @@ export default function App() {
                         { id: 'tools', label: t.navTools, badge: 0 },
                         { id: 'send', label: t.navSend, badge: 0 },
                         { id: 'inbox', label: t.navInbox, badge: totalUnreadInbox },
+                        { id: 'sessions', label: t.navSessions, badge: 0 },
                         { id: 'fixes', label: t.navFixes, badge: 0 },
                       ] as const
                     ).map((item) => {
@@ -2718,8 +2924,97 @@ export default function App() {
         </header>
 
         <main className="mx-auto w-full max-w-[1440px] flex-1 p-3 sm:p-6">
+          {failoverNotice && (
+            <div className="mb-4 flex flex-col gap-2 rounded-xl border border-amber-500/50 bg-amber-950/50 px-4 py-3 text-xs text-amber-100 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-2.5">
+                <RefreshCw className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                <div className="space-y-0.5">
+                  <div className="font-bold text-amber-200">{t.sessionFailoverTitle}</div>
+                  <div className="leading-relaxed text-amber-100/90">
+                    {lang === 'en'
+                      ? `"${failoverNotice.fromLabel}" disconnected (${failoverNotice.reason}). Switched automatically to "${failoverNotice.toLabel}"${failoverNotice.toPhone ? ` (+${failoverNotice.toPhone})` : ''}.`
+                      : `"${failoverNotice.fromLabel}" terputus (${failoverNotice.reason}). Sistem otomatis berpindah ke "${failoverNotice.toLabel}"${failoverNotice.toPhone ? ` (+${failoverNotice.toPhone})` : ''}.`}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFailoverNotice(null)}
+                aria-label={t.sessionFailoverDismiss}
+                className="self-end rounded-lg border border-amber-400/40 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-900/50 sm:self-center"
+              >
+                {t.close}
+              </button>
+            </div>
+          )}
+
           {activePage === 'tools' ? (
             <div className="space-y-6">
+              {/* Bar Pilih Sesi WhatsApp (Pojok Kanan Atas Halaman Semua Alat) */}
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2 text-xs text-[#6ee7a0]/85">
+                  <Layers className="h-4 w-4 shrink-0 text-[#00ff66]" />
+                  <span>
+                    {activeSessionObj
+                      ? `${activeSessionObj.label}${activeSessionObj.phoneDigits ? ` (+${activeSessionObj.phoneDigits})` : ''}`
+                      : activeSessionId}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActivePage('sessions')}
+                    className="ml-1 font-semibold text-[#00ff66] underline-offset-2 hover:underline"
+                  >
+                    {t.navSessions}
+                  </button>
+                </div>
+                <div className="flex items-center justify-end gap-2 self-end sm:self-auto">
+                  <label
+                    htmlFor="tools-session-select"
+                    className="whitespace-nowrap text-[11px] font-semibold text-[#86efac]"
+                  >
+                    {t.sessionSelectLabel}:
+                  </label>
+                  <select
+                    id="tools-session-select"
+                    value={activeSessionId}
+                    disabled={!isSocketConnected}
+                    onChange={(e) => handleSwitchSession(e.target.value, true)}
+                    className="matrix-input min-w-[205px] max-w-[280px] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#ecfdf5] disabled:opacity-50"
+                  >
+                    {(sessions.length > 0
+                      ? sessions
+                      : [1, 2, 3, 4, 5].map((n) => ({
+                          id: `session-${n}`,
+                          slot: n,
+                          label: t.sessionSlotLabel(n),
+                          phoneDigits: null,
+                          pushname: null,
+                          everConnected: false,
+                          lastConnectedAt: null,
+                          lastDisconnectedAt: null,
+                          lastDisconnectReason: null,
+                          status: 'idle' as SessionStatus,
+                          isReady: false,
+                          isInitializing: false,
+                          isActive: n === 1,
+                          hasSavedAuth: false,
+                          qrCodeUrl: null,
+                          pairingCode: null,
+                          pairingPhone: null,
+                        }))
+                    ).map((s) => {
+                      const info = getSessionStatusInfo(s);
+                      const phonePart = s.phoneDigits ? ` · +${s.phoneDigits}` : '';
+                      return (
+                        <option key={s.id} value={s.id} className="bg-[#040c06] text-[#ecfdf5]">
+                          {`${s.label}${phonePart} (${info.label})`}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              </div>
+
               {/* Bar Status Koneksi, QR Code (Diperbesar & Tengah di Mobile), serta Tautan Nomor HP */}
               <section className="matrix-panel rounded-xl p-5">
                 {!isWhatsAppReady && (
@@ -3983,9 +4278,58 @@ export default function App() {
                       placeholder={t.sendMessagePlaceholder}
                       className="matrix-input w-full flex-1 resize-y rounded-lg p-3.5 text-xs leading-relaxed disabled:opacity-60"
                     />
-                    <p className="text-[11px] text-[#6ee7a0]/70">
-                      {t.sendDelayNote}
-                    </p>
+                    <div className="rounded-lg border border-[#184a27] bg-[#040c06] p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label
+                          htmlFor="bulk-send-delay"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#86efac]"
+                        >
+                          <Clock className="h-3.5 w-3.5 text-[#00ff66]" />
+                          {t.sendDelayLabel}
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            id="bulk-send-delay"
+                            type="number"
+                            min={0}
+                            max={300}
+                            step={1}
+                            disabled={isSending}
+                            value={sendDelaySeconds}
+                            onChange={(e) => {
+                              const parsed = parseInt(e.target.value, 10);
+                              if (Number.isNaN(parsed)) {
+                                setSendDelaySeconds(0);
+                              } else {
+                                setSendDelaySeconds(Math.max(0, Math.min(300, parsed)));
+                              }
+                            }}
+                            className="matrix-input w-20 rounded-md px-2.5 py-1 text-center text-xs font-bold text-[#00ff66] tabular-nums disabled:opacity-60"
+                          />
+                          <span className="text-[11px] font-medium text-[#6ee7a0]/80">{t.sendDelayUnit}</span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[0, 3, 5, 10, 30].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            disabled={isSending}
+                            onClick={() => setSendDelaySeconds(preset)}
+                            className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold tabular-nums transition-colors disabled:opacity-50 ${
+                              sendDelaySeconds === preset
+                                ? 'border-[#00ff66] bg-[#00ff66] text-[#031207]'
+                                : 'border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]'
+                            }`}
+                          >
+                            {preset}{lang === 'en' ? 's' : 'd'}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-[11px] text-[#6ee7a0]/75">
+                        {t.sendDelayDynamicNote(sendDelaySeconds)}
+                      </p>
+                    </div>
                   </div>
                 </div>
 
@@ -4092,7 +4436,9 @@ export default function App() {
                                       ? 'text-red-400'
                                       : row.status === 'sending'
                                         ? 'text-amber-300'
-                                        : 'text-[#6ee7a0]/70'
+                                        : row.status === 'waiting'
+                                          ? 'text-sky-300'
+                                          : 'text-[#6ee7a0]/70'
                                 }`}
                               >
                                 {row.status === 'sent'
@@ -4101,7 +4447,11 @@ export default function App() {
                                     ? t.sendFailed
                                     : row.status === 'sending'
                                       ? t.sendSending
-                                      : t.sendPending}
+                                      : row.status === 'waiting'
+                                        ? typeof row.delayRemainingSec === 'number'
+                                          ? t.sendWaitingSec(row.delayRemainingSec)
+                                          : t.sendWaiting
+                                        : t.sendPending}
                               </td>
                               <td className="px-3 py-2 text-[#a7f3d0]/80">{row.detail}</td>
                             </tr>
@@ -5430,6 +5780,348 @@ export default function App() {
                     )}
                   </section>
                 </div>
+              </div>
+            </div>
+          ) : activePage === 'sessions' ? (
+            /* Halaman Multi Sesi WhatsApp (Maks. 5 Sesi + Auto Failover) */
+            <div className="space-y-5">
+              <section className="matrix-panel rounded-xl p-5 sm:p-6 space-y-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <h2 className="flex items-center gap-2 text-lg font-bold text-[#00ff66]">
+                      <Layers className="h-5 w-5" />
+                      {t.sessionsTitle}
+                    </h2>
+                    <p className="mt-1 text-xs leading-relaxed text-[#6ee7a0]/85 max-w-3xl">
+                      {t.sessionsSubtitle}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <span className="rounded-lg border border-[#1e5c31] bg-[#040c06] px-3 py-1.5 text-[11px] font-semibold text-[#86efac] tabular-nums">
+                      {sessions.filter((s) => s.isReady).length} / 5 {t.sessionConnectedBadge}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!isSocketConnected}
+                      onClick={() => socketRef.current?.emit('get_sessions')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-semibold text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66] disabled:opacity-40"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      {t.refreshQr}
+                    </button>
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[#1a522b] bg-[#040c06] px-3.5 py-2.5 text-[11px] text-[#a7f3d0]/85 flex flex-wrap items-center justify-between gap-2">
+                  <span>{t.sessionAutoFailoverNote}</span>
+                  <span className="text-[#00ff66] font-semibold">{t.sessionMaxHint}</span>
+                </div>
+              </section>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {(sessions.length > 0
+                  ? sessions
+                  : [1, 2, 3, 4, 5].map((n) => ({
+                      id: `session-${n}`,
+                      slot: n,
+                      label: t.sessionSlotLabel(n),
+                      phoneDigits: null,
+                      pushname: null,
+                      everConnected: false,
+                      lastConnectedAt: null,
+                      lastDisconnectedAt: null,
+                      lastDisconnectReason: null,
+                      status: 'idle' as SessionStatus,
+                      isReady: false,
+                      isInitializing: false,
+                      isActive: n === 1,
+                      hasSavedAuth: false,
+                      qrCodeUrl: null,
+                      pairingCode: null,
+                      pairingPhone: null,
+                    }))
+                ).map((s) => {
+                  const statusInfo = getSessionStatusInfo(s);
+                  const isActive = s.id === activeSessionId || s.isActive;
+                  const tab = sessionLinkTab[s.id] || 'qr';
+                  const isEditing = sessionEditingId === s.id;
+                  const pairPhoneVal = sessionPairPhones[s.id] ?? s.pairingPhone ?? '';
+                  const pairLoadingVal = Boolean(sessionPairLoading[s.id]);
+                  const pairErrVal = sessionPairError[s.id] || '';
+                  const lastConnStr = s.lastConnectedAt
+                    ? new Date(s.lastConnectedAt).toLocaleString(lang === 'en' ? 'en-US' : 'id-ID', {
+                        day: '2-digit',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : null;
+
+                  return (
+                    <article
+                      key={s.id}
+                      className={`matrix-panel flex flex-col gap-4 rounded-xl p-4 sm:p-5 transition-colors ${
+                        isActive ? '!border-[#00ff66] shadow-[0_0_24px_rgba(0,255,102,0.12)]' : ''
+                      }`}
+                    >
+                      {/* Header Kartu Sesi */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#6ee7a0]/70 tabular-nums">
+                              #{s.slot}
+                            </span>
+                            {isActive && (
+                              <span className="rounded-md bg-[#00ff66] px-1.5 py-0.5 text-[10px] font-bold text-[#031207]">
+                                {t.sessionActiveBadge}
+                              </span>
+                            )}
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${statusInfo.badge}`}
+                            >
+                              <span className={`h-1.5 w-1.5 rounded-full ${statusInfo.dot}`} />
+                              {statusInfo.label}
+                            </span>
+                          </div>
+
+                          {isEditing ? (
+                            <div className="flex items-center gap-1.5 pt-1">
+                              <input
+                                type="text"
+                                value={sessionLabelDraft}
+                                onChange={(e) => setSessionLabelDraft(e.target.value)}
+                                placeholder={t.sessionRenamePlaceholder}
+                                maxLength={40}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') handleSaveSessionLabel(s.id);
+                                  if (e.key === 'Escape') setSessionEditingId(null);
+                                }}
+                                className="matrix-input min-w-0 flex-1 rounded-md px-2 py-1 text-xs font-semibold"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleSaveSessionLabel(s.id)}
+                                className="rounded-md bg-[#00ff66] px-2.5 py-1 text-[11px] font-bold text-[#031207]"
+                              >
+                                {t.sessionSaveNameBtn}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1.5">
+                              <h3 className="truncate text-sm font-bold text-[#ecfdf5]">{s.label}</h3>
+                              <button
+                                type="button"
+                                title={t.sessionRenameBtn}
+                                disabled={!isSocketConnected}
+                                onClick={() => {
+                                  setSessionEditingId(s.id);
+                                  setSessionLabelDraft(s.label);
+                                }}
+                                className="rounded p-1 text-[#6ee7a0]/70 hover:bg-[#0d2814] hover:text-[#00ff66] disabled:opacity-40"
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </button>
+                            </div>
+                          )}
+
+                          <div className="text-xs text-[#86efac] tabular-nums">
+                            {s.phoneDigits ? `+${s.phoneDigits}` : t.sessionNoNumber}
+                            {s.pushname ? ` · ${s.pushname}` : ''}
+                          </div>
+                          {lastConnStr && (
+                            <div className="text-[10.5px] text-[#6ee7a0]/65">
+                              {t.sessionLastConnectedLabel}: {lastConnStr}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Panel Autentikasi QR / Nomor HP untuk sesi yang belum ready */}
+                      {!s.isReady ? (
+                        <div className="rounded-lg border border-[#184a27] bg-[#040c06] p-3 space-y-3">
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSessionLinkTab((prev) => ({ ...prev, [s.id]: 'qr' }))}
+                              className={`flex-1 inline-flex items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                                tab === 'qr'
+                                  ? 'bg-[#00ff66] text-[#031207]'
+                                  : 'border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]'
+                              }`}
+                            >
+                              <QrCode className="h-3 w-3" />
+                              {t.sessionQrTab}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSessionLinkTab((prev) => ({ ...prev, [s.id]: 'phone' }))}
+                              className={`flex-1 inline-flex items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                                tab === 'phone'
+                                  ? 'bg-[#00ff66] text-[#031207]'
+                                  : 'border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]'
+                              }`}
+                            >
+                              <Smartphone className="h-3 w-3" />
+                              {t.sessionPairingTab}
+                            </button>
+                          </div>
+
+                          {tab === 'qr' ? (
+                            <div className="flex flex-col items-center justify-center gap-2 py-1">
+                              {s.qrCodeUrl ? (
+                                <img
+                                  src={s.qrCodeUrl}
+                                  alt={`QR ${s.label}`}
+                                  className="h-44 w-44 rounded-lg bg-white p-1.5 shadow"
+                                />
+                              ) : s.isInitializing ? (
+                                <div className="flex h-36 w-full flex-col items-center justify-center gap-2 text-center text-[11px] text-[#86efac]">
+                                  <Loader2 className="h-6 w-6 animate-spin text-[#00ff66]" />
+                                  <span>{t.sessionConnectingBadge}...</span>
+                                </div>
+                              ) : (
+                                <div className="flex h-28 w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#1e5c31] px-3 text-center text-[11px] text-[#6ee7a0]/75">
+                                  <QrCode className="h-6 w-6 text-[#6ee7a0]/50" />
+                                  <span>{t.sessionWaitingQrHint}</span>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="space-y-2">
+                              <input
+                                type="tel"
+                                value={pairPhoneVal}
+                                disabled={pairLoadingVal}
+                                onChange={(e) =>
+                                  setSessionPairPhones((prev) => ({ ...prev, [s.id]: e.target.value }))
+                                }
+                                placeholder={t.pairingPhonePlaceholder}
+                                className="matrix-input w-full rounded-md px-2.5 py-2 text-xs tabular-nums"
+                              />
+                              <button
+                                type="button"
+                                disabled={!isSocketConnected || pairLoadingVal || engineAvailable === false}
+                                onClick={() => handleRequestSessionPairing(s.id)}
+                                className="w-full inline-flex items-center justify-center gap-1.5 rounded-md bg-[#00ff66] px-3 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:opacity-40"
+                              >
+                                {pairLoadingVal ? (
+                                  <>
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    {t.pairingGettingCode}
+                                  </>
+                                ) : (
+                                  t.pairingGetCode
+                                )}
+                              </button>
+                              {pairErrVal && (
+                                <p className="text-[11px] text-red-400">{pairErrVal}</p>
+                              )}
+                              {s.pairingCode && (
+                                <div className="rounded-md border border-[#00ff66]/50 bg-[#07180b] p-2.5 text-center space-y-1">
+                                  <div className="text-[10px] text-[#a7f3d0]">{t.pairingCodeLabel}</div>
+                                  <button
+                                    type="button"
+                                    onClick={() => copyText(`pair-${s.id}`, s.pairingCode || '')}
+                                    className="font-mono text-lg font-extrabold tracking-[0.18em] text-[#00ff66] hover:underline"
+                                  >
+                                    {s.pairingCode.length === 8 && !s.pairingCode.includes('-')
+                                      ? `${s.pairingCode.slice(0, 4)}-${s.pairingCode.slice(4)}`
+                                      : s.pairingCode}
+                                  </button>
+                                  <div className="text-[10px] text-[#6ee7a0]/75">
+                                    {copiedKey === `pair-${s.id}` ? t.copied : t.copy}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between rounded-lg border border-[#00ff66]/35 bg-[#06180a] px-3 py-3 text-xs text-[#a7f3d0]">
+                          <span className="inline-flex items-center gap-2 font-semibold text-[#00ff66]">
+                            <Check className="h-4 w-4" />
+                            {t.qrConnected}
+                          </span>
+                          <span className="text-[11px] tabular-nums">
+                            {s.phoneDigits ? `+${s.phoneDigits}` : s.pushname || 'WhatsApp'}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Tombol Aksi Sesi */}
+                      <div className="mt-auto flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={isActive || !isSocketConnected}
+                          onClick={() => handleSwitchSession(s.id, true)}
+                          className={`flex-1 min-w-[120px] inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors ${
+                            isActive
+                              ? 'border border-[#00ff66]/40 bg-[#0d2814] text-[#00ff66] cursor-default'
+                              : 'bg-[#00ff66] text-[#031207] hover:bg-[#34ff85] disabled:opacity-40'
+                          }`}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          {isActive ? t.sessionActiveNowLabel : t.sessionSwitchBtn}
+                        </button>
+
+                        {!s.isReady && (
+                          <button
+                            type="button"
+                            disabled={!isSocketConnected || engineAvailable === false}
+                            onClick={() => handleStartSession(s.id, s.status === 'qr' || s.status === 'disconnected')}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-2 text-xs font-semibold text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66] disabled:opacity-40"
+                          >
+                            <Power className="h-3.5 w-3.5" />
+                            {s.status === 'qr'
+                              ? t.sessionRefreshQr
+                              : s.hasSavedAuth || s.status === 'disconnected'
+                                ? t.sessionReconnectBtn
+                                : t.sessionConnectBtn}
+                          </button>
+                        )}
+
+                        {s.isReady && (
+                          <button
+                            type="button"
+                            disabled={!isSocketConnected}
+                            onClick={() =>
+                              openConfirm(
+                                t.sessionLogoutTitle,
+                                t.sessionLogoutDesc(s.label),
+                                t.sessionLogoutBtn,
+                                () => socketRef.current?.emit('logout_session', { sessionId: s.id }),
+                                true,
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-950/50 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-900/60 disabled:opacity-40"
+                          >
+                            <LogOut className="h-3.5 w-3.5" />
+                            {t.sessionLogoutBtn}
+                          </button>
+                        )}
+
+                        {(s.hasSavedAuth || s.everConnected || s.qrCodeUrl || s.isReady) && (
+                          <button
+                            type="button"
+                            disabled={!isSocketConnected}
+                            title={t.sessionDeleteBtn}
+                            onClick={() =>
+                              openConfirm(
+                                t.sessionDeleteTitle,
+                                t.sessionDeleteDesc(s.label),
+                                t.sessionDeleteBtn,
+                                () => socketRef.current?.emit('delete_session', { sessionId: s.id }),
+                                true,
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/50 bg-red-950/50 px-2.5 py-2 text-xs font-semibold text-red-200 hover:bg-red-900/60 disabled:opacity-40"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             </div>
           ) : (

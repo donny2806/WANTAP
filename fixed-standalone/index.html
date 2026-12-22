@@ -105,6 +105,7 @@
           <button id="tabToolsBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#00ff66] text-[#031207] whitespace-nowrap">Semua Alat</button>
           <button id="tabSendBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap">Kirim Pesan</button>
           <button id="tabInboxBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap">Pesan Masuk</button>
+          <button id="tabSessionsBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap">Multi Sesi</button>
         </nav>
         <button id="mobileMenuBtn" type="button" aria-expanded="false" aria-controls="mobileDropdownMenu"
           class="md:hidden min-h-[38px] inline-flex items-center gap-2 rounded-lg border border-[#1e5c31] bg-[#07150a] px-3 py-1.5 text-xs font-semibold text-[#86efac] hover:border-[#00ff66]">
@@ -125,6 +126,7 @@
           <button id="mTabToolsBtn" type="button" class="w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg bg-[#00ff66] text-[#031207]">Semua Alat</button>
           <button id="mTabSendBtn" type="button" class="w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg text-[#86efac] bg-[#07150a] hover:bg-[#0d2814]">Kirim Pesan</button>
           <button id="mTabInboxBtn" type="button" class="w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg text-[#86efac] bg-[#07150a] hover:bg-[#0d2814]">Pesan Masuk</button>
+          <button id="mTabSessionsBtn" type="button" class="w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg text-[#86efac] bg-[#07150a] hover:bg-[#0d2814]">Multi Sesi</button>
         </div>
         <div class="flex items-center justify-between gap-3 pt-2 border-t border-[#184a27]/70">
           <div class="inline-flex items-center rounded-lg border border-[#1e5c31] bg-[#07150a] p-0.5 text-[11px] font-bold" role="group" aria-label="Language">
@@ -137,8 +139,29 @@
     </header>
 
     <main class="max-w-[1440px] w-full mx-auto p-4 sm:p-6 space-y-6 flex-1">
+      <!-- Banner Auto-Failover -->
+      <div id="failoverNoticeBanner" class="hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-amber-500/50 bg-amber-950/50 px-4 py-3 text-xs text-amber-100">
+        <div class="space-y-0.5">
+          <div id="failoverNoticeTitle" class="font-bold text-amber-200">Pengalihan Sesi Otomatis</div>
+          <div id="failoverNoticeText" class="text-amber-100/90 leading-relaxed"></div>
+        </div>
+        <button id="failoverNoticeCloseBtn" type="button" class="self-end sm:self-center rounded-lg border border-amber-400/40 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-900/50">Tutup</button>
+      </div>
+
+      <!-- Bar Pilih Sesi WhatsApp (Pojok Kanan Atas Semua Alat) -->
+      <div id="toolsSessionBar" class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+        <div class="flex items-center gap-2 text-xs text-[#6ee7a0]/85">
+          <span id="activeSessionSummaryLabel" class="font-medium">Sesi 1</span>
+          <button id="openSessionsTabLink" type="button" class="font-semibold text-[#00ff66] hover:underline">Multi Sesi</button>
+        </div>
+        <div class="flex items-center justify-end gap-2 self-end sm:self-auto">
+          <label for="toolsSessionSelect" id="toolsSessionSelectLabel" class="whitespace-nowrap text-[11px] font-semibold text-[#86efac]">Pilih Sesi WhatsApp:</label>
+          <select id="toolsSessionSelect" class="matrix-input min-w-[200px] max-w-[280px] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#ecfdf5]"></select>
+        </div>
+      </div>
+
       <!-- Bar Status Koneksi, QR Code (Diperbesar & Tengah di Mobile), serta Tautan Nomor HP -->
-      <section class="matrix-panel rounded-xl p-5">
+      <section id="connectionPanelSection" class="matrix-panel rounded-xl p-5">
         <div id="linkMethodTabs" class="mb-4 flex flex-wrap items-center justify-center md:justify-start gap-2 border-b border-[#184a27] pb-3">
           <button id="linkMethodQrBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-[#00ff66] text-[#031207] transition-colors">
             Scan QR Code
@@ -515,6 +538,24 @@
             </div>
             <textarea id="bulkSendMessage" rows="10" placeholder="Tulis pesan yang ingin dikirim ke semua nomor..."
               class="matrix-input w-full flex-1 p-3.5 text-xs rounded-lg resize-y"></textarea>
+            <div class="rounded-lg border border-[#184a27] bg-[#040c06] p-3 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label for="bulkSendDelaySeconds" id="bulkSendDelayLabel" class="text-xs font-semibold text-[#86efac]">Jeda Waktu per Nomor (Detik)</label>
+                <div class="flex items-center gap-1.5">
+                  <input id="bulkSendDelaySeconds" type="number" min="0" max="300" step="1" value="3"
+                    class="matrix-input w-20 rounded-md px-2.5 py-1 text-center text-xs font-bold text-[#00ff66] tabular-nums" />
+                  <span id="bulkSendDelayUnit" class="text-[11px] text-[#6ee7a0]/80">detik</span>
+                </div>
+              </div>
+              <div id="bulkSendDelayPresets" class="flex flex-wrap gap-1.5">
+                <button type="button" data-delay="0" class="delay-preset-btn rounded-md border border-[#1e5c31] bg-[#081a0c] px-2.5 py-1 text-[11px] font-semibold text-[#86efac] hover:border-[#00ff66] tabular-nums">0d</button>
+                <button type="button" data-delay="3" class="delay-preset-btn rounded-md border border-[#00ff66] bg-[#00ff66] px-2.5 py-1 text-[11px] font-semibold text-[#031207] tabular-nums">3d</button>
+                <button type="button" data-delay="5" class="delay-preset-btn rounded-md border border-[#1e5c31] bg-[#081a0c] px-2.5 py-1 text-[11px] font-semibold text-[#86efac] hover:border-[#00ff66] tabular-nums">5d</button>
+                <button type="button" data-delay="10" class="delay-preset-btn rounded-md border border-[#1e5c31] bg-[#081a0c] px-2.5 py-1 text-[11px] font-semibold text-[#86efac] hover:border-[#00ff66] tabular-nums">10d</button>
+                <button type="button" data-delay="30" class="delay-preset-btn rounded-md border border-[#1e5c31] bg-[#081a0c] px-2.5 py-1 text-[11px] font-semibold text-[#86efac] hover:border-[#00ff66] tabular-nums">30d</button>
+              </div>
+              <p id="bulkSendDelayNote" class="text-[11px] text-[#6ee7a0]/75">Pesan dikirim satu per satu dengan jeda 3 detik antar nomor.</p>
+            </div>
           </div>
         </div>
 
@@ -701,6 +742,25 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <!-- Tab: Multi Sesi WhatsApp (Maks. 5 Sesi + Auto Failover) -->
+      <section id="sessionsSection" class="hidden space-y-5">
+        <div class="matrix-panel rounded-xl p-5 sm:p-6 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+            <div>
+              <h2 id="sessionsTitleHeading" class="text-lg font-bold text-[#00ff66]">Multi Sesi WhatsApp (Maks. 5 Sesi)</h2>
+              <p id="sessionsSubtitleText" class="mt-1 text-xs leading-relaxed text-[#6ee7a0]/85 max-w-3xl">
+                Kelola hingga 5 akun WhatsApp berbeda menggunakan scan QR Code atau tautan nomor HP. Jika sesi aktif terputus mendadak, aplikasi otomatis berpindah ke sesi lain yang pernah terhubung.
+              </p>
+            </div>
+            <div class="flex shrink-0 items-center gap-2">
+              <span id="sessionsConnectedBadge" class="rounded-lg border border-[#1e5c31] bg-[#040c06] px-3 py-1.5 text-[11px] font-semibold text-[#86efac] tabular-nums">0 / 5 Terhubung</span>
+              <button id="refreshSessionsBtn" type="button" class="rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-semibold text-[#86efac] hover:border-[#00ff66]">Segarkan</button>
+            </div>
+          </div>
+        </div>
+        <div id="sessionsGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
       </section>
     </main>
   </div>
@@ -1251,20 +1311,32 @@
       closeMobileMenu();
       const showSend = tab === 'send';
       const showInbox = tab === 'inbox';
-      byId('toolsSection').classList.toggle('hidden', showSend || showInbox);
+      const showSessions = tab === 'sessions';
+      const showTools = !showSend && !showInbox && !showSessions;
+      byId('toolsSection').classList.toggle('hidden', !showTools);
+      if (byId('toolsSessionBar')) byId('toolsSessionBar').classList.toggle('hidden', !showTools);
+      if (byId('connectionPanelSection')) byId('connectionPanelSection').classList.toggle('hidden', showSessions || showInbox);
       byId('sendSection').classList.toggle('hidden', !showSend);
       byId('inboxSection').classList.toggle('hidden', !showInbox);
+      if (byId('sessionsSection')) byId('sessionsSection').classList.toggle('hidden', !showSessions);
       const activeCls = 'px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#00ff66] text-[#031207] whitespace-nowrap';
       const idleCls = 'px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap';
-      byId('tabToolsBtn').className = (!showSend && !showInbox) ? activeCls : idleCls;
+      byId('tabToolsBtn').className = showTools ? activeCls : idleCls;
       byId('tabSendBtn').className = showSend ? activeCls : idleCls;
       byId('tabInboxBtn').className = showInbox ? activeCls : idleCls;
+      if (byId('tabSessionsBtn')) byId('tabSessionsBtn').className = showSessions ? activeCls : idleCls;
 
       const mActiveCls = 'w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg bg-[#00ff66] text-[#031207]';
       const mIdleCls = 'w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg text-[#86efac] bg-[#07150a] hover:bg-[#0d2814]';
-      byId('mTabToolsBtn').className = (!showSend && !showInbox) ? mActiveCls : mIdleCls;
+      byId('mTabToolsBtn').className = showTools ? mActiveCls : mIdleCls;
       byId('mTabSendBtn').className = showSend ? mActiveCls : mIdleCls;
       byId('mTabInboxBtn').className = showInbox ? mActiveCls : mIdleCls;
+      if (byId('mTabSessionsBtn')) byId('mTabSessionsBtn').className = showSessions ? mActiveCls : mIdleCls;
+
+      if (showSessions) {
+        if (isSocketConnected) socket.emit('get_sessions');
+        renderSessionsManager();
+      }
 
       if (showInbox) {
         updateMobileInboxPaneVisibility();
@@ -1283,9 +1355,30 @@
     byId('tabToolsBtn').addEventListener('click', () => switchTab('tools'));
     byId('tabSendBtn').addEventListener('click', () => switchTab('send'));
     byId('tabInboxBtn').addEventListener('click', () => switchTab('inbox'));
+    if (byId('tabSessionsBtn')) byId('tabSessionsBtn').addEventListener('click', () => switchTab('sessions'));
     byId('mTabToolsBtn').addEventListener('click', () => switchTab('tools'));
     byId('mTabSendBtn').addEventListener('click', () => switchTab('send'));
     byId('mTabInboxBtn').addEventListener('click', () => switchTab('inbox'));
+    if (byId('mTabSessionsBtn')) byId('mTabSessionsBtn').addEventListener('click', () => switchTab('sessions'));
+    if (byId('openSessionsTabLink')) byId('openSessionsTabLink').addEventListener('click', () => switchTab('sessions'));
+    if (byId('failoverNoticeCloseBtn')) {
+      byId('failoverNoticeCloseBtn').addEventListener('click', () => {
+        byId('failoverNoticeBanner').classList.add('hidden');
+      });
+    }
+    if (byId('refreshSessionsBtn')) {
+      byId('refreshSessionsBtn').addEventListener('click', () => {
+        if (isSocketConnected) socket.emit('get_sessions');
+      });
+    }
+    if (byId('toolsSessionSelect')) {
+      byId('toolsSessionSelect').addEventListener('change', (e) => {
+        const sid = e.target.value;
+        if (!sid || !isSocketConnected) return;
+        activeSessionIdState = sid;
+        socket.emit('switch_session', { sessionId: sid, autoStart: true });
+      });
+    }
 
     function getBulkNumbers() {
       return byId('bulkSendNumbers').value.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -1365,12 +1458,342 @@
       }
 
       const tdStatus = tr.querySelector('[data-col="status"]');
-      const labelMap = { pending: 'Menunggu', sending: 'Mengirim...', sent: 'Terkirim', failed: 'Gagal' };
-      const colorMap = { pending: 'text-[#6ee7a0]/70', sending: 'text-amber-300', sent: 'text-[#00ff66]', failed: 'text-red-400' };
-      tdStatus.textContent = labelMap[status] || 'Menunggu';
+      const isEnglish = isEn();
+      const labelMap = {
+        pending: isEnglish ? 'Pending' : 'Menunggu',
+        waiting: isEnglish ? 'Waiting delay' : 'Menunggu jeda',
+        sending: isEnglish ? 'Sending...' : 'Mengirim...',
+        sent: isEnglish ? 'Sent' : 'Terkirim',
+        failed: isEnglish ? 'Failed' : 'Gagal',
+      };
+      const colorMap = {
+        pending: 'text-[#6ee7a0]/70',
+        waiting: 'text-sky-300',
+        sending: 'text-amber-300',
+        sent: 'text-[#00ff66]',
+        failed: 'text-red-400',
+      };
+      tdStatus.textContent =
+        status === 'waiting' && typeof arguments[5] === 'number'
+          ? (isEnglish ? `Wait ${arguments[5]}s` : `Jeda ${arguments[5]}d`)
+          : (labelMap[status] || (isEnglish ? 'Pending' : 'Menunggu'));
       tdStatus.className = `py-2 px-3 text-xs font-semibold ${colorMap[status] || 'text-[#6ee7a0]/70'}`;
 
       tr.querySelector('[data-col="detail"]').textContent = detailText || '';
+    }
+
+    // --- Multi-Session State & Safe DOM Renderer ---
+    let sessionsListState = [];
+    let activeSessionIdState = 'session-1';
+    const sessionLinkTabs = {};
+    const sessionPairPhoneDrafts = {};
+    const sessionPairLoadingMap = {};
+    const sessionPairErrorMap = {};
+
+    function getSessionStatusDisplay(s) {
+      const en = isEn();
+      if (s.isReady || s.status === 'ready') return { label: en ? 'Connected' : 'Terhubung', dot: 'bg-[#00ff66]', cls: 'border-[#00ff66]/50 bg-[#0d2814] text-[#00ff66]' };
+      if (s.status === 'qr') return { label: en ? 'Waiting QR' : 'Menunggu QR', dot: 'bg-amber-400', cls: 'border-amber-400/50 bg-amber-950/50 text-amber-200' };
+      if (s.isInitializing || s.status === 'initializing') return { label: en ? 'Connecting' : 'Menghubungkan', dot: 'bg-sky-400', cls: 'border-sky-400/50 bg-sky-950/50 text-sky-200' };
+      if (s.status === 'auth_failure') return { label: en ? 'Auth Failed' : 'Auth Gagal', dot: 'bg-red-500', cls: 'border-red-500/50 bg-red-950/50 text-red-200' };
+      if (s.status === 'disconnected') return { label: en ? 'Disconnected' : 'Terputus', dot: 'bg-red-400', cls: 'border-red-400/40 bg-red-950/40 text-red-200' };
+      if (s.hasSavedAuth || s.everConnected) return { label: en ? 'Saved' : 'Tersimpan', dot: 'bg-[#6ee7a0]', cls: 'border-[#1e5c31] bg-[#081a0c] text-[#86efac]' };
+      return { label: en ? 'Empty' : 'Kosong', dot: 'bg-zinc-500', cls: 'border-zinc-700 bg-zinc-900/60 text-zinc-400' };
+    }
+
+    function getEffectiveSessions() {
+      if (Array.isArray(sessionsListState) && sessionsListState.length > 0) return sessionsListState;
+      return [1, 2, 3, 4, 5].map((n) => ({
+        id: `session-${n}`,
+        slot: n,
+        label: isEn() ? `Session ${n}` : `Sesi ${n}`,
+        phoneDigits: null,
+        pushname: null,
+        everConnected: false,
+        lastConnectedAt: null,
+        status: 'idle',
+        isReady: false,
+        isInitializing: false,
+        isActive: n === 1,
+        hasSavedAuth: false,
+        qrCodeUrl: null,
+        pairingCode: null,
+        pairingPhone: null,
+      }));
+    }
+
+    function renderToolsSessionDropdown() {
+      const select = byId('toolsSessionSelect');
+      if (!select) return;
+      const list = getEffectiveSessions();
+      select.textContent = '';
+      list.forEach((s) => {
+        const opt = document.createElement('option');
+        opt.value = s.id;
+        opt.className = 'bg-[#040c06] text-[#ecfdf5]';
+        const info = getSessionStatusDisplay(s);
+        const phone = s.phoneDigits ? ` · +${s.phoneDigits}` : '';
+        opt.textContent = `${s.label}${phone} (${info.label})`;
+        if (s.id === activeSessionIdState) opt.selected = true;
+        select.appendChild(opt);
+      });
+      const activeObj = list.find((s) => s.id === activeSessionIdState);
+      const summary = byId('activeSessionSummaryLabel');
+      if (summary) {
+        summary.textContent = activeObj
+          ? `${activeObj.label}${activeObj.phoneDigits ? ` (+${activeObj.phoneDigits})` : ''}`
+          : activeSessionIdState;
+      }
+      const badge = byId('sessionsConnectedBadge');
+      if (badge) {
+        const readyCount = list.filter((s) => s.isReady).length;
+        badge.textContent = isEn() ? `${readyCount} / 5 Connected` : `${readyCount} / 5 Terhubung`;
+      }
+    }
+
+    function renderSessionsManager() {
+      renderToolsSessionDropdown();
+      const grid = byId('sessionsGrid');
+      if (!grid) return;
+      const en = isEn();
+      grid.textContent = '';
+      const list = getEffectiveSessions();
+      list.forEach((s) => {
+        const info = getSessionStatusDisplay(s);
+        const isActive = s.id === activeSessionIdState || s.isActive;
+        const tab = sessionLinkTabs[s.id] || 'qr';
+
+        const card = document.createElement('article');
+        card.className = `matrix-panel flex flex-col gap-3.5 rounded-xl p-4 sm:p-5 ${isActive ? '!border-[#00ff66]' : ''}`;
+
+        // Header
+        const head = document.createElement('div');
+        head.className = 'space-y-1.5';
+        const badges = document.createElement('div');
+        badges.className = 'flex flex-wrap items-center gap-1.5';
+        const slotEl = document.createElement('span');
+        slotEl.className = 'text-[10px] font-bold text-[#6ee7a0]/70 tabular-nums';
+        slotEl.textContent = `#${s.slot}`;
+        badges.appendChild(slotEl);
+        if (isActive) {
+          const actBadge = document.createElement('span');
+          actBadge.className = 'rounded-md bg-[#00ff66] px-1.5 py-0.5 text-[10px] font-bold text-[#031207]';
+          actBadge.textContent = en ? 'Active' : 'Aktif Dipakai';
+          badges.appendChild(actBadge);
+        }
+        const stBadge = document.createElement('span');
+        stBadge.className = `inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${info.cls}`;
+        const dot = document.createElement('span');
+        dot.className = `h-1.5 w-1.5 rounded-full ${info.dot}`;
+        stBadge.appendChild(dot);
+        stBadge.appendChild(document.createTextNode(info.label));
+        badges.appendChild(stBadge);
+        head.appendChild(badges);
+
+        const titleRow = document.createElement('div');
+        titleRow.className = 'flex items-center gap-2';
+        const titleEl = document.createElement('h3');
+        titleEl.className = 'truncate text-sm font-bold text-[#ecfdf5] flex-1';
+        titleEl.textContent = s.label;
+        const renameBtn = document.createElement('button');
+        renameBtn.type = 'button';
+        renameBtn.className = 'rounded border border-[#1e5c31] px-2 py-0.5 text-[10px] font-semibold text-[#86efac] hover:border-[#00ff66]';
+        renameBtn.textContent = en ? 'Rename' : 'Ubah';
+        renameBtn.addEventListener('click', () => {
+          const inputWrap = document.createElement('div');
+          inputWrap.className = 'flex items-center gap-1.5 mt-1';
+          const inp = document.createElement('input');
+          inp.type = 'text';
+          inp.value = s.label;
+          inp.maxLength = 40;
+          inp.className = 'matrix-input flex-1 min-w-0 rounded-md px-2 py-1 text-xs';
+          const saveBtn = document.createElement('button');
+          saveBtn.type = 'button';
+          saveBtn.className = 'rounded-md bg-[#00ff66] px-2.5 py-1 text-[11px] font-bold text-[#031207]';
+          saveBtn.textContent = en ? 'Save' : 'Simpan';
+          const doSave = () => {
+            const val = inp.value.trim();
+            if (val && isSocketConnected) socket.emit('rename_session', { sessionId: s.id, label: val });
+          };
+          saveBtn.addEventListener('click', doSave);
+          inp.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter') doSave();
+            if (ev.key === 'Escape') renderSessionsManager();
+          });
+          titleRow.replaceWith(inputWrap);
+          inputWrap.appendChild(inp);
+          inputWrap.appendChild(saveBtn);
+          inp.focus();
+        });
+        titleRow.appendChild(titleEl);
+        titleRow.appendChild(renameBtn);
+        head.appendChild(titleRow);
+
+        const phoneEl = document.createElement('div');
+        phoneEl.className = 'text-xs text-[#86efac] tabular-nums';
+        phoneEl.textContent = s.phoneDigits ? `+${s.phoneDigits}${s.pushname ? ` · ${s.pushname}` : ''}` : (en ? 'No linked number yet' : 'Belum ada nomor tertaut');
+        head.appendChild(phoneEl);
+        card.appendChild(head);
+
+        // Auth panel or Connected box
+        if (!s.isReady) {
+          const authBox = document.createElement('div');
+          authBox.className = 'rounded-lg border border-[#184a27] bg-[#040c06] p-3 space-y-2.5';
+          const tabRow = document.createElement('div');
+          tabRow.className = 'flex gap-1.5';
+          const qrTabBtn = document.createElement('button');
+          qrTabBtn.type = 'button';
+          qrTabBtn.className = `flex-1 rounded-md px-2 py-1.5 text-[11px] font-semibold ${tab === 'qr' ? 'bg-[#00ff66] text-[#031207]' : 'border border-[#1e5c31] bg-[#081a0c] text-[#86efac]'}`;
+          qrTabBtn.textContent = en ? 'QR Code' : 'Kode QR';
+          qrTabBtn.addEventListener('click', () => { sessionLinkTabs[s.id] = 'qr'; renderSessionsManager(); });
+          const pairTabBtn = document.createElement('button');
+          pairTabBtn.type = 'button';
+          pairTabBtn.className = `flex-1 rounded-md px-2 py-1.5 text-[11px] font-semibold ${tab === 'phone' ? 'bg-[#00ff66] text-[#031207]' : 'border border-[#1e5c31] bg-[#081a0c] text-[#86efac]'}`;
+          pairTabBtn.textContent = en ? 'Phone Number' : 'Nomor HP';
+          pairTabBtn.addEventListener('click', () => { sessionLinkTabs[s.id] = 'phone'; renderSessionsManager(); });
+          tabRow.appendChild(qrTabBtn);
+          tabRow.appendChild(pairTabBtn);
+          authBox.appendChild(tabRow);
+
+          if (tab === 'qr') {
+            const qrWrap = document.createElement('div');
+            qrWrap.className = 'flex flex-col items-center justify-center py-1';
+            const safeQr = s.qrCodeUrl && /^data:image\/(png|jpeg|webp);base64,/i.test(s.qrCodeUrl) ? s.qrCodeUrl : null;
+            if (safeQr) {
+              const img = document.createElement('img');
+              img.src = safeQr;
+              img.alt = `QR ${s.label}`;
+              img.className = 'h-44 w-44 rounded-lg bg-white p-1.5 shadow';
+              qrWrap.appendChild(img);
+            } else {
+              const hint = document.createElement('div');
+              hint.className = 'flex h-24 w-full items-center justify-center rounded-lg border border-dashed border-[#1e5c31] px-3 text-center text-[11px] text-[#6ee7a0]/75';
+              hint.textContent = s.isInitializing
+                ? (en ? 'Connecting...' : 'Menghubungkan...')
+                : (en ? 'Click Start / Link to generate QR Code.' : 'Klik Mulai / Tautkan untuk memunculkan QR Code.');
+              qrWrap.appendChild(hint);
+            }
+            authBox.appendChild(qrWrap);
+          } else {
+            const pInput = document.createElement('input');
+            pInput.type = 'tel';
+            pInput.placeholder = en ? 'Example: +6281234567890' : 'Contoh: +6281234567890';
+            pInput.value = sessionPairPhoneDrafts[s.id] ?? s.pairingPhone ?? '';
+            pInput.className = 'matrix-input w-full rounded-md px-2.5 py-2 text-xs tabular-nums';
+            pInput.addEventListener('input', (ev) => { sessionPairPhoneDrafts[s.id] = ev.target.value; });
+            const reqBtn = document.createElement('button');
+            reqBtn.type = 'button';
+            reqBtn.disabled = !isSocketConnected || Boolean(sessionPairLoadingMap[s.id]);
+            reqBtn.className = 'w-full rounded-md bg-[#00ff66] px-3 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:opacity-40';
+            reqBtn.textContent = sessionPairLoadingMap[s.id]
+              ? (en ? 'Requesting code...' : 'Meminta kode...')
+              : (en ? 'Get WhatsApp Code' : 'Dapatkan Kode WhatsApp');
+            reqBtn.addEventListener('click', () => {
+              const raw = String(sessionPairPhoneDrafts[s.id] ?? s.pairingPhone ?? '').trim();
+              sessionPairErrorMap[s.id] = '';
+              sessionPairLoadingMap[s.id] = true;
+              renderSessionsManager();
+              socket.emit('request_session_pairing_code', { sessionId: s.id, phoneNumber: raw });
+            });
+            authBox.appendChild(pInput);
+            authBox.appendChild(reqBtn);
+            if (sessionPairErrorMap[s.id]) {
+              const errP = document.createElement('p');
+              errP.className = 'text-[11px] text-red-400';
+              errP.textContent = sessionPairErrorMap[s.id];
+              authBox.appendChild(errP);
+            }
+            if (s.pairingCode) {
+              const codeBox = document.createElement('div');
+              codeBox.className = 'rounded-md border border-[#00ff66]/50 bg-[#07180b] p-2.5 text-center space-y-1';
+              const cLabel = document.createElement('div');
+              cLabel.className = 'text-[10px] text-[#a7f3d0]';
+              cLabel.textContent = en ? 'Manual Pairing Code' : 'Kode Tautan Manual';
+              const cVal = document.createElement('div');
+              cVal.className = 'font-mono text-lg font-extrabold tracking-[0.18em] text-[#00ff66]';
+              const cleanC = String(s.pairingCode);
+              cVal.textContent = cleanC.length === 8 && !cleanC.includes('-') ? `${cleanC.slice(0, 4)}-${cleanC.slice(4)}` : cleanC;
+              codeBox.appendChild(cLabel);
+              codeBox.appendChild(cVal);
+              authBox.appendChild(codeBox);
+            }
+          }
+          card.appendChild(authBox);
+        } else {
+          const okBox = document.createElement('div');
+          okBox.className = 'flex items-center justify-between rounded-lg border border-[#00ff66]/35 bg-[#06180a] px-3 py-2.5 text-xs text-[#a7f3d0]';
+          const okLeft = document.createElement('span');
+          okLeft.className = 'font-semibold text-[#00ff66]';
+          okLeft.textContent = en ? 'Connected' : 'Terhubung';
+          const okRight = document.createElement('span');
+          okRight.className = 'text-[11px] tabular-nums';
+          okRight.textContent = s.phoneDigits ? `+${s.phoneDigits}` : (s.pushname || 'WhatsApp');
+          okBox.appendChild(okLeft);
+          okBox.appendChild(okRight);
+          card.appendChild(okBox);
+        }
+
+        // Actions
+        const actions = document.createElement('div');
+        actions.className = 'mt-auto flex flex-wrap gap-2 pt-1';
+        const useBtn = document.createElement('button');
+        useBtn.type = 'button';
+        useBtn.disabled = isActive || !isSocketConnected;
+        useBtn.className = `flex-1 min-w-[110px] rounded-lg px-3 py-2 text-xs font-bold ${isActive ? 'border border-[#00ff66]/40 bg-[#0d2814] text-[#00ff66]' : 'bg-[#00ff66] text-[#031207] hover:bg-[#34ff85] disabled:opacity-40'}`;
+        useBtn.textContent = isActive ? (en ? 'Currently Active' : 'Sedang Dipakai') : (en ? 'Use This Session' : 'Gunakan Sesi Ini');
+        useBtn.addEventListener('click', () => {
+          activeSessionIdState = s.id;
+          socket.emit('switch_session', { sessionId: s.id, autoStart: true });
+        });
+        actions.appendChild(useBtn);
+
+        if (!s.isReady) {
+          const startBtn = document.createElement('button');
+          startBtn.type = 'button';
+          startBtn.disabled = !isSocketConnected;
+          startBtn.className = 'rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-2 text-xs font-semibold text-[#86efac] hover:border-[#00ff66] disabled:opacity-40';
+          startBtn.textContent = s.status === 'qr' ? (en ? 'Refresh QR' : 'Segarkan QR') : (en ? 'Start / Link' : 'Mulai / Tautkan');
+          startBtn.addEventListener('click', () => {
+            socket.emit('start_session', { sessionId: s.id, forceRestart: s.status === 'qr' || s.status === 'disconnected' });
+          });
+          actions.appendChild(startBtn);
+        } else {
+          const outBtn = document.createElement('button');
+          outBtn.type = 'button';
+          outBtn.disabled = !isSocketConnected;
+          outBtn.className = 'rounded-lg border border-amber-500/50 bg-amber-950/50 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-900/60';
+          outBtn.textContent = 'Logout';
+          outBtn.addEventListener('click', () => {
+            openConfirmDialog(
+              en ? 'Logout WhatsApp Session' : 'Logout Sesi WhatsApp',
+              en ? `Logout "${s.label}" manually without auto-failover?` : `Logout "${s.label}" secara manual tanpa auto-failover?`,
+              'Logout',
+              () => socket.emit('logout_session', { sessionId: s.id }),
+            );
+          });
+          actions.appendChild(outBtn);
+        }
+
+        if (s.hasSavedAuth || s.everConnected || s.qrCodeUrl || s.isReady) {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.disabled = !isSocketConnected;
+          delBtn.className = 'rounded-lg border border-red-500/50 bg-red-950/50 px-2.5 py-2 text-xs font-semibold text-red-200 hover:bg-red-900/60';
+          delBtn.textContent = en ? 'Reset' : 'Hapus';
+          delBtn.addEventListener('click', () => {
+            openConfirmDialog(
+              en ? 'Reset & Delete Session' : 'Reset & Hapus Sesi',
+              en ? `Delete all saved login data for "${s.label}"?` : `Hapus semua data login tersimpan untuk "${s.label}"?`,
+              en ? 'Delete' : 'Hapus',
+              () => socket.emit('delete_session', { sessionId: s.id }),
+            );
+          });
+          actions.appendChild(delBtn);
+        }
+
+        card.appendChild(actions);
+        grid.appendChild(card);
+      });
     }
 
     function updateButtonStates() {
@@ -1521,6 +1944,55 @@
       const errEl = byId('pairingErrorText');
       errEl.textContent = (data && data.message) || (isEn() ? 'Failed to request pairing code.' : 'Gagal meminta kode tautan WhatsApp.');
       errEl.classList.remove('hidden');
+    });
+    socket.on('sessions_update', (data) => {
+      if (data && typeof data.activeSessionId === 'string' && data.activeSessionId) {
+        activeSessionIdState = data.activeSessionId;
+      }
+      if (data && Array.isArray(data.sessions)) {
+        sessionsListState = data.sessions;
+      }
+      renderSessionsManager();
+    });
+    socket.on('session_qr', (data) => {
+      const sid = data && data.sessionId ? String(data.sessionId) : '';
+      if (!sid) return;
+      sessionsListState = sessionsListState.map((s) => (s.id === sid ? { ...s, qrCodeUrl: data.qrCodeUrl || null, status: 'qr', isReady: false } : s));
+      renderSessionsManager();
+    });
+    socket.on('session_pairing_code', (data) => {
+      const sid = data && data.sessionId ? String(data.sessionId) : '';
+      if (!sid) return;
+      sessionPairLoadingMap[sid] = false;
+      sessionPairErrorMap[sid] = '';
+      if (data.code) {
+        sessionsListState = sessionsListState.map((s) => (s.id === sid ? { ...s, pairingCode: data.code, pairingPhone: data.phoneNumber || s.pairingPhone } : s));
+        sessionLinkTabs[sid] = 'phone';
+      }
+      renderSessionsManager();
+    });
+    socket.on('session_pairing_error', (data) => {
+      const sid = data && data.sessionId ? String(data.sessionId) : '';
+      if (!sid) return;
+      sessionPairLoadingMap[sid] = false;
+      sessionPairErrorMap[sid] = (data && data.message) || (isEn() ? 'Failed to get code.' : 'Gagal meminta kode.');
+      renderSessionsManager();
+    });
+    socket.on('session_failover', (data) => {
+      if (!data || !data.toSessionId) return;
+      activeSessionIdState = String(data.toSessionId);
+      const banner = byId('failoverNoticeBanner');
+      const title = byId('failoverNoticeTitle');
+      const text = byId('failoverNoticeText');
+      if (banner && title && text) {
+        title.textContent = isEn() ? 'Automatic Session Failover' : 'Pengalihan Sesi Otomatis';
+        const phoneStr = data.toPhone ? ` (+${data.toPhone})` : '';
+        text.textContent = isEn()
+          ? `"${data.fromLabel || 'Previous session'}" disconnected (${data.reason || 'Unexpected'}). Switched to "${data.toLabel || data.toSessionId}"${phoneStr}.`
+          : `"${data.fromLabel || 'Sesi sebelumnya'}" terputus (${data.reason || 'Mendadak'}). Otomatis berpindah ke "${data.toLabel || data.toSessionId}"${phoneStr}.`;
+        banner.classList.remove('hidden');
+      }
+      renderSessionsManager();
     });
     socket.on('whatsapp_ready', () => {
       isWhatsAppReady = true;
@@ -1822,7 +2294,7 @@
     });
     socket.on('bulk_send_progress', (data) => {
       const idx = Number(data?.index || 0);
-      upsertBulkRow(idx, data?.originalNumber || '', data?.formattedNumber || '', data?.status || 'pending', data?.detail || '');
+      upsertBulkRow(idx, data?.originalNumber || '', data?.formattedNumber || '', data?.status || 'pending', data?.detail || '', data?.delayRemainingSec);
       if (data?.status === 'sent' || data?.status === 'failed') {
         bulkSendDone = Math.max(bulkSendDone, idx);
         const pct = bulkSendTotal > 0 ? Math.min(100, Math.round((bulkSendDone / bulkSendTotal) * 100)) : 0;
@@ -1852,16 +2324,51 @@
       updateBulkSendUiState();
     });
 
+    function syncBulkDelayUi() {
+      const input = byId('bulkSendDelaySeconds');
+      if (!input) return;
+      const val = Math.max(0, Math.min(300, Math.round(Number(input.value) || 0)));
+      input.value = String(val);
+      const note = byId('bulkSendDelayNote');
+      if (note) {
+        note.textContent = isEn()
+          ? (val <= 0 ? 'No delay — messages send sequentially right away.' : `Messages are sent one by one with a ${val} second delay between numbers.`)
+          : (val <= 0 ? 'Tanpa jeda — pesan dikirim berurutan secepat mungkin.' : `Pesan dikirim satu per satu dengan jeda ${val} detik antar nomor.`);
+      }
+      document.querySelectorAll('.delay-preset-btn').forEach((btn) => {
+        const d = Number(btn.dataset.delay);
+        btn.className = d === val
+          ? 'delay-preset-btn rounded-md border border-[#00ff66] bg-[#00ff66] px-2.5 py-1 text-[11px] font-semibold text-[#031207] tabular-nums'
+          : 'delay-preset-btn rounded-md border border-[#1e5c31] bg-[#081a0c] px-2.5 py-1 text-[11px] font-semibold text-[#86efac] hover:border-[#00ff66] tabular-nums';
+        btn.textContent = `${d}${isEn() ? 's' : 'd'}`;
+      });
+    }
+    if (byId('bulkSendDelaySeconds')) {
+      byId('bulkSendDelaySeconds').addEventListener('input', syncBulkDelayUi);
+      byId('bulkSendDelaySeconds').addEventListener('change', syncBulkDelayUi);
+    }
+    document.querySelectorAll('.delay-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const input = byId('bulkSendDelaySeconds');
+        if (input) {
+          input.value = String(btn.dataset.delay || '0');
+          syncBulkDelayUi();
+        }
+      });
+    });
+
     byId('bulkSendNumbers').addEventListener('input', updateBulkSendUiState);
     byId('bulkSendMessage').addEventListener('input', updateBulkSendUiState);
     byId('startBulkSendButton').addEventListener('click', () => {
       const numbers = getBulkNumbers();
       const message = byId('bulkSendMessage').value.trim();
+      const delayInput = byId('bulkSendDelaySeconds');
+      const delaySeconds = delayInput ? Math.max(0, Math.min(300, Math.round(Number(delayInput.value) || 0))) : 3;
       if (numbers.length === 0) { setBoxMessage(byId('bulkSendMessageBox'), 'Masukkan minimal 1 nomor tujuan.', 'error'); return; }
       if (numbers.length > 10) { setBoxMessage(byId('bulkSendMessageBox'), 'Maksimal 10 nomor tujuan per sekali kirim.', 'error'); return; }
       if (!message) { setBoxMessage(byId('bulkSendMessageBox'), 'Isi pesan tidak boleh kosong.', 'error'); return; }
       setBoxMessage(byId('bulkSendMessageBox'), '', 'info');
-      socket.emit('start_bulk_send', { numbers, message });
+      socket.emit('start_bulk_send', { numbers, message, delaySeconds });
     });
     byId('cancelBulkSendButton').addEventListener('click', () => socket.emit('cancel_bulk_send'));
     byId('clearBulkSendButton').addEventListener('click', () => {
@@ -3860,8 +4367,18 @@
         tabToolsBtn: 'Semua Alat',
         tabSendBtn: 'Kirim Pesan',
         tabInboxBtn: 'Pesan Masuk',
+        tabSessionsBtn: 'Multi Sesi',
         mTabToolsBtn: 'Semua Alat',
         mTabSendBtn: 'Kirim Pesan',
+        mTabSessionsBtn: 'Multi Sesi',
+        openSessionsTabLink: 'Multi Sesi',
+        toolsSessionSelectLabel: 'Pilih Sesi WhatsApp:',
+        sessionsTitleHeading: 'Multi Sesi WhatsApp (Maks. 5 Sesi)',
+        sessionsSubtitleText: 'Kelola hingga 5 akun WhatsApp berbeda menggunakan scan QR Code atau tautan nomor HP. Jika sesi aktif terputus mendadak, aplikasi otomatis berpindah ke sesi lain yang pernah terhubung.',
+        refreshSessionsBtn: 'Segarkan',
+        bulkSendDelayLabel: 'Jeda Waktu per Nomor (Detik)',
+        bulkSendDelayUnit: 'detik',
+        failoverNoticeCloseBtn: 'Tutup',
         mobileMenuLabel: 'Menu',
         refreshQrButton: 'Segarkan QR',
         logoutWhatsappButton: 'Logout Sesi',
@@ -3922,8 +4439,18 @@
         tabToolsBtn: 'All Tools',
         tabSendBtn: 'Send Message',
         tabInboxBtn: 'Inbox',
+        tabSessionsBtn: 'Multi Session',
         mTabToolsBtn: 'All Tools',
         mTabSendBtn: 'Send Message',
+        mTabSessionsBtn: 'Multi Session',
+        openSessionsTabLink: 'Multi Session',
+        toolsSessionSelectLabel: 'Select WhatsApp Session:',
+        sessionsTitleHeading: 'Multi WhatsApp Sessions (Max. 5)',
+        sessionsSubtitleText: 'Manage up to 5 separate WhatsApp accounts via QR Code scan or phone number pairing. If the active session drops unexpectedly, the app automatically switches to another previously connected session.',
+        refreshSessionsBtn: 'Refresh',
+        bulkSendDelayLabel: 'Delay per Number (Seconds)',
+        bulkSendDelayUnit: 'sec',
+        failoverNoticeCloseBtn: 'Close',
         mobileMenuLabel: 'Menu',
         refreshQrButton: 'Refresh QR',
         logoutWhatsappButton: 'Logout Session',
@@ -3997,7 +4524,9 @@
         byId('mLangEnBtn').className = `min-h-[36px] ${currentLang === 'en' ? 'rounded-md px-3 py-1 bg-[#00ff66] text-[#031207]' : 'rounded-md px-3 py-1 text-[#86efac] hover:text-[#ecfdf5]'}`;
       }
       [
-        'tabToolsBtn', 'tabSendBtn', 'tabInboxBtn', 'mTabToolsBtn', 'mTabSendBtn', 'mobileMenuLabel',
+        'tabToolsBtn', 'tabSendBtn', 'tabInboxBtn', 'tabSessionsBtn', 'mTabToolsBtn', 'mTabSendBtn', 'mTabSessionsBtn', 'mobileMenuLabel',
+        'openSessionsTabLink', 'toolsSessionSelectLabel', 'sessionsTitleHeading', 'sessionsSubtitleText',
+        'refreshSessionsBtn', 'bulkSendDelayLabel', 'bulkSendDelayUnit', 'failoverNoticeCloseBtn',
         'refreshQrButton', 'logoutWhatsappButton', 'destroySessionButton', 'clearCacheButton',
         'qrInstruction', 'inboxLoadMoreBtn', 'inboxFilterAllBtn', 'inboxFilterUnreadBtn',
         'inboxFilterGroupsBtn', 'inboxFilterCallsBtn', 'attachImgMenuBtn', 'attachVidMenuBtn',
@@ -4016,6 +4545,8 @@
         const el = byId(id);
         if (el && dict[id]) el.textContent = dict[id];
       });
+      syncBulkDelayUi();
+      renderSessionsManager();
       const pairInput = byId('pairingPhoneInput');
       if (pairInput) pairInput.placeholder = dict.pairingPhonePh;
       const sInput = byId('inboxSearchInput');
