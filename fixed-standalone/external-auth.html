@@ -473,7 +473,7 @@
       (function () {
         const params = new URLSearchParams(window.location.search);
         const rawSession = params.get('session') || 'session-1';
-        const validIds = ['session-1', 'session-2', 'session-3', 'session-4', 'session-5'];
+        const validIds = ['session-1', 'session-2', 'session-3', 'session-4', 'session-5', 'session-6'];
         const targetSessionId = validIds.includes(rawSession) ? rawSession : 'session-1';
 
         const sessionMetaText = document.getElementById('sessionMetaText');

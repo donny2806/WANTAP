@@ -4,7 +4,8 @@ const http = require('http');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { execFileSync } = require('child_process');
+const net = require('net');
+const { execFile, execFileSync } = require('child_process');
 const cors = require('cors');
 const { Server } = require('socket.io');
 const qrcodeTerminal = require('qrcode-terminal');
@@ -44,8 +45,8 @@ app.use(express.static(__dirname));
 const SESSION_DIR = path.resolve(__dirname, '.wwebjs_auth');
 const CACHE_DIR = path.resolve(__dirname, '.wwebjs_cache');
 const SESSIONS_META_FILE = path.resolve(__dirname, '.wwebjs_sessions.json');
-const MAX_SESSIONS = 5;
-const SESSION_IDS = ['session-1', 'session-2', 'session-3', 'session-4', 'session-5'];
+const MAX_SESSIONS = 6;
+const SESSION_IDS = ['session-1', 'session-2', 'session-3', 'session-4', 'session-5', 'session-6'];
 
 function isValidSessionId(val) {
   return typeof val === 'string' && SESSION_IDS.includes(val);
@@ -219,6 +220,63 @@ function broadcastSessionsUpdate() {
   io.emit('sessions_update', getSessionsPayload());
 }
 
+function measureTcpPing(host, port, timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    let settled = false;
+    const sock = net.createConnection({ host, port });
+    const finish = (ms) => {
+      if (settled) return;
+      settled = true;
+      try {
+        sock.destroy();
+      } catch {
+        // ignore
+      }
+      resolve(ms);
+    };
+    sock.setTimeout(timeoutMs);
+    sock.once('connect', () => finish(Math.max(1, Date.now() - started)));
+    sock.once('timeout', () => finish(null));
+    sock.once('error', () => finish(null));
+  });
+}
+
+function measureIcmpPing(host = '8.8.8.8', timeoutMs = 3000) {
+  return new Promise((resolve) => {
+    const args = process.platform === 'win32' ? ['-n', '1', '-w', '2000', host] : ['-c', '1', '-W', '2', host];
+    const started = Date.now();
+    execFile('ping', args, { timeout: timeoutMs }, (err, stdout) => {
+      if (err && !stdout) {
+        resolve(null);
+        return;
+      }
+      const text = String(stdout || '');
+      const match = text.match(/(?:time|waktu)\s*[=<]\s*(\d+(?:[.,]\d+)?)\s*ms/i);
+      if (match) {
+        const parsed = Number.parseFloat(match[1].replace(',', '.'));
+        if (Number.isFinite(parsed)) {
+          resolve(Math.max(1, Math.round(parsed)));
+          return;
+        }
+      }
+      if (!err) {
+        resolve(Math.max(1, Date.now() - started));
+        return;
+      }
+      resolve(null);
+    });
+  });
+}
+
+async function measurePingTo8888() {
+  const icmpMs = await measureIcmpPing('8.8.8.8', 3000);
+  if (icmpMs !== null) return icmpMs;
+  const tcp443 = await measureTcpPing('8.8.8.8', 443, 2500);
+  if (tcp443 !== null) return tcp443;
+  return measureTcpPing('8.8.8.8', 53, 2500);
+}
+
 async function measureSessionLatency(sessionId) {
   const rt = sessionRuntimes.get(sessionId);
   if (!rt || !rt.isReady || !rt.instance) {
@@ -230,16 +288,20 @@ async function measureSessionLatency(sessionId) {
     rt.latencyMs = null;
     return null;
   }
-  const started = Date.now();
   try {
-    await Promise.race([
-      page.evaluate(() => Date.now()),
+    const pageOnline = await Promise.race([
+      page.evaluate(() => (typeof navigator !== 'undefined' ? navigator.onLine !== false : true)),
       new Promise((_, reject) => setTimeout(() => reject(new Error('ping timeout')), 3000)),
     ]);
-    const elapsed = Math.max(1, Date.now() - started);
-    rt.latencyMs = elapsed;
+    if (!pageOnline) {
+      rt.latencyMs = null;
+      rt.pingCheckedAt = Date.now();
+      return null;
+    }
+    const pingMs = await measurePingTo8888();
+    rt.latencyMs = pingMs;
     rt.pingCheckedAt = Date.now();
-    return elapsed;
+    return pingMs;
   } catch {
     rt.latencyMs = null;
     rt.pingCheckedAt = Date.now();
@@ -493,7 +555,7 @@ function attachPupPageHealthListeners(sessionId, inst) {
 
 function isWhatsAppInjectionError(err) {
   const msg = err && err.message ? err.message : String(err || '');
-  return /window\.require is not a function|reading 'createWid'|WidFactory|WAWebQueryExistsJob:missing|WWebJS is not defined|Store is not defined|reading 'getNumberId'|reading 'isRegisteredUser'|reading 'getChats'|reading 'getChat'|reading 'getChatModel'|reading 'getMessageModel'|reading 'getMessages'|reading 'serializeChat'|Cannot read properties of null \(reading '(createWid|getChats|getChat)'\)/i.test(
+  return /window\.require is not a function|reading 'createWid'|WidFactory|WAWebQueryExistsJob:missing|WWebJS is not defined|Store is not defined|reading 'getNumberId'|reading 'isRegisteredUser'|reading 'getChats'|reading 'getChat'|reading 'getChatModel'|reading 'getMessageModel'|reading 'getMessages'|reading 'serializeChat'|Cannot read properties of (?:null|undefined) \(reading '(createWid|getChats|getChat|WidFactory)'\)/i.test(
     msg,
   );
 }
@@ -504,13 +566,70 @@ async function waitForPageInjection(maxWaitMs = 6000) {
   const deadline = Date.now() + maxWaitMs;
   while (Date.now() < deadline) {
     try {
-      const ok = await activeClient.pupPage.evaluate(() =>
-        Boolean(
-          typeof window.require === 'function' ||
-            (window.Store && window.Store.WidFactory && typeof window.Store.WidFactory.createWid === 'function') ||
-            (window.WWebJS && (typeof window.WWebJS.getNumberId === 'function' || typeof window.WWebJS.getChats === 'function')),
-        ),
-      );
+      const ok = await activeClient.pupPage.evaluate(() => {
+        const safeReq = (name) => {
+          try {
+            if (typeof window.require === 'function') {
+              const mod = window.require(name);
+              if (mod && typeof mod === 'object') return mod;
+            }
+          } catch {
+            return null;
+          }
+          return null;
+        };
+        const findWebpackExport = (predicate) => {
+          try {
+            const chunks = window.webpackChunkwhatsapp_web_client;
+            if (!Array.isArray(chunks)) return null;
+            let wpReq = null;
+            const probeId = `__wantap_probe_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+            chunks.push([[probeId], {}, (r) => { wpReq = r; }]);
+            const cache = wpReq && wpReq.c;
+            if (!cache || typeof cache !== 'object') return null;
+            const mods = Object.values(cache);
+            for (let i = 0; i < mods.length; i += 1) {
+              const rawExp = mods[i] && mods[i].exports;
+              if (!rawExp || (typeof rawExp !== 'object' && typeof rawExp !== 'function')) continue;
+              if (predicate(rawExp)) return rawExp;
+              if (rawExp.default && typeof rawExp.default === 'object' && predicate(rawExp.default)) {
+                return rawExp.default;
+              }
+            }
+          } catch {
+            return null;
+          }
+          return null;
+        };
+
+        const curWf = window.Store && window.Store.WidFactory;
+        if (!curWf || typeof curWf.createWid !== 'function') {
+          const wfMod = safeReq('WAWebWidFactory');
+          const widMod = safeReq('WAWebWid');
+          const repaired =
+            (wfMod && typeof wfMod.createWid === 'function' ? wfMod : null) ||
+            (wfMod && wfMod.default && typeof wfMod.default.createWid === 'function' ? wfMod.default : null) ||
+            (widMod && typeof widMod.createWid === 'function' ? widMod : null) ||
+            findWebpackExport((exp) => typeof exp.createWid === 'function' && typeof exp.isWidlike === 'function') ||
+            findWebpackExport((exp) => typeof exp.createWid === 'function');
+          if (repaired) {
+            if (!window.Store || typeof window.Store !== 'object') {
+              window.Store = {};
+            }
+            window.Store.WidFactory = repaired;
+          }
+        }
+
+        const hasWidFactory = Boolean(
+          window.Store && window.Store.WidFactory && typeof window.Store.WidFactory.createWid === 'function',
+        );
+        const hasWWebJs = Boolean(
+          window.WWebJS &&
+            (typeof window.WWebJS.getNumberId === 'function' || typeof window.WWebJS.getChats === 'function'),
+        );
+        const hasRequire = typeof window.require === 'function';
+        return hasWidFactory && (hasRequire || hasWWebJs);
+      });
       if (ok) return true;
     } catch {
       return false;
@@ -1347,12 +1466,51 @@ async function probeWhatsAppRegistrationViaPage(digits) {
           }
           return null;
         };
+        let cachedWebpackModules = null;
+        const findWebpackExport = (predicate) => {
+          try {
+            if (!cachedWebpackModules) {
+              const chunks = window.webpackChunkwhatsapp_web_client;
+              if (!Array.isArray(chunks)) return null;
+              let wpReq = null;
+              const probeId = `__wantap_wp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+              chunks.push([[probeId], {}, (r) => { wpReq = r; }]);
+              cachedWebpackModules = wpReq && wpReq.c && typeof wpReq.c === 'object' ? Object.values(wpReq.c) : [];
+            }
+            for (let i = 0; i < cachedWebpackModules.length; i += 1) {
+              const mod = cachedWebpackModules[i];
+              const rawExp = mod && mod.exports;
+              if (!rawExp || (typeof rawExp !== 'object' && typeof rawExp !== 'function')) continue;
+              if (predicate(rawExp)) return rawExp;
+              if (rawExp.default && typeof rawExp.default === 'object' && predicate(rawExp.default)) {
+                return rawExp.default;
+              }
+            }
+          } catch {
+            return null;
+          }
+          return null;
+        };
         const jidStr = `${cleanDigits}@c.us`;
         const store = window.Store || null;
         let wid = null;
-        const widFactory = (store && store.WidFactory) || safeRequire('WAWebWidFactory');
+        const storeWf = store && store.WidFactory;
+        const reqWf = safeRequire('WAWebWidFactory');
+        const reqWid = safeRequire('WAWebWid');
+        const widFactory =
+          (storeWf && typeof storeWf.createWid === 'function' ? storeWf : null) ||
+          (reqWf && typeof reqWf.createWid === 'function' ? reqWf : null) ||
+          (reqWf && reqWf.default && typeof reqWf.default.createWid === 'function' ? reqWf.default : null) ||
+          (reqWid && typeof reqWid.createWid === 'function' ? reqWid : null) ||
+          findWebpackExport((exp) => typeof exp.createWid === 'function' && typeof exp.isWidlike === 'function') ||
+          findWebpackExport((exp) => typeof exp.createWid === 'function');
         if (widFactory && typeof widFactory.createWid === 'function') {
+          if (store && (!storeWf || typeof storeWf.createWid !== 'function')) {
+            store.WidFactory = widFactory;
+          }
           try { wid = widFactory.createWid(jidStr); } catch { notes.push('wid:err'); }
+        } else {
+          notes.push('WidFactory:missing');
         }
 
         const parseExistsResult = (raw) => {
@@ -1372,7 +1530,14 @@ async function probeWhatsAppRegistrationViaPage(digits) {
           return null;
         };
 
-        const existsJob = safeRequire('WAWebQueryExistsJob');
+        const existsJob =
+          safeRequire('WAWebQueryExistsJob') ||
+          findWebpackExport(
+            (exp) =>
+              typeof exp.queryWidExists === 'function' ||
+              typeof exp.queryPhoneExists === 'function' ||
+              typeof exp.queryExist === 'function',
+          );
         if (existsJob) {
           for (const fnName of ['queryWidExists', 'queryExist', 'queryPhoneExists']) {
             const fn = existsJob[fnName];
@@ -1400,8 +1565,10 @@ async function probeWhatsAppRegistrationViaPage(digits) {
           const usyncMod = safeRequire('WAWebUSync');
           const usyncQMod = safeRequire('WAWebUSyncQuery');
           const usyncUMod = safeRequire('WAWebUSyncUser');
-          const USyncQuery = (store && store.USyncQuery) || (usyncMod && usyncMod.USyncQuery) || (usyncQMod && (usyncQMod.USyncQuery || usyncQMod.default));
-          const USyncUser = (store && store.USyncUser) || (usyncMod && usyncMod.USyncUser) || (usyncUMod && (usyncUMod.USyncUser || usyncUMod.default));
+          const wpUSyncQMod = !usyncMod && !usyncQMod ? findWebpackExport((exp) => typeof exp.USyncQuery === 'function') : null;
+          const wpUSyncUMod = !usyncMod && !usyncUMod ? findWebpackExport((exp) => typeof exp.USyncUser === 'function') : null;
+          const USyncQuery = (store && store.USyncQuery) || (usyncMod && usyncMod.USyncQuery) || (usyncQMod && (usyncQMod.USyncQuery || usyncQMod.default)) || (wpUSyncQMod && wpUSyncQMod.USyncQuery);
+          const USyncUser = (store && store.USyncUser) || (usyncMod && usyncMod.USyncUser) || (usyncUMod && (usyncUMod.USyncUser || usyncUMod.default)) || (wpUSyncUMod && wpUSyncUMod.USyncUser);
           if (typeof USyncQuery === 'function' && typeof USyncUser === 'function') {
             const user = new USyncUser();
             if (typeof user.withPhone === 'function') user.withPhone(`+${cleanDigits}`);
@@ -1609,7 +1776,13 @@ async function resolveWhatsAppJid(formattedNumber) {
   }
 
   const fatalErr = probe.error || isRegError || firstError;
-  if (fatalErr && diagParts.every((p) => p.includes(':err') || p.includes(':missing'))) {
+  const bothApiInjectionBroken = Boolean(
+    firstError &&
+      isRegError &&
+      isWhatsAppInjectionError(firstError) &&
+      isWhatsAppInjectionError(isRegError),
+  );
+  if (fatalErr && (diagParts.every((p) => p.includes(':err') || p.includes(':missing')) || bothApiInjectionBroken)) {
     return { isRegistered: false, resolvedJid: fallbackJid, errorMessage: fatalErr, method: 'failed', diag: diagParts.join(' | ') };
   }
 
@@ -2927,10 +3100,12 @@ async function runScanStep() {
         currentScan.retryCount += 1;
         if (isWhatsAppInjectionError(lookupErr)) {
           pauseScanForFailover(`Modul WhatsApp Web belum siap/hilang saat memeriksa ${originalNumber}. Memulihkan & mengulang (${currentScan.retryCount}/3)...`);
-          const hydrated = await waitForPageInjection(5000);
-          if (hydrated) {
-            resumeScanAfterFailover(800, `Modul WhatsApp Web pulih! Mengulang nomor ${originalNumber}...`);
-            return;
+          if (currentScan.retryCount <= 1) {
+            const hydrated = await waitForPageInjection(5000);
+            if (hydrated) {
+              resumeScanAfterFailover(800, `Modul WhatsApp Web pulih! Mengulang nomor ${originalNumber}...`);
+              return;
+            }
           }
         } else {
           pauseScanForFailover(`Koneksi/frame browser terganggu pada ${originalNumber}. Memulihkan sesi & mencoba ulang (${currentScan.retryCount}/3)...`);
@@ -2974,10 +3149,12 @@ async function runScanStep() {
         : `Koneksi berubah saat memeriksa ${originalNumber}. Menunggu sesi siap lalu mengulang otomatis (${currentScan.retryCount}/3)...`,
     );
     if (isInjectionBroken) {
-      const hydrated = await waitForPageInjection(5000);
-      if (hydrated) {
-        resumeScanAfterFailover(800, `Modul WhatsApp Web pulih! Mengulang nomor ${originalNumber}...`);
-        return;
+      if (currentScan.retryCount <= 1) {
+        const hydrated = await waitForPageInjection(5000);
+        if (hydrated) {
+          resumeScanAfterFailover(800, `Modul WhatsApp Web pulih! Mengulang nomor ${originalNumber}...`);
+          return;
+        }
       }
       handleTransientPuppeteerCrash('runScanStep.injectionBroken', new Error(effectiveErrorText));
       return;
@@ -4805,13 +4982,30 @@ const watchdogInterval = setInterval(() => {
       if (rt.instance.pupPage) {
         const watchedId = activeSessionId;
         Promise.resolve(
-          rt.instance.pupPage.evaluate(() =>
-            Boolean(
+          rt.instance.pupPage.evaluate(() => {
+            if ((!window.Store || !window.Store.WidFactory || typeof window.Store.WidFactory.createWid !== 'function') && typeof window.require === 'function') {
+              try {
+                const wf = window.require('WAWebWidFactory') || window.require('WAWebWid');
+                const repaired =
+                  (wf && typeof wf.createWid === 'function' ? wf : null) ||
+                  (wf && wf.default && typeof wf.default.createWid === 'function' ? wf.default : null);
+                if (repaired && window.Store && typeof window.Store === 'object') {
+                  window.Store.WidFactory = repaired;
+                }
+              } catch {
+                // ignore
+              }
+            }
+            const hasWidFactory = Boolean(
+              window.Store && window.Store.WidFactory && typeof window.Store.WidFactory.createWid === 'function',
+            );
+            const hasBridge = Boolean(
               typeof window.require === 'function' ||
-                (window.Store && window.Store.WidFactory && typeof window.Store.WidFactory.createWid === 'function') ||
-                (window.WWebJS && (typeof window.WWebJS.getNumberId === 'function' || typeof window.WWebJS.getChats === 'function')),
-            ),
-          ),
+                (window.WWebJS &&
+                  (typeof window.WWebJS.getNumberId === 'function' || typeof window.WWebJS.getChats === 'function')),
+            );
+            return hasWidFactory && hasBridge;
+          }),
         )
           .then((injected) => {
             if (!injected && rt.isReady && activeSessionId === watchedId && !isRecoveringFromCrash) {

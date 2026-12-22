@@ -43,9 +43,9 @@
   - Menampilkan **log panggilan**, **centang abu-abu & centang biru** beserta waktu terkirim/terbaca, serta status **aktif / terakhir online**.
   - Mendukung kirim & terima **gambar, video (thumbnail & pratinjau 10×10 cm stabil), suara/audio, dokumen, dan stiker**.
   - **Drag & drop** file langsung dengan pratinjau lampiran, indikator loading melingkar saat unduh media, dan **pemilih emoji lengkap** beserta pencarian.
-- **Multi Sesi (Maks. 5 Akun WhatsApp) & Auto-Failover**
-  - Kelola hingga 5 akun WhatsApp berbeda (`session-1` s.d. `session-5`), autentikasi via **Scan QR Code** maupun **Kode Tautan Nomor HP**.
-  - Dropdown **Pilih Sesi WhatsApp** tersedia di halaman **Semua Alat**, **Kirim Pesan**, dan **Pesan Masuk**.
+- **Multi Sesi (Maks. 6 Akun WhatsApp) & Auto-Failover**
+  - Kelola hingga 6 akun WhatsApp berbeda (`session-1` s.d. `session-6`), autentikasi via **Scan QR Code**, **Kode Tautan Nomor HP**, maupun **Autentikasi Eksternal**.
+  - Dropdown **Pilih Sesi WhatsApp** tersedia di halaman **Semua Alat**, **Kirim Pesan**, dan **Pesan Masuk**, lengkap dengan indikator status dan **ping koneksi ke `8.8.8.8`**.
   - Jika sesi aktif terputus mendadak, sistem otomatis berpindah ke sesi cadangan yang pernah terhubung.
 - **Server Tahan Crash & Self-Healing**
   - Penanganan `uncaughtException`, `unhandledRejection`, dan error HTTP tanpa mematikan server.

@@ -2176,15 +2176,15 @@ export default function App() {
   const getPingBadgeInfo = (s: SessionSnapshot) => {
     const ms = typeof s.latencyMs === 'number' && Number.isFinite(s.latencyMs) ? Math.round(s.latencyMs) : null;
     if (!s.isReady || ms === null) {
-      return { text: '--', tone: 'text-zinc-500', title: 'Ping belum tersedia' };
+      return { text: '--', tone: 'text-zinc-500', title: 'Ping ke 8.8.8.8 belum tersedia' };
     }
     if (ms <= 150) {
-      return { text: `${ms} ms`, tone: 'text-emerald-400', title: `Ping kuat (${ms} ms)` };
+      return { text: `${ms} ms`, tone: 'text-emerald-400', title: `Ping ke 8.8.8.8 kuat (${ms} ms)` };
     }
     if (ms <= 400) {
-      return { text: `${ms} ms`, tone: 'text-amber-400', title: `Ping sedang (${ms} ms)` };
+      return { text: `${ms} ms`, tone: 'text-amber-400', title: `Ping ke 8.8.8.8 sedang (${ms} ms)` };
     }
-    return { text: `${ms} ms`, tone: 'text-red-400', title: `Ping lemah (${ms} ms)` };
+    return { text: `${ms} ms`, tone: 'text-red-400', title: `Ping ke 8.8.8.8 lemah (${ms} ms)` };
   };
 
   const handleExportSavedContacts = () => {
@@ -2222,7 +2222,7 @@ export default function App() {
     const list: SessionSnapshot[] =
       sessions.length > 0
         ? sessions
-        : [1, 2, 3, 4, 5].map((n) => ({
+        : [1, 2, 3, 4, 5, 6].map((n) => ({
             id: `session-${n}`,
             slot: n,
             label: t.sessionSlotLabel(n),
@@ -2313,13 +2313,14 @@ export default function App() {
                 className="absolute right-0 z-50 mt-1.5 w-[310px] max-w-[90vw] overflow-hidden rounded-xl border border-[#1e5c31] bg-[#040c06] shadow-[0_14px_38px_rgba(0,0,0,0.68)]"
               >
                 <div className="flex items-center justify-between border-b border-[#184a27] px-3 py-2 text-[10.5px] text-[#86efac]">
-                  <span className="font-semibold">Pilih Sesi WhatsApp</span>
+                  <span className="font-semibold">Pilih Sesi (Ping 8.8.8.8)</span>
                   <button
                     type="button"
                     onClick={(ev) => {
                       ev.stopPropagation();
                       handleRefreshSessionsPing();
                     }}
+                    title="Ukur ulang ping koneksi sesi ke 8.8.8.8"
                     className="inline-flex items-center gap-1 text-[#00ff66] hover:underline"
                   >
                     <RefreshCw className={`h-3 w-3 ${pingRefreshing ? 'animate-spin' : ''}`} />
@@ -6162,7 +6163,7 @@ export default function App() {
               </div>
             </div>
           ) : activePage === 'sessions' ? (
-            /* Halaman Multi Sesi WhatsApp (Maks. 5 Sesi + Auto Failover) */
+            /* Halaman Multi Sesi WhatsApp (Maks. 6 Sesi + Auto Failover) */
             <div className="space-y-5">
               <section className="matrix-panel rounded-xl p-5 sm:p-6 space-y-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -6177,16 +6178,17 @@ export default function App() {
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
                     <span className="rounded-lg border border-[#1e5c31] bg-[#040c06] px-3 py-1.5 text-[11px] font-semibold text-[#86efac] tabular-nums">
-                      {sessions.filter((s) => s.isReady).length} / 5 {t.sessionConnectedBadge}
+                      {sessions.filter((s) => s.isReady).length} / 6 {t.sessionConnectedBadge}
                     </span>
                     <button
                       type="button"
                       disabled={!isSocketConnected || pingRefreshing}
                       onClick={handleRefreshSessionsPing}
+                      title="Ukur ulang ping koneksi setiap sesi ke 8.8.8.8"
                       className="inline-flex items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-semibold text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66] disabled:opacity-40"
                     >
                       <Wifi className={`h-3.5 w-3.5 ${pingRefreshing ? 'animate-pulse text-[#00ff66]' : ''}`} />
-                      Cek Ping
+                      Cek Ping 8.8.8.8
                     </button>
                     <button
                       type="button"
@@ -6208,7 +6210,7 @@ export default function App() {
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {(sessions.length > 0
                   ? sessions
-                  : [1, 2, 3, 4, 5].map((n) => ({
+                  : [1, 2, 3, 4, 5, 6].map((n) => ({
                       id: `session-${n}`,
                       slot: n,
                       label: t.sessionSlotLabel(n),
@@ -6275,7 +6277,7 @@ export default function App() {
                               title={pingInfo.title}
                             >
                               <Wifi className="h-3 w-3" />
-                              {pingInfo.text}
+                              8.8.8.8: {pingInfo.text}
                             </span>
                           </div>
 

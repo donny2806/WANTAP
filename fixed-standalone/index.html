@@ -764,18 +764,18 @@
         </div>
       </section>
 
-      <!-- Tab: Multi Sesi WhatsApp (Maks. 5 Sesi + Auto Failover) -->
+      <!-- Tab: Multi Sesi WhatsApp (Maks. 6 Sesi + Auto Failover) -->
       <section id="sessionsSection" class="hidden space-y-5">
         <div class="matrix-panel rounded-xl p-5 sm:p-6 space-y-3">
           <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
             <div>
-              <h2 id="sessionsTitleHeading" class="text-lg font-bold text-[#00ff66]">Multi Sesi WhatsApp (Maks. 5 Sesi)</h2>
+              <h2 id="sessionsTitleHeading" class="text-lg font-bold text-[#00ff66]">Multi Sesi WhatsApp (Maks. 6 Sesi)</h2>
               <p id="sessionsSubtitleText" class="mt-1 text-xs leading-relaxed text-[#6ee7a0]/85 max-w-3xl">
-                Kelola hingga 5 akun WhatsApp berbeda menggunakan scan QR Code atau tautan nomor HP. Jika sesi aktif terputus mendadak, aplikasi otomatis berpindah ke sesi lain yang pernah terhubung.
+                Kelola hingga 6 akun WhatsApp berbeda menggunakan scan QR Code atau tautan nomor HP. Jika sesi aktif terputus mendadak, aplikasi otomatis berpindah ke sesi lain yang pernah terhubung.
               </p>
             </div>
             <div class="flex shrink-0 items-center gap-2">
-              <span id="sessionsConnectedBadge" class="rounded-lg border border-[#1e5c31] bg-[#040c06] px-3 py-1.5 text-[11px] font-semibold text-[#86efac] tabular-nums">0 / 5 Terhubung</span>
+              <span id="sessionsConnectedBadge" class="rounded-lg border border-[#1e5c31] bg-[#040c06] px-3 py-1.5 text-[11px] font-semibold text-[#86efac] tabular-nums">0 / 6 Terhubung</span>
               <button id="refreshSessionsBtn" type="button" class="rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-semibold text-[#86efac] hover:border-[#00ff66]">Segarkan</button>
             </div>
           </div>
@@ -1554,15 +1554,15 @@
 
     function getSessionPingDisplay(s) {
       const ms = typeof s.latencyMs === 'number' && Number.isFinite(s.latencyMs) ? Math.round(s.latencyMs) : null;
-      if (!s.isReady || ms === null) return { text: '--', cls: 'text-zinc-500' };
-      if (ms <= 150) return { text: `${ms} ms`, cls: 'text-emerald-400' };
-      if (ms <= 400) return { text: `${ms} ms`, cls: 'text-amber-400' };
-      return { text: `${ms} ms`, cls: 'text-red-400' };
+      if (!s.isReady || ms === null) return { text: '--', cls: 'text-zinc-500', title: 'Ping ke 8.8.8.8 belum tersedia' };
+      if (ms <= 150) return { text: `${ms} ms`, cls: 'text-emerald-400', title: `Ping ke 8.8.8.8 kuat (${ms} ms)` };
+      if (ms <= 400) return { text: `${ms} ms`, cls: 'text-amber-400', title: `Ping ke 8.8.8.8 sedang (${ms} ms)` };
+      return { text: `${ms} ms`, cls: 'text-red-400', title: `Ping ke 8.8.8.8 lemah (${ms} ms)` };
     }
 
     function getEffectiveSessions() {
       if (Array.isArray(sessionsListState) && sessionsListState.length > 0) return sessionsListState;
-      return [1, 2, 3, 4, 5].map((n) => ({
+      return [1, 2, 3, 4, 5, 6].map((n) => ({
         id: `session-${n}`,
         slot: n,
         label: isEn() ? `Session ${n}` : `Sesi ${n}`,
@@ -1606,11 +1606,12 @@
         head.className = 'flex items-center justify-between border-b border-[#184a27] px-3 py-2 text-[10.5px] text-[#86efac]';
         const hTitle = document.createElement('span');
         hTitle.className = 'font-semibold';
-        hTitle.textContent = isEn() ? 'Select WhatsApp Session' : 'Pilih Sesi WhatsApp';
+        hTitle.textContent = isEn() ? 'Select Session (Ping 8.8.8.8)' : 'Pilih Sesi (Ping 8.8.8.8)';
         const pingBtn = document.createElement('button');
         pingBtn.type = 'button';
         pingBtn.className = 'font-semibold text-[#00ff66] hover:underline';
         pingBtn.textContent = isEn() ? 'Check Ping' : 'Cek Ping';
+        pingBtn.title = isEn() ? 'Check connection ping to 8.8.8.8' : 'Cek ping koneksi ke 8.8.8.8';
         pingBtn.addEventListener('click', (ev) => {
           ev.stopPropagation();
           if (isSocketConnected) socket.emit('sessions_ping');
@@ -1672,7 +1673,7 @@
       const badge = byId('sessionsConnectedBadge');
       if (badge) {
         const readyCount = list.filter((s) => s.isReady).length;
-        badge.textContent = isEn() ? `${readyCount} / 5 Connected` : `${readyCount} / 5 Terhubung`;
+        badge.textContent = isEn() ? `${readyCount} / 6 Connected` : `${readyCount} / 6 Terhubung`;
       }
     }
 
@@ -1716,7 +1717,8 @@
         const pingInfo = getSessionPingDisplay(s);
         const pingEl = document.createElement('span');
         pingEl.className = `ml-auto font-mono text-[10.5px] font-semibold tabular-nums ${pingInfo.cls}`;
-        pingEl.textContent = pingInfo.text;
+        pingEl.textContent = `8.8.8.8: ${pingInfo.text}`;
+        pingEl.title = pingInfo.title;
         badges.appendChild(pingEl);
         head.appendChild(badges);
 
@@ -4630,8 +4632,8 @@
         mTabSessionsBtn: 'Multi Sesi',
         openSessionsTabLink: 'Multi Sesi',
         toolsSessionSelectLabel: 'Pilih Sesi WhatsApp:',
-        sessionsTitleHeading: 'Multi Sesi WhatsApp (Maks. 5 Sesi)',
-        sessionsSubtitleText: 'Kelola hingga 5 akun WhatsApp berbeda menggunakan scan QR Code atau tautan nomor HP. Jika sesi aktif terputus mendadak, aplikasi otomatis berpindah ke sesi lain yang pernah terhubung.',
+        sessionsTitleHeading: 'Multi Sesi WhatsApp (Maks. 6 Sesi)',
+        sessionsSubtitleText: 'Kelola hingga 6 akun WhatsApp berbeda menggunakan scan QR Code atau tautan nomor HP. Jika sesi aktif terputus mendadak, aplikasi otomatis berpindah ke sesi lain yang pernah terhubung.',
         refreshSessionsBtn: 'Segarkan',
         bulkSendDelayLabel: 'Jeda Waktu per Nomor (Detik)',
         bulkSendDelayUnit: 'detik',
@@ -4702,8 +4704,8 @@
         mTabSessionsBtn: 'Multi Session',
         openSessionsTabLink: 'Multi Session',
         toolsSessionSelectLabel: 'Select WhatsApp Session:',
-        sessionsTitleHeading: 'Multi WhatsApp Sessions (Max. 5)',
-        sessionsSubtitleText: 'Manage up to 5 separate WhatsApp accounts via QR Code scan or phone number pairing. If the active session drops unexpectedly, the app automatically switches to another previously connected session.',
+        sessionsTitleHeading: 'Multi WhatsApp Sessions (Max. 6)',
+        sessionsSubtitleText: 'Manage up to 6 separate WhatsApp accounts via QR Code scan or phone number pairing. If the active session drops unexpectedly, the app automatically switches to another previously connected session.',
         refreshSessionsBtn: 'Refresh',
         bulkSendDelayLabel: 'Delay per Number (Seconds)',
         bulkSendDelayUnit: 'sec',

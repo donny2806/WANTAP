@@ -4,7 +4,8 @@ import cors from 'cors';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { execFileSync } from 'child_process';
+import net from 'net';
+import { execFile, execFileSync } from 'child_process';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import { Server, type Socket } from 'socket.io';
@@ -20,8 +21,8 @@ const STANDALONE_DIR = path.resolve(__dirname, 'fixed-standalone');
 const SESSION_DIR = path.resolve(__dirname, '.wwebjs_auth');
 const CACHE_DIR = path.resolve(__dirname, '.wwebjs_cache');
 const SESSIONS_META_FILE = path.resolve(__dirname, '.wwebjs_sessions.json');
-const MAX_SESSIONS = 5;
-const SESSION_IDS = ['session-1', 'session-2', 'session-3', 'session-4', 'session-5'] as const;
+const MAX_SESSIONS = 6;
+const SESSION_IDS = ['session-1', 'session-2', 'session-3', 'session-4', 'session-5', 'session-6'] as const;
 type SessionId = (typeof SESSION_IDS)[number];
 type SessionStatus = 'idle' | 'initializing' | 'qr' | 'ready' | 'disconnected' | 'auth_failure';
 
@@ -498,6 +499,63 @@ async function startServer() {
     io.emit('sessions_update', getSessionsPayload());
   }
 
+  function measureTcpPing(host: string, port: number, timeoutMs = 2500): Promise<number | null> {
+    return new Promise((resolve) => {
+      const started = Date.now();
+      let settled = false;
+      const socket = net.createConnection({ host, port });
+      const finish = (ms: number | null) => {
+        if (settled) return;
+        settled = true;
+        try {
+          socket.destroy();
+        } catch {
+          // ignore
+        }
+        resolve(ms);
+      };
+      socket.setTimeout(timeoutMs);
+      socket.once('connect', () => finish(Math.max(1, Date.now() - started)));
+      socket.once('timeout', () => finish(null));
+      socket.once('error', () => finish(null));
+    });
+  }
+
+  function measureIcmpPing(host = '8.8.8.8', timeoutMs = 3000): Promise<number | null> {
+    return new Promise((resolve) => {
+      const args = process.platform === 'win32' ? ['-n', '1', '-w', '2000', host] : ['-c', '1', '-W', '2', host];
+      const started = Date.now();
+      execFile('ping', args, { timeout: timeoutMs }, (err, stdout) => {
+        if (err && !stdout) {
+          resolve(null);
+          return;
+        }
+        const text = String(stdout || '');
+        const match = text.match(/(?:time|waktu)\s*[=<]\s*(\d+(?:[.,]\d+)?)\s*ms/i);
+        if (match) {
+          const parsed = Number.parseFloat(match[1].replace(',', '.'));
+          if (Number.isFinite(parsed)) {
+            resolve(Math.max(1, Math.round(parsed)));
+            return;
+          }
+        }
+        if (!err) {
+          resolve(Math.max(1, Date.now() - started));
+          return;
+        }
+        resolve(null);
+      });
+    });
+  }
+
+  async function measurePingTo8888(): Promise<number | null> {
+    const icmpMs = await measureIcmpPing('8.8.8.8', 3000);
+    if (icmpMs !== null) return icmpMs;
+    const tcp443 = await measureTcpPing('8.8.8.8', 443, 2500);
+    if (tcp443 !== null) return tcp443;
+    return measureTcpPing('8.8.8.8', 53, 2500);
+  }
+
   async function measureSessionLatency(sessionId: SessionId): Promise<number | null> {
     const rt = sessionRuntimes.get(sessionId);
     if (!rt) return null;
@@ -510,16 +568,20 @@ async function startServer() {
       rt.latencyMs = null;
       return null;
     }
-    const started = Date.now();
     try {
-      await Promise.race([
-        page.evaluate(() => Date.now()),
+      const pageOnline = await Promise.race([
+        page.evaluate(() => (typeof navigator !== 'undefined' ? navigator.onLine !== false : true)),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('ping timeout')), 3000)),
       ]);
-      const elapsed = Math.max(1, Date.now() - started);
-      rt.latencyMs = elapsed;
+      if (!pageOnline) {
+        rt.latencyMs = null;
+        rt.pingCheckedAt = Date.now();
+        return null;
+      }
+      const pingMs = await measurePingTo8888();
+      rt.latencyMs = pingMs;
       rt.pingCheckedAt = Date.now();
-      return elapsed;
+      return pingMs;
     } catch {
       rt.latencyMs = null;
       rt.pingCheckedAt = Date.now();
@@ -861,7 +923,7 @@ async function startServer() {
 
   function isWhatsAppInjectionError(err: unknown): boolean {
     const msg = err instanceof Error ? err.message : String(err ?? '');
-    return /window\.require is not a function|reading 'createWid'|WidFactory|WAWebQueryExistsJob:missing|WWebJS is not defined|Store is not defined|reading 'getNumberId'|reading 'isRegisteredUser'|reading 'getChats'|reading 'getChat'|reading 'getChatModel'|reading 'getMessageModel'|reading 'getMessages'|reading 'serializeChat'|Cannot read properties of null \(reading '(createWid|getChats|getChat)'\)/i.test(
+    return /window\.require is not a function|reading 'createWid'|WidFactory|WAWebQueryExistsJob:missing|WWebJS is not defined|Store is not defined|reading 'getNumberId'|reading 'isRegisteredUser'|reading 'getChats'|reading 'getChat'|reading 'getChatModel'|reading 'getMessageModel'|reading 'getMessages'|reading 'serializeChat'|Cannot read properties of (?:null|undefined) \(reading '(createWid|getChats|getChat|WidFactory)'\)/i.test(
       msg,
     );
   }
@@ -874,15 +936,80 @@ async function startServer() {
       try {
         const ok = await activeClient.pupPage.evaluate(() => {
           const w = globalThis as unknown as {
-            require?: unknown;
+            require?: (name: string) => Record<string, unknown> | undefined;
+            webpackChunkwhatsapp_web_client?: unknown[];
             WWebJS?: { getChats?: unknown; getNumberId?: unknown };
-            Store?: { WidFactory?: { createWid?: unknown }; Chat?: unknown };
+            Store?: Record<string, unknown> & { WidFactory?: { createWid?: unknown }; Chat?: unknown };
           };
-          return Boolean(
-            typeof w.require === 'function' ||
-              (w.Store && w.Store.WidFactory && typeof w.Store.WidFactory.createWid === 'function') ||
-              (w.WWebJS && (typeof w.WWebJS.getNumberId === 'function' || typeof w.WWebJS.getChats === 'function')),
+          const safeReq = (name: string): Record<string, unknown> | null => {
+            try {
+              if (typeof w.require === 'function') {
+                const mod = w.require(name);
+                if (mod && typeof mod === 'object') return mod;
+              }
+            } catch {
+              return null;
+            }
+            return null;
+          };
+          const findWebpackExport = (
+            predicate: (exp: Record<string, unknown>) => boolean,
+          ): Record<string, unknown> | null => {
+            try {
+              const chunks = w.webpackChunkwhatsapp_web_client;
+              if (!Array.isArray(chunks)) return null;
+              let wpReq: { c?: Record<string, { exports?: unknown }> } | null = null;
+              const probeId = `__wantap_probe_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+              chunks.push([[probeId], {}, (r: unknown) => { wpReq = r as { c?: Record<string, { exports?: unknown }> }; }]);
+              const resolvedReq = wpReq as { c?: Record<string, { exports?: unknown }> } | null;
+              const cache = resolvedReq?.c;
+              if (!cache || typeof cache !== 'object') return null;
+              const mods = Object.values(cache) as Array<{ exports?: unknown } | null>;
+              for (let i = 0; i < mods.length; i += 1) {
+                const rawExp = mods[i]?.exports;
+                if (!rawExp || (typeof rawExp !== 'object' && typeof rawExp !== 'function')) continue;
+                const expObj = rawExp as Record<string, unknown>;
+                if (predicate(expObj)) return expObj;
+                if (expObj.default && typeof expObj.default === 'object') {
+                  const defObj = expObj.default as Record<string, unknown>;
+                  if (predicate(defObj)) return defObj;
+                }
+              }
+            } catch {
+              return null;
+            }
+            return null;
+          };
+
+          // Pulihkan window.Store.WidFactory otomatis bila null/undefined
+          const currentWidFactory = w.Store?.WidFactory;
+          if (!currentWidFactory || typeof currentWidFactory.createWid !== 'function') {
+            const wfMod = safeReq('WAWebWidFactory');
+            const widMod = safeReq('WAWebWid');
+            const repaired =
+              (wfMod && typeof wfMod.createWid === 'function' ? wfMod : null) ||
+              (wfMod?.default && typeof (wfMod.default as Record<string, unknown>).createWid === 'function'
+                ? (wfMod.default as Record<string, unknown>)
+                : null) ||
+              (widMod && typeof widMod.createWid === 'function' ? widMod : null) ||
+              findWebpackExport((exp) => typeof exp.createWid === 'function' && typeof exp.isWidlike === 'function') ||
+              findWebpackExport((exp) => typeof exp.createWid === 'function');
+            if (repaired) {
+              if (!w.Store || typeof w.Store !== 'object') {
+                w.Store = {} as NonNullable<typeof w.Store>;
+              }
+              w.Store.WidFactory = repaired as { createWid?: unknown };
+            }
+          }
+
+          const hasWidFactory = Boolean(
+            w.Store && w.Store.WidFactory && typeof w.Store.WidFactory.createWid === 'function',
           );
+          const hasWWebJs = Boolean(
+            w.WWebJS && (typeof w.WWebJS.getNumberId === 'function' || typeof w.WWebJS.getChats === 'function'),
+          );
+          const hasRequire = typeof w.require === 'function';
+          return hasWidFactory && (hasRequire || hasWWebJs);
         });
         if (ok) return true;
       } catch {
@@ -1581,17 +1708,62 @@ async function startServer() {
             }
             return null;
           };
+          let cachedWebpackModules: unknown[] | null = null;
+          const findWebpackExport = (
+            predicate: (exp: Record<string, unknown>) => boolean,
+          ): Record<string, unknown> | null => {
+            try {
+              if (!cachedWebpackModules) {
+                const chunks = w.webpackChunkwhatsapp_web_client;
+                if (!Array.isArray(chunks)) return null;
+                let wpReq: { c?: Record<string, { exports?: unknown }> } | null = null;
+                const probeId = `__wantap_wp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+                chunks.push([[probeId], {}, (r: unknown) => { wpReq = r as { c?: Record<string, { exports?: unknown }> }; }]);
+                const resolvedReq = wpReq as { c?: Record<string, { exports?: unknown }> } | null;
+                cachedWebpackModules = resolvedReq?.c && typeof resolvedReq.c === 'object' ? Object.values(resolvedReq.c) : [];
+              }
+              for (let i = 0; i < cachedWebpackModules.length; i += 1) {
+                const mod = cachedWebpackModules[i] as { exports?: unknown } | null;
+                const rawExp = mod?.exports;
+                if (!rawExp || (typeof rawExp !== 'object' && typeof rawExp !== 'function')) continue;
+                const expObj = rawExp as Record<string, unknown>;
+                if (predicate(expObj)) return expObj;
+                if (expObj.default && typeof expObj.default === 'object') {
+                  const defObj = expObj.default as Record<string, unknown>;
+                  if (predicate(defObj)) return defObj;
+                }
+              }
+            } catch {
+              return null;
+            }
+            return null;
+          };
           const jidStr = `${cleanDigits}@c.us`;
           const store = (w.Store || null) as Record<string, unknown> | null;
           let wid: unknown = null;
+          const storeWf = store?.WidFactory as Record<string, unknown> | undefined;
+          const reqWf = safeRequire('WAWebWidFactory');
+          const reqWid = safeRequire('WAWebWid');
           const widFactory =
-            (store?.WidFactory as Record<string, unknown> | undefined) || safeRequire('WAWebWidFactory');
+            (storeWf && typeof storeWf.createWid === 'function' ? storeWf : null) ||
+            (reqWf && typeof reqWf.createWid === 'function' ? reqWf : null) ||
+            (reqWf?.default && typeof (reqWf.default as Record<string, unknown>).createWid === 'function'
+              ? (reqWf.default as Record<string, unknown>)
+              : null) ||
+            (reqWid && typeof reqWid.createWid === 'function' ? reqWid : null) ||
+            findWebpackExport((exp) => typeof exp.createWid === 'function' && typeof exp.isWidlike === 'function') ||
+            findWebpackExport((exp) => typeof exp.createWid === 'function');
           if (widFactory && typeof widFactory.createWid === 'function') {
+            if (store && (!storeWf || typeof storeWf.createWid !== 'function')) {
+              store.WidFactory = widFactory;
+            }
             try {
               wid = (widFactory.createWid as (s: string) => unknown)(jidStr);
             } catch {
               notes.push('wid:err');
             }
+          } else {
+            notes.push('WidFactory:missing');
           }
 
           const parseExistsResult = (raw: unknown): string | null => {
@@ -1619,7 +1791,14 @@ async function startServer() {
           };
 
           // 1) WAWebQueryExistsJob (queryWidExists / queryExist / queryPhoneExists)
-          const existsJob = safeRequire('WAWebQueryExistsJob');
+          const existsJob =
+            safeRequire('WAWebQueryExistsJob') ||
+            findWebpackExport(
+              (exp) =>
+                typeof exp.queryWidExists === 'function' ||
+                typeof exp.queryPhoneExists === 'function' ||
+                typeof exp.queryExist === 'function',
+            );
           if (existsJob) {
             for (const fnName of ['queryWidExists', 'queryExist', 'queryPhoneExists'] as const) {
               const fn = existsJob[fnName];
@@ -1650,10 +1829,12 @@ async function startServer() {
             const usyncMod = safeRequire('WAWebUSync');
             const usyncQMod = safeRequire('WAWebUSyncQuery');
             const usyncUMod = safeRequire('WAWebUSyncUser');
-            const USyncQuery = (store?.USyncQuery || usyncMod?.USyncQuery || usyncQMod?.USyncQuery || usyncQMod?.default) as
+            const wpUSyncQMod = !usyncMod && !usyncQMod ? findWebpackExport((exp) => typeof exp.USyncQuery === 'function') : null;
+            const wpUSyncUMod = !usyncMod && !usyncUMod ? findWebpackExport((exp) => typeof exp.USyncUser === 'function') : null;
+            const USyncQuery = (store?.USyncQuery || usyncMod?.USyncQuery || usyncQMod?.USyncQuery || usyncQMod?.default || wpUSyncQMod?.USyncQuery) as
               | (new () => Record<string, unknown>)
               | undefined;
-            const USyncUser = (store?.USyncUser || usyncMod?.USyncUser || usyncUMod?.USyncUser || usyncUMod?.default) as
+            const USyncUser = (store?.USyncUser || usyncMod?.USyncUser || usyncUMod?.USyncUser || usyncUMod?.default || wpUSyncUMod?.USyncUser) as
               | (new () => Record<string, unknown>)
               | undefined;
             if (typeof USyncQuery === 'function' && typeof USyncUser === 'function') {
@@ -1929,7 +2110,13 @@ async function startServer() {
     }
 
     const fatalErr = probe.error || isRegError || firstError;
-    if (fatalErr && diagParts.every((p) => p.includes(':err') || p.includes(':missing'))) {
+    const bothApiInjectionBroken = Boolean(
+      firstError &&
+        isRegError &&
+        isWhatsAppInjectionError(firstError) &&
+        isWhatsAppInjectionError(isRegError),
+    );
+    if (fatalErr && (diagParts.every((p) => p.includes(':err') || p.includes(':missing')) || bothApiInjectionBroken)) {
       return {
         isRegistered: false,
         resolvedJid: fallbackJid,
@@ -3447,10 +3634,12 @@ async function startServer() {
           currentScan.retryCount += 1;
           if (isWhatsAppInjectionError(lookupErr)) {
             pauseScanForFailover(`Modul WhatsApp Web belum siap/hilang saat memeriksa ${originalNumber}. Memulihkan & mengulang (${currentScan.retryCount}/3)...`);
-            const hydrated = await waitForPageInjection(5000);
-            if (hydrated) {
-              resumeScanAfterFailover(800, `Modul WhatsApp Web pulih! Mengulang nomor ${originalNumber}...`);
-              return;
+            if (currentScan.retryCount <= 1) {
+              const hydrated = await waitForPageInjection(5000);
+              if (hydrated) {
+                resumeScanAfterFailover(800, `Modul WhatsApp Web pulih! Mengulang nomor ${originalNumber}...`);
+                return;
+              }
             }
           } else {
             pauseScanForFailover(`Koneksi/frame browser terganggu pada ${originalNumber}. Memulihkan sesi & mencoba ulang (${currentScan.retryCount}/3)...`);
@@ -3495,10 +3684,12 @@ async function startServer() {
           : `Koneksi berubah saat memeriksa ${originalNumber}. Menunggu sesi siap lalu mengulang otomatis (${currentScan.retryCount}/3)...`,
       );
       if (isInjectionBroken) {
-        const hydrated = await waitForPageInjection(5000);
-        if (hydrated) {
-          resumeScanAfterFailover(800, `Modul WhatsApp Web pulih! Mengulang nomor ${originalNumber}...`);
-          return;
+        if (currentScan.retryCount <= 1) {
+          const hydrated = await waitForPageInjection(5000);
+          if (hydrated) {
+            resumeScanAfterFailover(800, `Modul WhatsApp Web pulih! Mengulang nomor ${originalNumber}...`);
+            return;
+          }
         }
         handleTransientPuppeteerCrash('runScanStep.injectionBroken', new Error(effectiveErrorText));
         return;
@@ -5974,15 +6165,33 @@ async function startServer() {
             void rt.instance.pupPage
               .evaluate(() => {
                 const w = globalThis as unknown as {
-                  require?: unknown;
+                  require?: (name: string) => Record<string, unknown> | undefined;
                   WWebJS?: { getChats?: unknown; getNumberId?: unknown };
-                  Store?: { WidFactory?: { createWid?: unknown } };
+                  Store?: Record<string, unknown> & { WidFactory?: { createWid?: unknown } };
                 };
-                return Boolean(
+                if ((!w.Store?.WidFactory || typeof w.Store.WidFactory.createWid !== 'function') && typeof w.require === 'function') {
+                  try {
+                    const wf = w.require('WAWebWidFactory') || w.require('WAWebWid');
+                    const repaired =
+                      (wf && typeof wf.createWid === 'function' ? wf : null) ||
+                      (wf?.default && typeof (wf.default as Record<string, unknown>).createWid === 'function'
+                        ? (wf.default as Record<string, unknown>)
+                        : null);
+                    if (repaired && w.Store && typeof w.Store === 'object') {
+                      w.Store.WidFactory = repaired as { createWid?: unknown };
+                    }
+                  } catch {
+                    // ignore
+                  }
+                }
+                const hasWidFactory = Boolean(
+                  w.Store && w.Store.WidFactory && typeof w.Store.WidFactory.createWid === 'function',
+                );
+                const hasBridge = Boolean(
                   typeof w.require === 'function' ||
-                    (w.Store && w.Store.WidFactory && typeof w.Store.WidFactory.createWid === 'function') ||
                     (w.WWebJS && (typeof w.WWebJS.getNumberId === 'function' || typeof w.WWebJS.getChats === 'function')),
                 );
+                return hasWidFactory && hasBridge;
               })
               .then((injected) => {
                 if (!injected && rt.isReady && activeSessionId === rt.id && !isRecoveringFromCrash) {
