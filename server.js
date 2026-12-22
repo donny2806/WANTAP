@@ -113,7 +113,7 @@ async function startServer() {
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   const io = new Server(server, {
-    maxHttpBufferSize: 32 * 1024 * 1024,
+    maxHttpBufferSize: 64 * 1024 * 1024,
     cors: {
       origin: allowedOrigins,
       methods: ["GET", "POST"]
@@ -490,11 +490,15 @@ async function startServer() {
               const ws = o.wid._serialized;
               if (typeof ws === "string" && ws.includes("@")) return ws;
             }
+            if (o.jid && typeof o.jid === "object") {
+              const js = o.jid._serialized;
+              if (typeof js === "string" && js.includes("@")) return js;
+            }
             if (o.lid && typeof o.lid === "object") {
               const ls = o.lid._serialized;
               if (typeof ls === "string" && ls.includes("@")) return ls;
             }
-            if (typeof o.user === "string" && typeof o.server === "string") {
+            if (typeof o.user === "string" && typeof o.server === "string" && o.user && o.server) {
               return `${o.user}@${o.server}`;
             }
             return null;
@@ -519,73 +523,140 @@ async function startServer() {
               notes.push("wid:err");
             }
           }
+          const parseExistsResult = (raw) => {
+            if (raw === true) return jidStr;
+            if (!raw) return null;
+            const res = Array.isArray(raw) ? raw[0] : raw;
+            if (res === true) return jidStr;
+            if (typeof res === "string" && res.includes("@")) return res;
+            if (typeof res === "object" && res !== null) {
+              const r = res;
+              if (r.status === 404 || r.exists === false || r.isRegistered === false) return null;
+              const jid = pickJid(r) || pickJid(r.wid) || pickJid(r.jid) || pickJid(r.lid);
+              if (jid) return jid;
+              if (r.status === 200 || r.exists === true || r.isRegistered === true || r.biz === true || r.isBusiness === true) {
+                return jidStr;
+              }
+            }
+            return null;
+          };
           const existsJob = safeRequire("WAWebQueryExistsJob");
           if (existsJob) {
             for (const fnName of ["queryWidExists", "queryExist", "queryPhoneExists"]) {
               const fn = existsJob[fnName];
               if (typeof fn !== "function") continue;
-              const candidates = fnName === "queryPhoneExists" ? [`+${cleanDigits}`, cleanDigits] : [wid || jidStr];
+              const candidates = fnName === "queryPhoneExists" ? [`+${cleanDigits}`, cleanDigits, { phone: `+${cleanDigits}` }] : [wid || jidStr, jidStr];
               for (const arg of candidates) {
                 try {
                   const res = await fn(arg);
-                  if (res && typeof res === "object") {
-                    const r = res;
-                    const foundJid = pickJid(r) || (r.wid ? pickJid(r.wid) : null) || (r.lid ? pickJid(r.lid) : null);
-                    if (foundJid) {
-                      return { found: true, jid: foundJid, method: `WAWebQueryExistsJob.${fnName}`, diag: "ok" };
-                    }
-                    if (r.status === 200 || r.biz === true || r.isBusiness === true) {
-                      return { found: true, jid: jidStr, method: `WAWebQueryExistsJob.${fnName}`, diag: "status200" };
-                    }
-                    notes.push(`${fnName}:null`);
-                  } else {
-                    notes.push(`${fnName}:empty`);
+                  const foundJid = parseExistsResult(res);
+                  if (foundJid) {
+                    return { found: true, jid: foundJid, method: `WAWebQueryExistsJob.${fnName}`, diag: "ok" };
                   }
-                } catch (e) {
+                  notes.push(`${fnName}:null`);
+                } catch {
                   notes.push(`${fnName}:err`);
-                  void e;
                 }
               }
             }
           } else {
             notes.push("WAWebQueryExistsJob:missing");
           }
-          if (store && typeof store.QueryExist === "function") {
-            try {
-              const res = await store.QueryExist(wid || jidStr);
-              const foundJid = pickJid(res);
-              if (foundJid) {
-                return { found: true, jid: foundJid, method: "Store.QueryExist", diag: "ok" };
+          try {
+            const usyncMod = safeRequire("WAWebUSync");
+            const usyncQMod = safeRequire("WAWebUSyncQuery");
+            const usyncUMod = safeRequire("WAWebUSyncUser");
+            const USyncQuery = store?.USyncQuery || usyncMod?.USyncQuery || usyncQMod?.USyncQuery || usyncQMod?.default;
+            const USyncUser = store?.USyncUser || usyncMod?.USyncUser || usyncUMod?.USyncUser || usyncUMod?.default;
+            if (typeof USyncQuery === "function" && typeof USyncUser === "function") {
+              const user = new USyncUser();
+              if (typeof user.withPhone === "function") user.withPhone(`+${cleanDigits}`);
+              if (wid && typeof user.withId === "function") user.withId(wid);
+              const q = new USyncQuery();
+              if (typeof q.withContactProtocol === "function") q.withContactProtocol();
+              if (typeof q.withLidProtocol === "function") q.withLidProtocol();
+              if (typeof q.withUser === "function") q.withUser(user);
+              if (typeof q.execute === "function") {
+                const uRes = await q.execute() || null;
+                const list = Array.isArray(uRes?.list) ? uRes?.list : [];
+                const item = list[0];
+                if (item) {
+                  const contact = item.contact || null;
+                  const cType = String(contact?.type || "").toLowerCase();
+                  const hasLid = Boolean(pickJid(item.lid));
+                  if (cType === "in" || item.exists === true || hasLid && cType !== "out") {
+                    const foundJid = pickJid(item.id) || pickJid(item.lid) || jidStr;
+                    return { found: true, jid: foundJid, method: "USyncQuery", diag: cType || "lid" };
+                  }
+                  notes.push(`USync:${cType || "empty"}`);
+                } else {
+                  notes.push("USync:empty");
+                }
               }
-              notes.push("Store.QueryExist:null");
-            } catch {
-              notes.push("Store.QueryExist:err");
+            }
+          } catch {
+            notes.push("USync:err");
+          }
+          if (store && typeof store.QueryExist === "function") {
+            for (const arg of [wid || jidStr, { type: "phone", phone: `+${cleanDigits}` }]) {
+              try {
+                const res = await store.QueryExist(arg);
+                const foundJid = parseExistsResult(res);
+                if (foundJid) {
+                  return { found: true, jid: foundJid, method: "Store.QueryExist", diag: "ok" };
+                }
+                notes.push("Store.QueryExist:null");
+              } catch {
+                notes.push("Store.QueryExist:err");
+              }
             }
           }
           const wapQuery = store?.WapQuery;
           if (wapQuery && typeof wapQuery.queryExist === "function") {
-            try {
-              const res = await wapQuery.queryExist(jidStr);
-              const r = res || {};
-              if (r.status === 200 || pickJid(r)) {
-                return { found: true, jid: pickJid(r) || jidStr, method: "Store.WapQuery.queryExist", diag: "ok" };
+            for (const arg of [jidStr, `+${cleanDigits}`]) {
+              try {
+                const res = await wapQuery.queryExist(arg);
+                const foundJid = parseExistsResult(res);
+                if (foundJid) {
+                  return { found: true, jid: foundJid, method: "Store.WapQuery.queryExist", diag: "ok" };
+                }
+                notes.push("WapQuery:null");
+              } catch {
+                notes.push("WapQuery:err");
               }
-              notes.push("WapQuery:null");
-            } catch {
-              notes.push("WapQuery:err");
             }
           }
           const apiContact = safeRequire("WAWebApiContact");
           if (apiContact && wid && typeof apiContact.getCurrentLid === "function") {
             try {
               const lid = await apiContact.getCurrentLid(wid);
-              const lidJid = pickJid(lid);
-              if (lidJid) {
+              if (pickJid(lid)) {
                 return { found: true, jid: jidStr, method: "WAWebApiContact.getCurrentLid", diag: "lid" };
               }
               notes.push("ApiContact:null");
             } catch {
               notes.push("ApiContact:err");
+            }
+          }
+          const lidUtils = store?.LidUtils || safeRequire("WAWebLidUtils");
+          if (lidUtils && wid && typeof lidUtils.getCurrentLid === "function") {
+            try {
+              const lid = await lidUtils.getCurrentLid(wid);
+              if (pickJid(lid)) {
+                return { found: true, jid: jidStr, method: "LidUtils.getCurrentLid", diag: "lid" };
+              }
+            } catch {
+              notes.push("LidUtils:err");
+            }
+          }
+          const chatStore = store?.Chat || safeRequire("WAWebChatCollection")?.ChatCollection;
+          if (chatStore && typeof chatStore.get === "function") {
+            try {
+              const existingChat = chatStore.get(wid || jidStr) || chatStore.get(jidStr);
+              if (existingChat) {
+                return { found: true, jid: jidStr, method: "ChatCache", diag: "chat" };
+              }
+            } catch {
             }
           }
           const contactStore = store?.Contact || safeRequire("WAWebContactCollection")?.ContactCollection;
@@ -598,9 +669,21 @@ async function startServer() {
             } catch {
             }
           }
+          try {
+            const thumbBridge = safeRequire("WAWebContactProfilePicThumbBridge");
+            if (thumbBridge && typeof thumbBridge.requestProfilePicFromServer === "function") {
+              const res = await thumbBridge.requestProfilePicFromServer(wid || jidStr);
+              const u = res && (res.eurl || res.imgFull || res.img);
+              if (typeof u === "string" && /^https?:\/\//i.test(u)) {
+                return { found: true, jid: jidStr, method: "ProfilePicServer", diag: "pic" };
+              }
+            }
+          } catch {
+            notes.push("PicServer:err");
+          }
           return { found: false, jid: null, method: "pageProbe", diag: notes.join(",") || "none" };
         }, digits),
-        12e3,
+        14e3,
         "pageProbe"
       );
       return { ...result, error: null };
@@ -623,22 +706,25 @@ async function startServer() {
     const diagParts = [];
     let firstError = null;
     if (typeof client.getNumberId === "function") {
-      try {
-        const numberId = await withTimeout(client.getNumberId(formattedNumber), 1e4, "getNumberId");
-        const extracted = extractJidFromResult(numberId);
-        if (extracted) {
-          return {
-            isRegistered: true,
-            resolvedJid: extracted,
-            errorMessage: null,
-            method: "getNumberId",
-            diag: "ok"
-          };
+      for (const candidate of [formattedNumber, fallbackJid]) {
+        try {
+          const numberId = await withTimeout(client.getNumberId(candidate), 1e4, "getNumberId");
+          const extracted = extractJidFromResult(numberId);
+          if (extracted) {
+            return {
+              isRegistered: true,
+              resolvedJid: extracted,
+              errorMessage: null,
+              method: "getNumberId",
+              diag: "ok"
+            };
+          }
+          diagParts.push("getNumberId:null");
+        } catch (err) {
+          firstError = err instanceof Error ? err.message : String(err);
+          diagParts.push(`getNumberId:err(${firstError.slice(0, 40)})`);
+          break;
         }
-        diagParts.push("getNumberId:null");
-      } catch (err) {
-        firstError = err instanceof Error ? err.message : String(err);
-        diagParts.push(`getNumberId:err(${firstError.slice(0, 40)})`);
       }
     } else {
       diagParts.push("getNumberId:missing");
@@ -681,6 +767,21 @@ async function startServer() {
       };
     }
     diagParts.push(`page:${probe.diag}`);
+    if (typeof client.getProfilePicUrl === "function") {
+      try {
+        const pic = await withTimeout(client.getProfilePicUrl(fallbackJid), 5e3, "verifyPicUrl");
+        if (typeof pic === "string" && /^https?:\/\//i.test(pic)) {
+          return {
+            isRegistered: true,
+            resolvedJid: fallbackJid,
+            errorMessage: null,
+            method: "getProfilePicUrl",
+            diag: "pic-verified"
+          };
+        }
+      } catch {
+      }
+    }
     const fatalErr = probe.error || isRegError || firstError;
     if (fatalErr && diagParts.every((p) => p.includes(":err") || p.includes(":missing"))) {
       return {
@@ -833,59 +934,100 @@ async function startServer() {
           };
           const widFactory = safeReq("WAWebWidFactory") || win.Store?.WidFactory || null;
           const presenceStore = win.Store?.Presence || safeReq("WAWebPresenceCollection")?.PresenceCollection || null;
+          const chatStore = win.Store?.Chat || safeReq("WAWebChatCollection")?.ChatCollection || null;
           const presenceBridge = safeReq("WAWebPresenceBridge") || null;
           const chatPresenceBridge = safeReq("WAWebChatPresenceBridge") || null;
-          if (!presenceStore) return null;
-          let wid = jid;
-          if (widFactory && typeof widFactory.createWid === "function") {
-            try {
-              wid = widFactory.createWid(jid);
-            } catch {
-              wid = jid;
-            }
-          }
-          const readEntry = () => {
-            try {
-              if (typeof presenceStore.get === "function") {
-                const byWid = presenceStore.get(wid);
-                if (byWid) return byWid;
-                const byStr = presenceStore.get(jid);
-                if (byStr) return byStr;
+          const apiContact = safeReq("WAWebApiContact") || null;
+          const lidUtils = win.Store?.LidUtils || safeReq("WAWebLidUtils") || null;
+          if (!presenceStore && !chatStore) return null;
+          const makeWid = (id) => {
+            if (widFactory && typeof widFactory.createWid === "function") {
+              try {
+                return widFactory.createWid(id);
+              } catch {
+                return id;
               }
-            } catch {
+            }
+            return id;
+          };
+          const candidateStrs = [jid];
+          const primaryWid = makeWid(jid);
+          try {
+            if (jid.endsWith("@lid") && lidUtils && typeof lidUtils.getPhoneNumber === "function") {
+              const pn = await lidUtils.getPhoneNumber(primaryWid);
+              if (pn && typeof pn._serialized === "string") candidateStrs.push(pn._serialized);
+            } else if (!jid.endsWith("@lid") && apiContact && typeof apiContact.getCurrentLid === "function") {
+              const lid = await apiContact.getCurrentLid(primaryWid);
+              if (lid && typeof lid._serialized === "string") candidateStrs.push(lid._serialized);
+            }
+          } catch {
+          }
+          const uniqueStrs = Array.from(new Set(candidateStrs));
+          const candidateWids = uniqueStrs.map((s) => makeWid(s));
+          const readEntry = () => {
+            for (let i = 0; i < uniqueStrs.length; i += 1) {
+              const s = uniqueStrs[i];
+              const wObj = candidateWids[i];
+              if (presenceStore && typeof presenceStore.get === "function") {
+                try {
+                  const byWid = presenceStore.get(wObj);
+                  if (byWid) return byWid;
+                  const byStr = presenceStore.get(s);
+                  if (byStr) return byStr;
+                } catch {
+                }
+              }
+              if (chatStore && typeof chatStore.get === "function") {
+                try {
+                  const ch = chatStore.get(wObj) || chatStore.get(s);
+                  if (ch && ch.presence && typeof ch.presence === "object") {
+                    return ch.presence;
+                  }
+                } catch {
+                }
+              }
             }
             return null;
           };
           let entry = readEntry();
           if (!entry || !entry.hasData) {
-            try {
-              if (presenceBridge && typeof presenceBridge.subscribePresence === "function") {
-                await Promise.race([
-                  presenceBridge.subscribePresence(wid),
-                  new Promise((r) => setTimeout(r, 900))
-                ]);
-              } else if (chatPresenceBridge && typeof chatPresenceBridge.subscribePresence === "function") {
-                await Promise.race([
-                  chatPresenceBridge.subscribePresence(wid),
-                  new Promise((r) => setTimeout(r, 900))
-                ]);
-              } else if (typeof presenceStore.find === "function") {
-                entry = await Promise.race([
-                  presenceStore.find(wid),
-                  new Promise((r) => setTimeout(() => r(null), 900))
-                ]) || entry;
+            for (const wObj of candidateWids) {
+              try {
+                if (presenceBridge && typeof presenceBridge.subscribePresence === "function") {
+                  await Promise.race([
+                    presenceBridge.subscribePresence(wObj),
+                    new Promise((r) => setTimeout(r, 700))
+                  ]);
+                } else if (chatPresenceBridge && typeof chatPresenceBridge.subscribePresence === "function") {
+                  await Promise.race([
+                    chatPresenceBridge.subscribePresence(wObj),
+                    new Promise((r) => setTimeout(r, 700))
+                  ]);
+                } else if (presenceStore && typeof presenceStore.find === "function") {
+                  entry = await Promise.race([
+                    presenceStore.find(wObj),
+                    new Promise((r) => setTimeout(() => r(null), 700))
+                  ]) || entry;
+                }
+              } catch {
               }
-            } catch {
+            }
+            for (let retry = 0; retry < 3; retry += 1) {
+              entry = readEntry() || entry;
+              if (entry && (entry.hasData || entry.isOnline || entry.chatstate)) break;
+              await new Promise((r) => setTimeout(r, 260));
             }
             entry = readEntry() || entry;
           }
-          if (!entry) return null;
+          if (!entry) {
+            return { isOnline: false, state: "unavailable", lastSeen: null };
+          }
           const chatstate = entry.chatstate || null;
           const rawType = String(
             chatstate?.type || entry.type || (entry.isOnline ? "available" : "unavailable")
           ).toLowerCase();
           const rawLastSeen = Number(
-            chatstate?.t ?? entry.t ?? entry.lastSeen ?? 0
+            chatstate?.t ?? chatstate?.lastSeen ?? entry.t ?? entry.lastSeen ?? 0
           );
           const isOnline = Boolean(
             entry.isOnline || rawType === "available" || rawType === "composing" || rawType === "recording"
@@ -898,7 +1040,7 @@ async function startServer() {
             lastSeen
           };
         }, targetJid),
-        2500,
+        3500,
         "pupPage.presence"
       );
       return presence;
@@ -1042,6 +1184,13 @@ async function startServer() {
     const ack = typeof msg.ack === "number" ? msg.ack : fromMe ? 1 : 0;
     const msgTs = Number(msg.timestamp || Math.floor(Date.now() / 1e3));
     const ackMeta = fromMe ? recordMessageAckMeta(id, ack, null, msgTs) : null;
+    let thumbnailUrl = null;
+    if (type === "video" || type === "image") {
+      const rawThumb = typeof msg._data?.body === "string" ? msg._data.body.replace(/\s+/g, "") : "";
+      if (rawThumb.length > 64 && /^[A-Za-z0-9+/=]+$/.test(rawThumb)) {
+        thumbnailUrl = `data:image/jpeg;base64,${rawThumb}`;
+      }
+    }
     return {
       id,
       chatId,
@@ -1057,8 +1206,53 @@ async function startServer() {
       quotedBody,
       quotedId,
       filename: typeof msg._data?.filename === "string" ? msg._data.filename : null,
+      thumbnailUrl,
       callInfo
     };
+  }
+  async function enrichVideoThumbnails(serializedList) {
+    if (!client?.pupPage) return;
+    const missingIds = serializedList.filter((m) => m.type === "video" && !m.thumbnailUrl && m.id).slice(-20).map((m) => m.id);
+    if (missingIds.length === 0) return;
+    try {
+      const thumbMap = await withTimeout(
+        client.pupPage.evaluate((ids) => {
+          const w = window;
+          const safeReq = (mod) => {
+            try {
+              return typeof w.require === "function" ? w.require(mod) || null : null;
+            } catch {
+              return null;
+            }
+          };
+          const msgStore = w.Store?.Msg || safeReq("WAWebMsgCollection")?.MsgCollection || null;
+          const out = {};
+          if (!msgStore || typeof msgStore.get !== "function") return out;
+          for (const id of ids) {
+            try {
+              const m = msgStore.get(id);
+              if (!m) continue;
+              const rawBody = typeof m.body === "string" ? m.body.replace(/\s+/g, "") : "";
+              if (rawBody.length > 64 && /^[A-Za-z0-9+/=]+$/.test(rawBody)) {
+                out[id] = `data:image/jpeg;base64,${rawBody}`;
+              }
+            } catch {
+            }
+          }
+          return out;
+        }, missingIds),
+        3e3,
+        "pupPage.videoThumbs"
+      );
+      if (thumbMap && typeof thumbMap === "object") {
+        for (const item of serializedList) {
+          if (!item.thumbnailUrl && typeof thumbMap[item.id] === "string") {
+            item.thumbnailUrl = thumbMap[item.id];
+          }
+        }
+      }
+    } catch {
+    }
   }
   function isSafeMediaMime(mime) {
     const clean = mime.split(";")[0].trim().toLowerCase();
@@ -2350,6 +2544,7 @@ async function startServer() {
           Promise.all(rawMessages.map((m) => serializeMessage(m, resolvedJid))),
           fetchContactPresence(resolvedJid)
         ]);
+        await enrichVideoThumbnails(messages);
         const newestOutgoingRaw = [...rawMessages].reverse().find((m) => m.fromMe);
         if (newestOutgoingRaw) {
           const infoRes = await extractMetaFromMsgInfo(newestOutgoingRaw);
@@ -2431,6 +2626,7 @@ async function startServer() {
         ]);
         rawMessages.sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
         const messages = await Promise.all(rawMessages.map((m) => serializeMessage(m, chatId)));
+        await enrichVideoThumbnails(messages);
         const newestOutgoingRaw = [...rawMessages].reverse().find((m) => m.fromMe);
         if (newestOutgoingRaw) {
           const infoRes = await extractMetaFromMsgInfo(newestOutgoingRaw);
@@ -2718,16 +2914,18 @@ async function startServer() {
       }
       try {
         let targetMsg = null;
-        const chatObj = await client.getChatById(chatId);
-        if (chatObj && typeof chatObj.fetchMessages === "function") {
-          const recent = await chatObj.fetchMessages({ limit: 300 });
-          targetMsg = recent.find((m) => m.id?._serialized === messageId) || null;
-        }
-        if (!targetMsg && typeof client.getMessageById === "function") {
+        if (typeof client.getMessageById === "function") {
           try {
-            targetMsg = await client.getMessageById(messageId) || null;
+            targetMsg = await withTimeout(client.getMessageById(messageId), 8e3, "getMessageById") || null;
           } catch {
             targetMsg = null;
+          }
+        }
+        if (!targetMsg) {
+          const chatObj = await client.getChatById(chatId);
+          if (chatObj && typeof chatObj.fetchMessages === "function") {
+            const recent = await chatObj.fetchMessages({ limit: 500 });
+            targetMsg = recent.find((m) => m.id?._serialized === messageId) || null;
           }
         }
         if (!targetMsg) {
@@ -2740,10 +2938,123 @@ async function startServer() {
         }
         let media;
         if (typeof targetMsg.downloadMedia === "function") {
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            try {
+              media = await withTimeout(targetMsg.downloadMedia(), 6e4, "downloadMedia");
+              if (media && media.data) break;
+            } catch {
+              media = void 0;
+            }
+            if (attempt === 0) {
+              await new Promise((r) => setTimeout(r, 600));
+            }
+          }
+        }
+        if ((!media || !media.data) && client.pupPage) {
           try {
-            media = await withTimeout(targetMsg.downloadMedia(), 25e3, "downloadMedia");
+            const recovered = await withTimeout(
+              client.pupPage.evaluate(async (mId) => {
+                const w = window;
+                const safeReq = (mod) => {
+                  try {
+                    return typeof w.require === "function" ? w.require(mod) || null : null;
+                  } catch {
+                    return null;
+                  }
+                };
+                const blobToBase64 = (blob) => new Promise((resolve, reject) => {
+                  const reader = new FileReader();
+                  reader.onloadend = () => {
+                    const res = String(reader.result || "");
+                    const idx = res.indexOf("base64,");
+                    resolve(idx >= 0 ? res.slice(idx + 7) : "");
+                  };
+                  reader.onerror = () => reject(new Error("FileReader gagal"));
+                  reader.readAsDataURL(blob);
+                });
+                const bufferToBase64 = (buf, mime2) => blobToBase64(new Blob([buf instanceof Uint8Array ? buf : new Uint8Array(buf)], { type: mime2 }));
+                const msgStore = w.Store?.Msg || safeReq("WAWebMsgCollection")?.MsgCollection || null;
+                const msgModel = msgStore && typeof msgStore.get === "function" ? msgStore.get(mId) : null;
+                if (!msgModel) return null;
+                const mime = String(msgModel.mimetype || "video/mp4");
+                const filename = typeof msgModel.filename === "string" ? msgModel.filename : null;
+                const readCurrentBlob = async () => {
+                  const md = msgModel.mediaData;
+                  const blobUrl = (typeof md?.renderableUrl === "string" && md.renderableUrl.startsWith("blob:") ? md.renderableUrl : null) || (typeof msgModel.clientUrl === "string" && String(msgModel.clientUrl).startsWith("blob:") ? String(msgModel.clientUrl) : null);
+                  if (blobUrl) {
+                    try {
+                      const resp = await fetch(blobUrl);
+                      if (resp.ok) {
+                        const b = await resp.blob();
+                        const b64 = await blobToBase64(b);
+                        if (b64) return b64;
+                      }
+                    } catch {
+                    }
+                  }
+                  const mediaBlob = md?.mediaBlob;
+                  if (mediaBlob instanceof Blob) {
+                    return await blobToBase64(mediaBlob);
+                  }
+                  if (mediaBlob && typeof mediaBlob === "object" && mediaBlob._blob instanceof Blob) {
+                    return await blobToBase64(mediaBlob._blob);
+                  }
+                  return null;
+                };
+                const existing = await readCurrentBlob();
+                if (existing) return { mimetype: mime, data: existing, filename };
+                if (typeof msgModel.downloadMedia === "function") {
+                  try {
+                    await msgModel.downloadMedia({
+                      downloadEvenIfExpensive: true,
+                      rmrReason: 1
+                    });
+                    const afterDl = await readCurrentBlob();
+                    if (afterDl) return { mimetype: mime, data: afterDl, filename };
+                  } catch {
+                  }
+                }
+                const dmMod = safeReq("WAWebDownloadManager");
+                const dlManager = w.Store?.DownloadManager || dmMod?.downloadManager || null;
+                const fnDecrypt = dlManager && typeof dlManager.downloadAndMaybeCallDecrypt === "function" ? dlManager.downloadAndMaybeCallDecrypt : null;
+                if (fnDecrypt && msgModel.mediaKey && (msgModel.directPath || msgModel.deprecatedMms3Url)) {
+                  try {
+                    const mediaType = typeof msgModel.getMediaType === "function" ? msgModel.getMediaType() : String(msgModel.type || "video");
+                    const decrypted = await fnDecrypt({
+                      directPath: msgModel.directPath,
+                      encFilehash: msgModel.encFilehash,
+                      filehash: msgModel.filehash,
+                      mediaKey: msgModel.mediaKey,
+                      mediaKeyTimestamp: msgModel.mediaKeyTimestamp,
+                      mimetype: mime,
+                      type: mediaType,
+                      signal: new AbortController().signal,
+                      isViewOnce: Boolean(msgModel.isViewOnce)
+                    });
+                    if (decrypted instanceof ArrayBuffer || decrypted instanceof Uint8Array) {
+                      const b64 = await bufferToBase64(decrypted, mime);
+                      if (b64) return { mimetype: mime, data: b64, filename };
+                    }
+                    if (decrypted instanceof Blob) {
+                      const b64 = await blobToBase64(decrypted);
+                      if (b64) return { mimetype: mime, data: b64, filename };
+                    }
+                  } catch {
+                  }
+                }
+                return null;
+              }, messageId),
+              55e3,
+              "pupPage.recoverMedia"
+            );
+            if (recovered && recovered.data) {
+              media = {
+                mimetype: recovered.mimetype || "video/mp4",
+                data: recovered.data,
+                filename: recovered.filename || targetMsg._data?.filename || void 0
+              };
+            }
           } catch {
-            media = void 0;
           }
         }
         if ((!media || !media.data) && (targetMsg.type === "sticker" || targetMsg.type === "image")) {
@@ -2760,7 +3071,7 @@ async function startServer() {
           socket.emit("inbox_media", {
             chatId,
             messageId,
-            error: "Media sudah kedaluwarsa atau gagal diunduh dari WhatsApp."
+            error: "Video/media sudah tidak tersedia di server WhatsApp (kedaluwarsa atau belum sinkron di ponsel)."
           });
           return;
         }
@@ -2773,12 +3084,12 @@ async function startServer() {
           return;
         }
         const cleanMime = media.mimetype.split(";")[0].trim().toLowerCase();
-        const maxBase64Chars = 28e6;
+        const maxBase64Chars = 4e7;
         if (media.data.length > maxBase64Chars) {
           socket.emit("inbox_media", {
             chatId,
             messageId,
-            error: "Ukuran media terlalu besar untuk pratinjau langsung di browser."
+            error: "Ukuran media terlalu besar (>30 MB) untuk pratinjau langsung di browser."
           });
           return;
         }

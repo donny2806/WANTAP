@@ -253,7 +253,7 @@ async function startServer() {
   app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
   const io = new Server(server, {
-    maxHttpBufferSize: 32 * 1024 * 1024,
+    maxHttpBufferSize: 64 * 1024 * 1024,
     cors: {
       origin: allowedOrigins,
       methods: ['GET', 'POST'],
@@ -722,11 +722,15 @@ async function startServer() {
               const ws = (o.wid as Record<string, unknown>)._serialized;
               if (typeof ws === 'string' && ws.includes('@')) return ws;
             }
+            if (o.jid && typeof o.jid === 'object') {
+              const js = (o.jid as Record<string, unknown>)._serialized;
+              if (typeof js === 'string' && js.includes('@')) return js;
+            }
             if (o.lid && typeof o.lid === 'object') {
               const ls = (o.lid as Record<string, unknown>)._serialized;
               if (typeof ls === 'string' && ls.includes('@')) return ls;
             }
-            if (typeof o.user === 'string' && typeof o.server === 'string') {
+            if (typeof o.user === 'string' && typeof o.server === 'string' && o.user && o.server) {
               return `${o.user}@${o.server}`;
             }
             return null;
@@ -753,33 +757,50 @@ async function startServer() {
             }
           }
 
+          const parseExistsResult = (raw: unknown): string | null => {
+            if (raw === true) return jidStr;
+            if (!raw) return null;
+            const res = Array.isArray(raw) ? raw[0] : raw;
+            if (res === true) return jidStr;
+            if (typeof res === 'string' && res.includes('@')) return res;
+            if (typeof res === 'object' && res !== null) {
+              const r = res as Record<string, unknown>;
+              if (r.status === 404 || r.exists === false || r.isRegistered === false) return null;
+              const jid = pickJid(r) || pickJid(r.wid) || pickJid(r.jid) || pickJid(r.lid);
+              if (jid) return jid;
+              if (
+                r.status === 200 ||
+                r.exists === true ||
+                r.isRegistered === true ||
+                r.biz === true ||
+                r.isBusiness === true
+              ) {
+                return jidStr;
+              }
+            }
+            return null;
+          };
+
           // 1) WAWebQueryExistsJob (queryWidExists / queryExist / queryPhoneExists)
           const existsJob = safeRequire('WAWebQueryExistsJob');
           if (existsJob) {
             for (const fnName of ['queryWidExists', 'queryExist', 'queryPhoneExists'] as const) {
               const fn = existsJob[fnName];
               if (typeof fn !== 'function') continue;
-              const candidates =
-                fnName === 'queryPhoneExists' ? [`+${cleanDigits}`, cleanDigits] : [wid || jidStr];
+              const candidates: unknown[] =
+                fnName === 'queryPhoneExists'
+                  ? [`+${cleanDigits}`, cleanDigits, { phone: `+${cleanDigits}` }]
+                  : [wid || jidStr, jidStr];
               for (const arg of candidates) {
                 try {
                   const res = await (fn as (a: unknown) => Promise<unknown>)(arg);
-                  if (res && typeof res === 'object') {
-                    const r = res as Record<string, unknown>;
-                    const foundJid = pickJid(r) || (r.wid ? pickJid(r.wid) : null) || (r.lid ? pickJid(r.lid) : null);
-                    if (foundJid) {
-                      return { found: true, jid: foundJid, method: `WAWebQueryExistsJob.${fnName}`, diag: 'ok' };
-                    }
-                    if (r.status === 200 || r.biz === true || r.isBusiness === true) {
-                      return { found: true, jid: jidStr, method: `WAWebQueryExistsJob.${fnName}`, diag: 'status200' };
-                    }
-                    notes.push(`${fnName}:null`);
-                  } else {
-                    notes.push(`${fnName}:empty`);
+                  const foundJid = parseExistsResult(res);
+                  if (foundJid) {
+                    return { found: true, jid: foundJid, method: `WAWebQueryExistsJob.${fnName}`, diag: 'ok' };
                   }
-                } catch (e) {
+                  notes.push(`${fnName}:null`);
+                } catch {
                   notes.push(`${fnName}:err`);
-                  void e;
                 }
               }
             }
@@ -787,40 +808,84 @@ async function startServer() {
             notes.push('WAWebQueryExistsJob:missing');
           }
 
-          // 2) window.Store.QueryExist / WapQuery.queryExist
-          if (store && typeof store.QueryExist === 'function') {
-            try {
-              const res = await (store.QueryExist as (a: unknown) => Promise<unknown>)(wid || jidStr);
-              const foundJid = pickJid(res);
-              if (foundJid) {
-                return { found: true, jid: foundJid, method: 'Store.QueryExist', diag: 'ok' };
+          // 2) USyncQuery protocol (protokol resmi WA Web modern untuk cek nomor telepon)
+          try {
+            const usyncMod = safeRequire('WAWebUSync');
+            const usyncQMod = safeRequire('WAWebUSyncQuery');
+            const usyncUMod = safeRequire('WAWebUSyncUser');
+            const USyncQuery = (store?.USyncQuery || usyncMod?.USyncQuery || usyncQMod?.USyncQuery || usyncQMod?.default) as
+              | (new () => Record<string, unknown>)
+              | undefined;
+            const USyncUser = (store?.USyncUser || usyncMod?.USyncUser || usyncUMod?.USyncUser || usyncUMod?.default) as
+              | (new () => Record<string, unknown>)
+              | undefined;
+            if (typeof USyncQuery === 'function' && typeof USyncUser === 'function') {
+              const user = new USyncUser();
+              if (typeof user.withPhone === 'function') (user.withPhone as (p: string) => unknown)(`+${cleanDigits}`);
+              if (wid && typeof user.withId === 'function') (user.withId as (wObj: unknown) => unknown)(wid);
+              const q = new USyncQuery();
+              if (typeof q.withContactProtocol === 'function') (q.withContactProtocol as () => unknown)();
+              if (typeof q.withLidProtocol === 'function') (q.withLidProtocol as () => unknown)();
+              if (typeof q.withUser === 'function') (q.withUser as (u: unknown) => unknown)(user);
+              if (typeof q.execute === 'function') {
+                const uRes = (await (q.execute as () => Promise<Record<string, unknown> | null>)()) || null;
+                const list = Array.isArray(uRes?.list) ? (uRes?.list as Array<Record<string, unknown>>) : [];
+                const item = list[0];
+                if (item) {
+                  const contact = (item.contact || null) as Record<string, unknown> | null;
+                  const cType = String(contact?.type || '').toLowerCase();
+                  const hasLid = Boolean(pickJid(item.lid));
+                  if (cType === 'in' || item.exists === true || (hasLid && cType !== 'out')) {
+                    const foundJid = pickJid(item.id) || pickJid(item.lid) || jidStr;
+                    return { found: true, jid: foundJid, method: 'USyncQuery', diag: cType || 'lid' };
+                  }
+                  notes.push(`USync:${cType || 'empty'}`);
+                } else {
+                  notes.push('USync:empty');
+                }
               }
-              notes.push('Store.QueryExist:null');
-            } catch {
-              notes.push('Store.QueryExist:err');
+            }
+          } catch {
+            notes.push('USync:err');
+          }
+
+          // 3) window.Store.QueryExist / WapQuery.queryExist
+          if (store && typeof store.QueryExist === 'function') {
+            for (const arg of [wid || jidStr, { type: 'phone', phone: `+${cleanDigits}` }]) {
+              try {
+                const res = await (store.QueryExist as (a: unknown) => Promise<unknown>)(arg);
+                const foundJid = parseExistsResult(res);
+                if (foundJid) {
+                  return { found: true, jid: foundJid, method: 'Store.QueryExist', diag: 'ok' };
+                }
+                notes.push('Store.QueryExist:null');
+              } catch {
+                notes.push('Store.QueryExist:err');
+              }
             }
           }
           const wapQuery = store?.WapQuery as Record<string, unknown> | undefined;
           if (wapQuery && typeof wapQuery.queryExist === 'function') {
-            try {
-              const res = await (wapQuery.queryExist as (a: unknown) => Promise<unknown>)(jidStr);
-              const r = (res || {}) as Record<string, unknown>;
-              if (r.status === 200 || pickJid(r)) {
-                return { found: true, jid: pickJid(r) || jidStr, method: 'Store.WapQuery.queryExist', diag: 'ok' };
+            for (const arg of [jidStr, `+${cleanDigits}`]) {
+              try {
+                const res = await (wapQuery.queryExist as (a: unknown) => Promise<unknown>)(arg);
+                const foundJid = parseExistsResult(res);
+                if (foundJid) {
+                  return { found: true, jid: foundJid, method: 'Store.WapQuery.queryExist', diag: 'ok' };
+                }
+                notes.push('WapQuery:null');
+              } catch {
+                notes.push('WapQuery:err');
               }
-              notes.push('WapQuery:null');
-            } catch {
-              notes.push('WapQuery:err');
             }
           }
 
-          // 3) WAWebApiContact (LID lookup)
+          // 4) WAWebApiContact / LidUtils (LID lookup)
           const apiContact = safeRequire('WAWebApiContact');
           if (apiContact && wid && typeof apiContact.getCurrentLid === 'function') {
             try {
               const lid = await (apiContact.getCurrentLid as (a: unknown) => Promise<unknown>)(wid);
-              const lidJid = pickJid(lid);
-              if (lidJid) {
+              if (pickJid(lid)) {
                 return { found: true, jid: jidStr, method: 'WAWebApiContact.getCurrentLid', diag: 'lid' };
               }
               notes.push('ApiContact:null');
@@ -828,8 +893,35 @@ async function startServer() {
               notes.push('ApiContact:err');
             }
           }
+          const lidUtils = (store?.LidUtils as Record<string, unknown> | undefined) || safeRequire('WAWebLidUtils');
+          if (lidUtils && wid && typeof lidUtils.getCurrentLid === 'function') {
+            try {
+              const lid = await (lidUtils.getCurrentLid as (a: unknown) => Promise<unknown>)(wid);
+              if (pickJid(lid)) {
+                return { found: true, jid: jidStr, method: 'LidUtils.getCurrentLid', diag: 'lid' };
+              }
+            } catch {
+              notes.push('LidUtils:err');
+            }
+          }
 
-          // 4) Contact collection local cache (kontak yang sudah tersimpan / pernah chat)
+          // 5) Chat & Contact Collection local cache (termasuk kontak yang tersimpan dengan @lid)
+          const chatStore =
+            (store?.Chat as Record<string, unknown> | undefined) ||
+            (safeRequire('WAWebChatCollection')?.ChatCollection as Record<string, unknown> | undefined);
+          if (chatStore && typeof chatStore.get === 'function') {
+            try {
+              const existingChat =
+                (chatStore.get as (id: unknown) => unknown)(wid || jidStr) ||
+                (chatStore.get as (id: unknown) => unknown)(jidStr);
+              if (existingChat) {
+                return { found: true, jid: jidStr, method: 'ChatCache', diag: 'chat' };
+              }
+            } catch {
+              // Abaikan
+            }
+          }
+
           const contactStore =
             (store?.Contact as Record<string, unknown> | undefined) ||
             (safeRequire('WAWebContactCollection')?.ContactCollection as Record<string, unknown> | undefined);
@@ -844,9 +936,25 @@ async function startServer() {
             }
           }
 
+          // 6) Request Profile Pic dari server (jika CDN mengembalikan eurl HTTPS valid, akun pasti aktif di WA)
+          try {
+            const thumbBridge = safeRequire('WAWebContactProfilePicThumbBridge');
+            if (thumbBridge && typeof thumbBridge.requestProfilePicFromServer === 'function') {
+              const res = (await (
+                thumbBridge.requestProfilePicFromServer as (wObj: unknown) => Promise<Record<string, unknown> | null>
+              )(wid || jidStr)) as Record<string, unknown> | null;
+              const u = res && (res.eurl || res.imgFull || res.img);
+              if (typeof u === 'string' && /^https?:\/\//i.test(u)) {
+                return { found: true, jid: jidStr, method: 'ProfilePicServer', diag: 'pic' };
+              }
+            }
+          } catch {
+            notes.push('PicServer:err');
+          }
+
           return { found: false, jid: null, method: 'pageProbe', diag: notes.join(',') || 'none' };
         }, digits),
-        12000,
+        14000,
         'pageProbe',
       );
       return { ...result, error: null };
@@ -877,24 +985,27 @@ async function startServer() {
     const diagParts: string[] = [];
     let firstError: string | null = null;
 
-    // Layer 1: client.getNumberId
+    // Layer 1: client.getNumberId (coba format digit dan format @c.us)
     if (typeof client.getNumberId === 'function') {
-      try {
-        const numberId = await withTimeout(client.getNumberId(formattedNumber), 10000, 'getNumberId');
-        const extracted = extractJidFromResult(numberId);
-        if (extracted) {
-          return {
-            isRegistered: true,
-            resolvedJid: extracted,
-            errorMessage: null,
-            method: 'getNumberId',
-            diag: 'ok',
-          };
+      for (const candidate of [formattedNumber, fallbackJid]) {
+        try {
+          const numberId = await withTimeout(client.getNumberId(candidate), 10000, 'getNumberId');
+          const extracted = extractJidFromResult(numberId);
+          if (extracted) {
+            return {
+              isRegistered: true,
+              resolvedJid: extracted,
+              errorMessage: null,
+              method: 'getNumberId',
+              diag: 'ok',
+            };
+          }
+          diagParts.push('getNumberId:null');
+        } catch (err: unknown) {
+          firstError = err instanceof Error ? err.message : String(err);
+          diagParts.push(`getNumberId:err(${firstError.slice(0, 40)})`);
+          break;
         }
-        diagParts.push('getNumberId:null');
-      } catch (err: unknown) {
-        firstError = err instanceof Error ? err.message : String(err);
-        diagParts.push(`getNumberId:err(${firstError.slice(0, 40)})`);
       }
     } else {
       diagParts.push('getNumberId:missing');
@@ -930,7 +1041,7 @@ async function startServer() {
       diagParts.push(`isReg:err(${isRegError.slice(0, 40)})`);
     }
 
-    // Layer 3: Direct WhatsApp Web Store / WAWebQueryExistsJob probe
+    // Layer 3: Direct WhatsApp Web Store / USync / WAWebQueryExistsJob probe
     const probe = await probeWhatsAppRegistrationViaPage(formattedNumber);
     if (probe.found && probe.jid) {
       return {
@@ -942,6 +1053,24 @@ async function startServer() {
       };
     }
     diagParts.push(`page:${probe.diag}`);
+
+    // Layer 4: Jika getProfilePicUrl resmi mengembalikan foto HTTPS valid, nomor pasti terdaftar
+    if (typeof client.getProfilePicUrl === 'function') {
+      try {
+        const pic = await withTimeout(client.getProfilePicUrl(fallbackJid), 5000, 'verifyPicUrl');
+        if (typeof pic === 'string' && /^https?:\/\//i.test(pic)) {
+          return {
+            isRegistered: true,
+            resolvedJid: fallbackJid,
+            errorMessage: null,
+            method: 'getProfilePicUrl',
+            diag: 'pic-verified',
+          };
+        }
+      } catch {
+        // Lanjut sebagai tidak ditemukan jika semua metode gagal
+      }
+    }
 
     const fatalErr = probe.error || isRegError || firstError;
     if (fatalErr && diagParts.every((p) => p.includes(':err') || p.includes(':missing'))) {
@@ -1128,30 +1257,73 @@ async function startServer() {
             (win.Store?.Presence as Record<string, unknown> | undefined) ||
             (safeReq('WAWebPresenceCollection')?.PresenceCollection as Record<string, unknown> | undefined) ||
             null;
+          const chatStore =
+            (win.Store?.Chat as Record<string, unknown> | undefined) ||
+            (safeReq('WAWebChatCollection')?.ChatCollection as Record<string, unknown> | undefined) ||
+            null;
           const presenceBridge = safeReq('WAWebPresenceBridge') || null;
           const chatPresenceBridge = safeReq('WAWebChatPresenceBridge') || null;
+          const apiContact = safeReq('WAWebApiContact') || null;
+          const lidUtils = (win.Store?.LidUtils as Record<string, unknown> | undefined) || safeReq('WAWebLidUtils') || null;
 
-          if (!presenceStore) return null;
+          if (!presenceStore && !chatStore) return null;
 
-          let wid: unknown = jid;
-          if (widFactory && typeof widFactory.createWid === 'function') {
-            try {
-              wid = (widFactory.createWid as (id: string) => unknown)(jid);
-            } catch {
-              wid = jid;
+          const makeWid = (id: string): unknown => {
+            if (widFactory && typeof widFactory.createWid === 'function') {
+              try {
+                return (widFactory.createWid as (s: string) => unknown)(id);
+              } catch {
+                return id;
+              }
             }
+            return id;
+          };
+
+          const candidateStrs: string[] = [jid];
+          const primaryWid = makeWid(jid);
+
+          // Coba resolve alternate @lid / @c.us untuk chat agar subscription presence akurat
+          try {
+            if (jid.endsWith('@lid') && lidUtils && typeof lidUtils.getPhoneNumber === 'function') {
+              const pn = await (lidUtils.getPhoneNumber as (w: unknown) => Promise<{ _serialized?: string } | null>)(primaryWid);
+              if (pn && typeof pn._serialized === 'string') candidateStrs.push(pn._serialized);
+            } else if (!jid.endsWith('@lid') && apiContact && typeof apiContact.getCurrentLid === 'function') {
+              const lid = await (apiContact.getCurrentLid as (w: unknown) => Promise<{ _serialized?: string } | null>)(primaryWid);
+              if (lid && typeof lid._serialized === 'string') candidateStrs.push(lid._serialized);
+            }
+          } catch {
+            // Opsional
           }
 
+          const uniqueStrs = Array.from(new Set(candidateStrs));
+          const candidateWids = uniqueStrs.map((s) => makeWid(s));
+
           const readEntry = (): Record<string, unknown> | null => {
-            try {
-              if (typeof presenceStore.get === 'function') {
-                const byWid = (presenceStore.get as (k: unknown) => Record<string, unknown> | null)(wid);
-                if (byWid) return byWid;
-                const byStr = (presenceStore.get as (k: unknown) => Record<string, unknown> | null)(jid);
-                if (byStr) return byStr;
+            for (let i = 0; i < uniqueStrs.length; i += 1) {
+              const s = uniqueStrs[i];
+              const wObj = candidateWids[i];
+              if (presenceStore && typeof presenceStore.get === 'function') {
+                try {
+                  const byWid = (presenceStore.get as (k: unknown) => Record<string, unknown> | null)(wObj);
+                  if (byWid) return byWid;
+                  const byStr = (presenceStore.get as (k: unknown) => Record<string, unknown> | null)(s);
+                  if (byStr) return byStr;
+                } catch {
+                  // Abaikan
+                }
               }
-            } catch {
-              // Abaikan error get
+              if (chatStore && typeof chatStore.get === 'function') {
+                try {
+                  const ch =
+                    (chatStore.get as (k: unknown) => Record<string, unknown> | null)(wObj) ||
+                    (chatStore.get as (k: unknown) => Record<string, unknown> | null)(s);
+                  if (ch && ch.presence && typeof ch.presence === 'object') {
+                    return ch.presence as Record<string, unknown>;
+                  }
+                } catch {
+                  // Abaikan
+                }
+              }
             }
             return null;
           };
@@ -1159,37 +1331,48 @@ async function startServer() {
           let entry = readEntry();
 
           if (!entry || !entry.hasData) {
-            try {
-              if (presenceBridge && typeof presenceBridge.subscribePresence === 'function') {
-                await Promise.race([
-                  (presenceBridge.subscribePresence as (w: unknown) => Promise<unknown>)(wid),
-                  new Promise((r) => setTimeout(r, 900)),
-                ]);
-              } else if (chatPresenceBridge && typeof chatPresenceBridge.subscribePresence === 'function') {
-                await Promise.race([
-                  (chatPresenceBridge.subscribePresence as (w: unknown) => Promise<unknown>)(wid),
-                  new Promise((r) => setTimeout(r, 900)),
-                ]);
-              } else if (typeof presenceStore.find === 'function') {
-                entry = (await Promise.race([
-                  (presenceStore.find as (w: unknown) => Promise<Record<string, unknown> | null>)(wid),
-                  new Promise<null>((r) => setTimeout(() => r(null), 900)),
-                ])) || entry;
+            for (const wObj of candidateWids) {
+              try {
+                if (presenceBridge && typeof presenceBridge.subscribePresence === 'function') {
+                  await Promise.race([
+                    (presenceBridge.subscribePresence as (w: unknown) => Promise<unknown>)(wObj),
+                    new Promise((r) => setTimeout(r, 700)),
+                  ]);
+                } else if (chatPresenceBridge && typeof chatPresenceBridge.subscribePresence === 'function') {
+                  await Promise.race([
+                    (chatPresenceBridge.subscribePresence as (w: unknown) => Promise<unknown>)(wObj),
+                    new Promise((r) => setTimeout(r, 700)),
+                  ]);
+                } else if (presenceStore && typeof presenceStore.find === 'function') {
+                  entry =
+                    (await Promise.race([
+                      (presenceStore.find as (w: unknown) => Promise<Record<string, unknown> | null>)(wObj),
+                      new Promise<null>((r) => setTimeout(() => r(null), 700)),
+                    ])) || entry;
+                }
+              } catch {
+                // Subscribe opsional
               }
-            } catch {
-              // Subscribe opsional jika WhatsApp web mengizinkan
+            }
+            // Polling singkat menunggu stanza presence tiba dari server WhatsApp
+            for (let retry = 0; retry < 3; retry += 1) {
+              entry = readEntry() || entry;
+              if (entry && (entry.hasData || entry.isOnline || entry.chatstate)) break;
+              await new Promise((r) => setTimeout(r, 260));
             }
             entry = readEntry() || entry;
           }
 
-          if (!entry) return null;
+          if (!entry) {
+            return { isOnline: false, state: 'unavailable' as const, lastSeen: null };
+          }
 
           const chatstate = (entry.chatstate as Record<string, unknown> | undefined) || null;
           const rawType = String(
             chatstate?.type || entry.type || (entry.isOnline ? 'available' : 'unavailable'),
           ).toLowerCase();
           const rawLastSeen = Number(
-            chatstate?.t ?? entry.t ?? entry.lastSeen ?? 0,
+            chatstate?.t ?? chatstate?.lastSeen ?? entry.t ?? entry.lastSeen ?? 0,
           );
           const isOnline = Boolean(
             entry.isOnline ||
@@ -1217,7 +1400,7 @@ async function startServer() {
             lastSeen,
           };
         }, targetJid),
-        2500,
+        3500,
         'pupPage.presence',
       );
       return presence;
@@ -1384,6 +1567,14 @@ async function startServer() {
     const msgTs = Number(msg.timestamp || Math.floor(Date.now() / 1000));
     const ackMeta = fromMe ? recordMessageAckMeta(id, ack, null, msgTs) : null;
 
+    let thumbnailUrl: string | null = null;
+    if (type === 'video' || type === 'image') {
+      const rawThumb = typeof msg._data?.body === 'string' ? msg._data.body.replace(/\s+/g, '') : '';
+      if (rawThumb.length > 64 && /^[A-Za-z0-9+/=]+$/.test(rawThumb)) {
+        thumbnailUrl = `data:image/jpeg;base64,${rawThumb}`;
+      }
+    }
+
     return {
       id,
       chatId,
@@ -1399,8 +1590,68 @@ async function startServer() {
       quotedBody,
       quotedId,
       filename: typeof msg._data?.filename === 'string' ? msg._data.filename : null,
+      thumbnailUrl,
       callInfo,
     };
+  }
+
+  async function enrichVideoThumbnails(
+    serializedList: Array<{ id: string; type: string; thumbnailUrl?: string | null }>,
+  ): Promise<void> {
+    if (!client?.pupPage) return;
+    const missingIds = serializedList
+      .filter((m) => m.type === 'video' && !m.thumbnailUrl && m.id)
+      .slice(-20)
+      .map((m) => m.id);
+    if (missingIds.length === 0) return;
+
+    try {
+      const thumbMap = await withTimeout(
+        client.pupPage.evaluate((ids: string[]) => {
+          const w = window as unknown as {
+            Store?: Record<string, Record<string, unknown> | undefined>;
+            require?: (name: string) => Record<string, unknown> | undefined;
+          };
+          const safeReq = (mod: string): Record<string, unknown> | null => {
+            try {
+              return typeof w.require === 'function' ? (w.require(mod) as Record<string, unknown>) || null : null;
+            } catch {
+              return null;
+            }
+          };
+          const msgStore =
+            (w.Store?.Msg as Record<string, unknown> | undefined) ||
+            (safeReq('WAWebMsgCollection')?.MsgCollection as Record<string, unknown> | undefined) ||
+            null;
+          const out: Record<string, string> = {};
+          if (!msgStore || typeof msgStore.get !== 'function') return out;
+          for (const id of ids) {
+            try {
+              const m = (msgStore.get as (k: string) => Record<string, unknown> | null)(id);
+              if (!m) continue;
+              const rawBody = typeof m.body === 'string' ? m.body.replace(/\s+/g, '') : '';
+              if (rawBody.length > 64 && /^[A-Za-z0-9+/=]+$/.test(rawBody)) {
+                out[id] = `data:image/jpeg;base64,${rawBody}`;
+              }
+            } catch {
+              // Abaikan
+            }
+          }
+          return out;
+        }, missingIds),
+        3000,
+        'pupPage.videoThumbs',
+      );
+      if (thumbMap && typeof thumbMap === 'object') {
+        for (const item of serializedList) {
+          if (!item.thumbnailUrl && typeof thumbMap[item.id] === 'string') {
+            item.thumbnailUrl = thumbMap[item.id];
+          }
+        }
+      }
+    } catch {
+      // Abaikan jika gagal mengambil thumbnail tambahan
+    }
   }
 
   function isSafeMediaMime(mime: string): boolean {
@@ -2870,6 +3121,7 @@ async function startServer() {
           Promise.all(rawMessages.map((m) => serializeMessage(m, resolvedJid))),
           fetchContactPresence(resolvedJid),
         ]);
+        await enrichVideoThumbnails(messages);
         // Perkaya timestamp tersampaikan/dibaca untuk pesan keluar terbaru
         const newestOutgoingRaw = [...rawMessages].reverse().find((m) => m.fromMe);
         if (newestOutgoingRaw) {
@@ -2958,6 +3210,7 @@ async function startServer() {
 
         rawMessages.sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
         const messages = await Promise.all(rawMessages.map((m) => serializeMessage(m, chatId)));
+        await enrichVideoThumbnails(messages);
 
         const newestOutgoingRaw = [...rawMessages].reverse().find((m) => m.fromMe);
         if (newestOutgoingRaw) {
@@ -3288,16 +3541,18 @@ async function startServer() {
       }
       try {
         let targetMsg: WhatsAppMessage | null = null;
-        const chatObj = await client.getChatById(chatId);
-        if (chatObj && typeof chatObj.fetchMessages === 'function') {
-          const recent = await chatObj.fetchMessages({ limit: 300 });
-          targetMsg = recent.find((m) => m.id?._serialized === messageId) || null;
-        }
-        if (!targetMsg && typeof client.getMessageById === 'function') {
+        if (typeof client.getMessageById === 'function') {
           try {
-            targetMsg = (await client.getMessageById(messageId)) || null;
+            targetMsg = (await withTimeout(client.getMessageById(messageId), 8000, 'getMessageById')) || null;
           } catch {
             targetMsg = null;
+          }
+        }
+        if (!targetMsg) {
+          const chatObj = await client.getChatById(chatId);
+          if (chatObj && typeof chatObj.fetchMessages === 'function') {
+            const recent = await chatObj.fetchMessages({ limit: 500 });
+            targetMsg = recent.find((m) => m.id?._serialized === messageId) || null;
           }
         }
         if (!targetMsg) {
@@ -3311,10 +3566,166 @@ async function startServer() {
 
         let media: WhatsAppMedia | undefined;
         if (typeof targetMsg.downloadMedia === 'function') {
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            try {
+              media = await withTimeout(targetMsg.downloadMedia(), 60000, 'downloadMedia');
+              if (media && media.data) break;
+            } catch {
+              media = undefined;
+            }
+            if (attempt === 0) {
+              await new Promise((r) => setTimeout(r, 600));
+            }
+          }
+        }
+
+        // Pemulihan lanjutan langsung via WhatsApp Web DownloadManager / mediaData (sangat efektif untuk video)
+        if ((!media || !media.data) && client.pupPage) {
           try {
-            media = await withTimeout(targetMsg.downloadMedia(), 25000, 'downloadMedia');
+            const recovered = await withTimeout(
+              client.pupPage.evaluate(async (mId: string) => {
+                const w = window as unknown as {
+                  Store?: Record<string, Record<string, unknown> | undefined>;
+                  require?: (name: string) => Record<string, unknown> | undefined;
+                };
+                const safeReq = (mod: string): Record<string, unknown> | null => {
+                  try {
+                    return typeof w.require === 'function' ? (w.require(mod) as Record<string, unknown>) || null : null;
+                  } catch {
+                    return null;
+                  }
+                };
+                const blobToBase64 = (blob: Blob): Promise<string> =>
+                  new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onloadend = () => {
+                      const res = String(reader.result || '');
+                      const idx = res.indexOf('base64,');
+                      resolve(idx >= 0 ? res.slice(idx + 7) : '');
+                    };
+                    reader.onerror = () => reject(new Error('FileReader gagal'));
+                    reader.readAsDataURL(blob);
+                  });
+                const bufferToBase64 = (buf: ArrayBuffer | Uint8Array, mime: string): Promise<string> => {
+                  const bytes = new Uint8Array(buf instanceof Uint8Array ? buf : new Uint8Array(buf));
+                  return blobToBase64(new Blob([bytes.buffer], { type: mime }));
+                };
+
+                const msgStore =
+                  (w.Store?.Msg as Record<string, unknown> | undefined) ||
+                  (safeReq('WAWebMsgCollection')?.MsgCollection as Record<string, unknown> | undefined) ||
+                  null;
+                const msgModel =
+                  msgStore && typeof msgStore.get === 'function'
+                    ? ((msgStore.get as (id: string) => Record<string, unknown> | null)(mId))
+                    : null;
+                if (!msgModel) return null;
+
+                const mime = String(msgModel.mimetype || 'video/mp4');
+                const filename = typeof msgModel.filename === 'string' ? msgModel.filename : null;
+                const readCurrentBlob = async (): Promise<string | null> => {
+                  const md = msgModel.mediaData as Record<string, unknown> | undefined;
+                  const blobUrl =
+                    (typeof md?.renderableUrl === 'string' && md.renderableUrl.startsWith('blob:')
+                      ? md.renderableUrl
+                      : null) ||
+                    (typeof msgModel.clientUrl === 'string' && String(msgModel.clientUrl).startsWith('blob:')
+                      ? String(msgModel.clientUrl)
+                      : null);
+                  if (blobUrl) {
+                    try {
+                      const resp = await fetch(blobUrl);
+                      if (resp.ok) {
+                        const b = await resp.blob();
+                        const b64 = await blobToBase64(b);
+                        if (b64) return b64;
+                      }
+                    } catch {
+                      // Lanjut coba sumber blob berikutnya
+                    }
+                  }
+                  const mediaBlob = md?.mediaBlob as { _blob?: Blob } | Blob | undefined;
+                  if (mediaBlob instanceof Blob) {
+                    return await blobToBase64(mediaBlob);
+                  }
+                  if (mediaBlob && typeof mediaBlob === 'object' && mediaBlob._blob instanceof Blob) {
+                    return await blobToBase64(mediaBlob._blob);
+                  }
+                  return null;
+                };
+
+                const existing = await readCurrentBlob();
+                if (existing) return { mimetype: mime, data: existing, filename };
+
+                // Paksa WA Web mengunduh ulang walau berukuran besar / perlu RMReq
+                if (typeof msgModel.downloadMedia === 'function') {
+                  try {
+                    await (msgModel.downloadMedia as (opts?: Record<string, unknown>) => Promise<unknown>)({
+                      downloadEvenIfExpensive: true,
+                      rmrReason: 1,
+                    });
+                    const afterDl = await readCurrentBlob();
+                    if (afterDl) return { mimetype: mime, data: afterDl, filename };
+                  } catch {
+                    // Lanjut ke DownloadManager langsung
+                  }
+                }
+
+                // Panggil DownloadManager.downloadAndMaybeCallDecrypt langsung bila tersedia
+                const dmMod = safeReq('WAWebDownloadManager');
+                const dlManager =
+                  (w.Store?.DownloadManager as Record<string, unknown> | undefined) ||
+                  (dmMod?.downloadManager as Record<string, unknown> | undefined) ||
+                  null;
+                const fnDecrypt =
+                  dlManager && typeof dlManager.downloadAndMaybeCallDecrypt === 'function'
+                    ? (dlManager.downloadAndMaybeCallDecrypt as (opts: Record<string, unknown>) => Promise<unknown>)
+                    : null;
+
+                if (fnDecrypt && msgModel.mediaKey && (msgModel.directPath || msgModel.deprecatedMms3Url)) {
+                  try {
+                    const mediaType =
+                      typeof msgModel.getMediaType === 'function'
+                        ? (msgModel.getMediaType as () => string)()
+                        : String(msgModel.type || 'video');
+                    const decrypted = await fnDecrypt({
+                      directPath: msgModel.directPath,
+                      encFilehash: msgModel.encFilehash,
+                      filehash: msgModel.filehash,
+                      mediaKey: msgModel.mediaKey,
+                      mediaKeyTimestamp: msgModel.mediaKeyTimestamp,
+                      mimetype: mime,
+                      type: mediaType,
+                      signal: new AbortController().signal,
+                      isViewOnce: Boolean(msgModel.isViewOnce),
+                    });
+                    if (decrypted instanceof ArrayBuffer || decrypted instanceof Uint8Array) {
+                      const b64 = await bufferToBase64(decrypted, mime);
+                      if (b64) return { mimetype: mime, data: b64, filename };
+                    }
+                    if (decrypted instanceof Blob) {
+                      const b64 = await blobToBase64(decrypted);
+                      if (b64) return { mimetype: mime, data: b64, filename };
+                    }
+                  } catch {
+                    // Abaikan jika gagal dekripsi langsung
+                  }
+                }
+
+                return null;
+              }, messageId),
+              55000,
+              'pupPage.recoverMedia',
+            );
+            if (recovered && recovered.data) {
+              media = {
+                mimetype: recovered.mimetype || 'video/mp4',
+                data: recovered.data,
+                filename: recovered.filename || targetMsg._data?.filename || undefined,
+              };
+            }
           } catch {
-            media = undefined;
+            // Abaikan error pemulihan lanjutan
           }
         }
 
@@ -3334,7 +3745,7 @@ async function startServer() {
           socket.emit('inbox_media', {
             chatId,
             messageId,
-            error: 'Media sudah kedaluwarsa atau gagal diunduh dari WhatsApp.',
+            error: 'Video/media sudah tidak tersedia di server WhatsApp (kedaluwarsa atau belum sinkron di ponsel).',
           });
           return;
         }
@@ -3349,12 +3760,12 @@ async function startServer() {
 
         // Batasi ukuran base64 agar tetap aman di Socket.IO & browser
         const cleanMime = media.mimetype.split(';')[0].trim().toLowerCase();
-        const maxBase64Chars = 28_000_000;
+        const maxBase64Chars = 40_000_000;
         if (media.data.length > maxBase64Chars) {
           socket.emit('inbox_media', {
             chatId,
             messageId,
-            error: 'Ukuran media terlalu besar untuk pratinjau langsung di browser.',
+            error: 'Ukuran media terlalu besar (>30 MB) untuk pratinjau langsung di browser.',
           });
           return;
         }

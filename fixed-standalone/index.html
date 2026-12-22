@@ -288,18 +288,34 @@
             </div>
             <p id="instantScanButtonHint" class="text-xs text-[#6ee7a0]/80">Menunggu koneksi WhatsApp...</p>
             <div id="instantScanMessageBox" class="hidden p-3 rounded-lg text-xs"></div>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div class="space-y-1.5">
-                <div class="flex items-center justify-between text-xs">
-                  <label for="instantNumbersFound" class="font-semibold text-[#00ff66]">Ditemukan (Instan)</label>
-                  <button type="button" id="downloadInstantFoundBtn" class="text-[#00ff66] hover:underline">Unduh .txt</button>
+                <div class="flex items-center justify-between text-xs gap-2">
+                  <label for="instantNumbersFoundWithPhoto" class="font-semibold text-[#00ff66] truncate">
+                    <span id="instantFoundPhotoLabel">Ditemukan (Dengan Foto)</span>
+                    <span id="instantFoundPhotoCount" class="tabular-nums opacity-80"> (0)</span>
+                  </label>
+                  <button type="button" id="downloadInstantFoundPhotoBtn" class="text-[#00ff66] hover:underline shrink-0">Unduh .txt</button>
                 </div>
-                <textarea id="instantNumbersFound" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
+                <textarea id="instantNumbersFoundWithPhoto" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
               </div>
               <div class="space-y-1.5">
-                <div class="flex items-center justify-between text-xs">
-                  <label for="instantNumbersNotFound" class="font-semibold text-red-400">Tidak Ditemukan (Instan)</label>
-                  <button type="button" id="downloadInstantNotFoundBtn" class="text-[#86efac] hover:underline">Unduh .txt</button>
+                <div class="flex items-center justify-between text-xs gap-2">
+                  <label for="instantNumbersFoundWithoutPhoto" class="font-semibold text-[#6ee7b7] truncate">
+                    <span id="instantFoundNoPhotoLabel">Ditemukan (Tanpa Foto)</span>
+                    <span id="instantFoundNoPhotoCount" class="tabular-nums opacity-80"> (0)</span>
+                  </label>
+                  <button type="button" id="downloadInstantFoundNoPhotoBtn" class="text-[#6ee7b7] hover:underline shrink-0">Unduh .txt</button>
+                </div>
+                <textarea id="instantNumbersFoundWithoutPhoto" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
+              </div>
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-xs gap-2">
+                  <label for="instantNumbersNotFound" class="font-semibold text-red-400 truncate">
+                    <span id="instantNotFoundLabel">Tidak Ditemukan</span>
+                    <span id="instantNotFoundCount" class="tabular-nums opacity-80"> (0)</span>
+                  </label>
+                  <button type="button" id="downloadInstantNotFoundBtn" class="text-[#86efac] hover:underline shrink-0">Unduh .txt</button>
                 </div>
                 <textarea id="instantNumbersNotFound" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
               </div>
@@ -350,18 +366,34 @@
                 <button type="button" id="cancelScanButton" disabled class="px-3 py-1.5 text-xs font-medium text-red-200 bg-red-950/60 border border-red-500/50 rounded-lg disabled:opacity-40">Batalkan</button>
               </div>
             </div>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div class="space-y-1.5">
-                <div class="flex items-center justify-between text-xs">
-                  <label for="numbersFound" class="font-semibold text-[#00ff66]">Ditemukan (Massal)</label>
-                  <button type="button" id="downloadMassFoundBtn" class="text-[#00ff66] hover:underline">Unduh .txt</button>
+                <div class="flex items-center justify-between text-xs gap-2">
+                  <label for="numbersFoundWithPhoto" class="font-semibold text-[#00ff66] truncate">
+                    <span id="massFoundPhotoLabel">Ditemukan (Dengan Foto)</span>
+                    <span id="massFoundPhotoCount" class="tabular-nums opacity-80"> (0)</span>
+                  </label>
+                  <button type="button" id="downloadMassFoundPhotoBtn" class="text-[#00ff66] hover:underline shrink-0">Unduh .txt</button>
                 </div>
-                <textarea id="numbersFound" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
+                <textarea id="numbersFoundWithPhoto" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
               </div>
               <div class="space-y-1.5">
-                <div class="flex items-center justify-between text-xs">
-                  <label for="numbersNotFound" class="font-semibold text-red-400">Tidak Ditemukan (Massal)</label>
-                  <button type="button" id="downloadMassNotFoundBtn" class="text-[#86efac] hover:underline">Unduh .txt</button>
+                <div class="flex items-center justify-between text-xs gap-2">
+                  <label for="numbersFoundWithoutPhoto" class="font-semibold text-[#6ee7b7] truncate">
+                    <span id="massFoundNoPhotoLabel">Ditemukan (Tanpa Foto)</span>
+                    <span id="massFoundNoPhotoCount" class="tabular-nums opacity-80"> (0)</span>
+                  </label>
+                  <button type="button" id="downloadMassFoundNoPhotoBtn" class="text-[#6ee7b7] hover:underline shrink-0">Unduh .txt</button>
+                </div>
+                <textarea id="numbersFoundWithoutPhoto" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
+              </div>
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-xs gap-2">
+                  <label for="numbersNotFound" class="font-semibold text-red-400 truncate">
+                    <span id="massNotFoundLabel">Tidak Ditemukan</span>
+                    <span id="massNotFoundCount" class="tabular-nums opacity-80"> (0)</span>
+                  </label>
+                  <button type="button" id="downloadMassNotFoundBtn" class="text-[#86efac] hover:underline shrink-0">Unduh .txt</button>
                 </div>
                 <textarea id="numbersNotFound" rows="5" readonly class="matrix-input w-full p-2.5 text-xs rounded-lg tabular-nums"></textarea>
               </div>
@@ -374,7 +406,6 @@
                     <th class="py-2 px-3 text-left font-semibold text-[#86efac] w-14 whitespace-nowrap">Foto</th>
                     <th class="py-2 px-3 text-left font-semibold text-[#86efac] whitespace-nowrap">Nomor Asli</th>
                     <th class="py-2 px-3 text-left font-semibold text-[#86efac] whitespace-nowrap">Status</th>
-                    <th class="py-2 px-3 text-left font-semibold text-[#86efac] whitespace-nowrap">Keterangan</th>
                   </tr>
                 </thead>
                 <tbody id="resultsTableBody" class="divide-y divide-[#103019]"></tbody>
@@ -505,10 +536,13 @@
                   <img id="inboxHeaderPic" alt="Foto profil" referrerpolicy="no-referrer" class="hidden w-10 h-10 rounded-full object-cover cursor-zoom-in shrink-0" />
                   <div id="inboxHeaderInitials" class="w-10 h-10 rounded-full bg-[#6a7175]/35 flex items-center justify-center text-sm font-medium text-[#d1d7db] shrink-0">WA</div>
                   <div class="min-w-0">
-                    <h3 id="inboxHeaderName" class="text-[15px] font-medium text-[#e9edef] truncate"></h3>
-                    <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
-                      <span id="inboxHeaderPresence" class="hidden truncate"></span>
-                      <a id="inboxHeaderWaLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden text-[#8696a0] hover:text-[#00a884] hover:underline tabular-nums"></a>
+                    <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                      <h3 id="inboxHeaderName" class="text-[15px] font-medium text-[#e9edef] truncate"></h3>
+                      <a id="inboxHeaderWaLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden text-[11px] text-[#8696a0] hover:text-[#00a884] hover:underline tabular-nums shrink-0"></a>
+                    </div>
+                    <div class="mt-0.5 flex items-center gap-1.5 text-[11.5px] min-w-0 min-h-[16px]">
+                      <span id="inboxHeaderActiveDot" class="hidden inline-block h-1.5 w-1.5 rounded-full bg-[#00a884] shrink-0"></span>
+                      <span id="inboxHeaderPresence" class="truncate text-[#8696a0]"></span>
                     </div>
                   </div>
                 </div>
@@ -948,9 +982,24 @@
       setBoxMessage(byId('intGenMsg'), '', 'info');
     });
 
-    byId('downloadInstantFoundBtn').addEventListener('click', () => downloadTxt('wa_ditemukan_instan.txt', byId('instantNumbersFound').value, byId('instantScanMessageBox')));
+    function updateCheckerBoxCounts() {
+      const countLines = (id) => {
+        const el = byId(id);
+        return el ? el.value.split('\n').filter((l) => l.trim()).length : 0;
+      };
+      if (byId('instantFoundPhotoCount')) byId('instantFoundPhotoCount').textContent = ` (${countLines('instantNumbersFoundWithPhoto')})`;
+      if (byId('instantFoundNoPhotoCount')) byId('instantFoundNoPhotoCount').textContent = ` (${countLines('instantNumbersFoundWithoutPhoto')})`;
+      if (byId('instantNotFoundCount')) byId('instantNotFoundCount').textContent = ` (${countLines('instantNumbersNotFound')})`;
+      if (byId('massFoundPhotoCount')) byId('massFoundPhotoCount').textContent = ` (${countLines('numbersFoundWithPhoto')})`;
+      if (byId('massFoundNoPhotoCount')) byId('massFoundNoPhotoCount').textContent = ` (${countLines('numbersFoundWithoutPhoto')})`;
+      if (byId('massNotFoundCount')) byId('massNotFoundCount').textContent = ` (${countLines('numbersNotFound')})`;
+    }
+
+    byId('downloadInstantFoundPhotoBtn').addEventListener('click', () => downloadTxt('wa_ditemukan_dengan_foto_instan.txt', byId('instantNumbersFoundWithPhoto').value, byId('instantScanMessageBox')));
+    byId('downloadInstantFoundNoPhotoBtn').addEventListener('click', () => downloadTxt('wa_ditemukan_tanpa_foto_instan.txt', byId('instantNumbersFoundWithoutPhoto').value, byId('instantScanMessageBox')));
     byId('downloadInstantNotFoundBtn').addEventListener('click', () => downloadTxt('wa_tidak_ditemukan_instan.txt', byId('instantNumbersNotFound').value, byId('instantScanMessageBox')));
-    byId('downloadMassFoundBtn').addEventListener('click', () => downloadTxt('wa_ditemukan_massal.txt', byId('numbersFound').value, byId('generalMessageBox')));
+    byId('downloadMassFoundPhotoBtn').addEventListener('click', () => downloadTxt('wa_ditemukan_dengan_foto_massal.txt', byId('numbersFoundWithPhoto').value, byId('generalMessageBox')));
+    byId('downloadMassFoundNoPhotoBtn').addEventListener('click', () => downloadTxt('wa_ditemukan_tanpa_foto_massal.txt', byId('numbersFoundWithoutPhoto').value, byId('generalMessageBox')));
     byId('downloadMassNotFoundBtn').addEventListener('click', () => downloadTxt('wa_tidak_ditemukan_massal.txt', byId('numbersNotFound').value, byId('generalMessageBox')));
 
     function appendResultRow(tbody, indexNum, originalNumber, waLinkDigits, isRegistered, detailText, profilePicUrl) {
@@ -1075,7 +1124,13 @@
       pane.className = `${hasChat ? 'flex' : 'hidden lg:flex'} relative h-full min-h-0 overflow-hidden flex-col bg-[#222e35]`;
     }
 
+    let inboxPresenceQuickTimerId = null;
+
     function stopInboxPresencePolling() {
+      if (inboxPresenceQuickTimerId) {
+        clearTimeout(inboxPresenceQuickTimerId);
+        inboxPresenceQuickTimerId = null;
+      }
       if (inboxPresenceIntervalId) {
         clearInterval(inboxPresenceIntervalId);
         inboxPresenceIntervalId = null;
@@ -1085,11 +1140,16 @@
     function startInboxPresencePolling(chatId) {
       stopInboxPresencePolling();
       if (!chatId || chatId.endsWith('@g.us')) return;
+      inboxPresenceQuickTimerId = setTimeout(() => {
+        if (activeTab === 'inbox' && inboxActiveChatId === chatId && isSocketConnected && isWhatsAppReady) {
+          socket.emit('inbox_get_presence', { chatId });
+        }
+      }, 1800);
       inboxPresenceIntervalId = setInterval(() => {
         if (activeTab === 'inbox' && inboxActiveChatId === chatId && isSocketConnected && isWhatsAppReady) {
           socket.emit('inbox_get_presence', { chatId });
         }
-      }, 12000);
+      }, 8000);
     }
 
     function switchTab(tab) {
@@ -1320,8 +1380,10 @@
       isScanActive = true; isScanningPaused = false; activeScanType = 'instant'; instantCounter = 0;
       byId('instantResultsTableBody').textContent = '';
       byId('instantResultsContainer').classList.remove('hidden');
-      byId('instantNumbersFound').value = '';
+      byId('instantNumbersFoundWithPhoto').value = '';
+      byId('instantNumbersFoundWithoutPhoto').value = '';
       byId('instantNumbersNotFound').value = '';
+      updateCheckerBoxCounts();
       setBoxMessage(byId('instantScanMessageBox'), data?.message || 'Pemeriksaan instan dimulai.', 'info');
       updateButtonStates();
     });
@@ -1357,15 +1419,27 @@
       byId('scanProgressBar').style.width = `${Math.min(100, Math.max(0, data.percentage || 0))}%`;
       byId('scanProgressText').textContent = `${data.statusText || 'Memeriksa...'} (${(data.percentage || 0).toFixed(0)}%)`;
       massCounter += 1;
-      appendResultRow(byId('resultsTableBody'), massCounter, data.currentNumber, data.formattedNumber, data.isRegistered, data.debug_info || 'OK', data.profilePicUrl);
-      (data.isRegistered ? byId('numbersFound') : byId('numbersNotFound')).value += `${data.currentNumber}\n`;
+      appendResultRow(byId('resultsTableBody'), massCounter, data.currentNumber, data.formattedNumber, data.isRegistered, undefined, data.profilePicUrl);
+      if (data.isRegistered) {
+        const hasPhoto = Boolean(safeUrl(data.profilePicUrl, false));
+        byId(hasPhoto ? 'numbersFoundWithPhoto' : 'numbersFoundWithoutPhoto').value += `${data.currentNumber}\n`;
+      } else {
+        byId('numbersNotFound').value += `${data.currentNumber}\n`;
+      }
+      updateCheckerBoxCounts();
     });
     socket.on('single_whatsapp_number_result', (data) => {
       isScanActive = true; activeScanType = 'instant';
       byId('instantResultsContainer').classList.remove('hidden');
       instantCounter += 1;
       appendResultRow(byId('instantResultsTableBody'), instantCounter, data.originalNumber, data.formattedNumberForLink, data.isRegistered, undefined, data.profilePicUrl);
-      (data.isRegistered ? byId('instantNumbersFound') : byId('instantNumbersNotFound')).value += `${data.originalNumber}\n`;
+      if (data.isRegistered) {
+        const hasPhoto = Boolean(safeUrl(data.profilePicUrl, false));
+        byId(hasPhoto ? 'instantNumbersFoundWithPhoto' : 'instantNumbersFoundWithoutPhoto').value += `${data.originalNumber}\n`;
+      } else {
+        byId('instantNumbersNotFound').value += `${data.originalNumber}\n`;
+      }
+      updateCheckerBoxCounts();
     });
     socket.on('scan_complete', (data) => {
       if (data?.type === 'mass' || activeScanType === 'mass') {
@@ -1462,8 +1536,10 @@
 
       massCounter = 0;
       byId('resultsTableBody').textContent = '';
-      byId('numbersFound').value = '';
+      byId('numbersFoundWithPhoto').value = '';
+      byId('numbersFoundWithoutPhoto').value = '';
       byId('numbersNotFound').value = '';
+      updateCheckerBoxCounts();
       byId('uploadProgressContainer').classList.remove('hidden');
       byId('uploadProgressBar').style.width = '0%';
       byId('uploadProgressText').textContent = 'Mengunggah data...';
@@ -1747,12 +1823,14 @@
         if (typeof chat.participantCount === 'number' && chat.participantCount > 0) {
           return { text: isEn() ? `${chat.participantCount} participants` : `${chat.participantCount} peserta`, active: false };
         }
-        return null;
+        return { text: isEn() ? 'Group chat' : 'Grup WhatsApp', active: false };
       }
-      if (!presence) return null;
+      if (!presence) {
+        return { text: isEn() ? 'Checking active status...' : 'Memeriksa status aktif...', active: false };
+      }
       if (presence.state === 'composing') return { text: isEn() ? 'typing...' : 'sedang mengetik...', active: true };
       if (presence.state === 'recording') return { text: isEn() ? 'recording audio...' : 'merekam suara...', active: true };
-      if (presence.isOnline || presence.state === 'available') return { text: isEn() ? 'online' : 'online', active: true };
+      if (presence.isOnline || presence.state === 'available') return { text: isEn() ? 'Active now (online)' : 'Sedang aktif (online)', active: true };
       if (presence.lastSeen && presence.lastSeen > 0) {
         const d = new Date(presence.lastSeen * 1000);
         const now = new Date();
@@ -1760,12 +1838,12 @@
         const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
         const diffDays = Math.round((todayStart - dayStart) / 86400000);
         const timeStr = d.toLocaleTimeString(isEn() ? 'en-US' : 'id-ID', { hour: '2-digit', minute: '2-digit' });
-        if (diffDays === 0) return { text: isEn() ? `last seen today at ${timeStr}` : `terakhir dilihat hari ini pukul ${timeStr}`, active: false };
-        if (diffDays === 1) return { text: isEn() ? `last seen yesterday at ${timeStr}` : `terakhir dilihat kemarin pukul ${timeStr}`, active: false };
+        if (diffDays === 0) return { text: isEn() ? `last active today at ${timeStr}` : `terakhir aktif hari ini pukul ${timeStr}`, active: false };
+        if (diffDays === 1) return { text: isEn() ? `last active yesterday at ${timeStr}` : `terakhir aktif kemarin pukul ${timeStr}`, active: false };
         const dateStr = d.toLocaleDateString(isEn() ? 'en-US' : 'id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-        return { text: isEn() ? `last seen ${dateStr}` : `terakhir dilihat ${dateStr}`, active: false };
+        return { text: isEn() ? `last active ${dateStr}` : `terakhir aktif ${dateStr}`, active: false };
       }
-      return null;
+      return { text: isEn() ? 'Offline · last active hidden' : 'Offline · terakhir aktif disembunyikan', active: false };
     }
 
     function buildAckTooltip(ack, ackMeta) {
@@ -2131,14 +2209,15 @@
         initEl.classList.remove('hidden');
       }
       const presEl = byId('inboxHeaderPresence');
+      const dotEl = byId('inboxHeaderActiveDot');
       const presFormatted = formatPresenceLabel(chat, inboxPresenceMap[chat.id] || null);
       if (presFormatted) {
         presEl.textContent = presFormatted.text;
         presEl.className = presFormatted.active ? 'truncate text-[#00a884] font-medium' : 'truncate text-[#8696a0]';
-        presEl.classList.remove('hidden');
+        if (dotEl) dotEl.classList.toggle('hidden', !presFormatted.active);
       } else {
-        presEl.classList.add('hidden');
         presEl.textContent = '';
+        if (dotEl) dotEl.classList.add('hidden');
       }
       const waLink = byId('inboxHeaderWaLink');
       if (chat.phoneDigits && /^[0-9]+$/.test(chat.phoneDigits)) {
@@ -2273,22 +2352,50 @@
             bubble.appendChild(loadBtn);
           }
         } else if (msg.hasMedia && msg.type === 'video') {
+          const safeThumb = safeUrl(msg.thumbnailUrl, true);
           if (cachedMedia && cachedMedia.dataUrl) {
             const vid = document.createElement('video');
             vid.src = cachedMedia.dataUrl;
+            if (safeThumb) vid.poster = safeThumb;
             vid.controls = true;
             vid.preload = 'metadata';
             vid.className = 'mb-1.5 max-h-72 max-w-full rounded-md bg-black';
             bubble.appendChild(vid);
           } else {
-            const loadBtn = document.createElement('button');
-            loadBtn.type = 'button';
-            loadBtn.className = 'mb-1.5 px-3 py-1.5 rounded-md bg-black/25 text-[11px] font-medium text-[#00a884] hover:bg-black/40 border border-white/10';
-            loadBtn.textContent = cachedMedia && cachedMedia.loading
-              ? (isEn() ? 'Downloading video...' : 'Mengunduh video...')
-              : (isEn() ? 'Play / Load Video' : 'Putar / Muat Video');
-            loadBtn.addEventListener('click', () => requestInboxMedia(msg));
-            bubble.appendChild(loadBtn);
+            const vidWrap = document.createElement('div');
+            vidWrap.className = 'relative mb-1.5 overflow-hidden rounded-md bg-[#0b141a] border border-white/10 max-w-[260px]';
+            if (safeThumb) {
+              const thumbImg = document.createElement('img');
+              thumbImg.src = safeThumb;
+              thumbImg.alt = msg.body || 'Thumbnail video';
+              thumbImg.className = 'block w-full max-h-56 object-cover brightness-75';
+              vidWrap.appendChild(thumbImg);
+            } else {
+              const emptyThumb = document.createElement('div');
+              emptyThumb.className = 'flex h-36 w-56 flex-col items-center justify-center bg-[#111b21] text-2xl';
+              emptyThumb.textContent = '🎬';
+              vidWrap.appendChild(emptyThumb);
+            }
+            const ovBtn = document.createElement('button');
+            ovBtn.type = 'button';
+            ovBtn.className = 'absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/35 hover:bg-black/45 transition-colors px-3 text-center';
+            const playBadge = document.createElement('span');
+            playBadge.className = 'flex h-11 w-11 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] text-base font-bold shadow-lg';
+            playBadge.textContent = cachedMedia && cachedMedia.loading ? '⏳' : '▶';
+            const statusPill = document.createElement('span');
+            statusPill.className = 'rounded-full bg-[#111b21]/85 px-2.5 py-0.5 text-[11px] font-medium text-[#e9edef] border border-white/10';
+            if (cachedMedia && cachedMedia.loading) {
+              statusPill.textContent = isEn() ? 'Downloading video...' : 'Mengunduh video...';
+            } else if (cachedMedia && cachedMedia.error) {
+              statusPill.textContent = isEn() ? 'Retry Video' : 'Coba Lagi Video';
+            } else {
+              statusPill.textContent = isEn() ? 'Play / Load Video' : 'Putar / Muat Video';
+            }
+            ovBtn.appendChild(playBadge);
+            ovBtn.appendChild(statusPill);
+            ovBtn.addEventListener('click', () => requestInboxMedia(msg));
+            vidWrap.appendChild(ovBtn);
+            bubble.appendChild(vidWrap);
           }
         } else if (msg.hasMedia && (msg.type === 'audio' || msg.type === 'ptt')) {
           if (cachedMedia && cachedMedia.dataUrl) {
@@ -2973,6 +3080,18 @@
         msgInfoGroupReadTitle: 'Dibaca oleh',
         msgInfoGroupDeliveredTitle: 'Tersampaikan ke',
         msgInfoFooterCloseBtn: 'Tutup',
+        instantFoundPhotoLabel: 'Ditemukan (Dengan Foto)',
+        instantFoundNoPhotoLabel: 'Ditemukan (Tanpa Foto)',
+        instantNotFoundLabel: 'Tidak Ditemukan',
+        massFoundPhotoLabel: 'Ditemukan (Dengan Foto)',
+        massFoundNoPhotoLabel: 'Ditemukan (Tanpa Foto)',
+        massNotFoundLabel: 'Tidak Ditemukan',
+        downloadInstantFoundPhotoBtn: 'Unduh .txt',
+        downloadInstantFoundNoPhotoBtn: 'Unduh .txt',
+        downloadInstantNotFoundBtn: 'Unduh .txt',
+        downloadMassFoundPhotoBtn: 'Unduh .txt',
+        downloadMassFoundNoPhotoBtn: 'Unduh .txt',
+        downloadMassNotFoundBtn: 'Unduh .txt',
       },
       en: {
         tabToolsBtn: 'All Tools',
@@ -3013,6 +3132,18 @@
         msgInfoGroupReadTitle: 'Read by',
         msgInfoGroupDeliveredTitle: 'Delivered to',
         msgInfoFooterCloseBtn: 'Close',
+        instantFoundPhotoLabel: 'Found (With Photo)',
+        instantFoundNoPhotoLabel: 'Found (Without Photo)',
+        instantNotFoundLabel: 'Not Found',
+        massFoundPhotoLabel: 'Found (With Photo)',
+        massFoundNoPhotoLabel: 'Found (Without Photo)',
+        massNotFoundLabel: 'Not Found',
+        downloadInstantFoundPhotoBtn: 'Download .txt',
+        downloadInstantFoundNoPhotoBtn: 'Download .txt',
+        downloadInstantNotFoundBtn: 'Download .txt',
+        downloadMassFoundPhotoBtn: 'Download .txt',
+        downloadMassFoundNoPhotoBtn: 'Download .txt',
+        downloadMassNotFoundBtn: 'Download .txt',
       },
     };
     function applyStandaloneLang(lang) {
@@ -3040,6 +3171,10 @@
         'inboxStagedPreviewLabel', 'inboxSendAsDocLabel', 'msgInfoTitle', 'msgInfoSentLabel',
         'msgInfoDeliveredLabel', 'msgInfoReadLabel', 'msgInfoGroupReadTitle',
         'msgInfoGroupDeliveredTitle', 'msgInfoFooterCloseBtn',
+        'instantFoundPhotoLabel', 'instantFoundNoPhotoLabel', 'instantNotFoundLabel',
+        'massFoundPhotoLabel', 'massFoundNoPhotoLabel', 'massNotFoundLabel',
+        'downloadInstantFoundPhotoBtn', 'downloadInstantFoundNoPhotoBtn', 'downloadInstantNotFoundBtn',
+        'downloadMassFoundPhotoBtn', 'downloadMassFoundNoPhotoBtn', 'downloadMassNotFoundBtn',
       ].forEach((id) => {
         const el = byId(id);
         if (el && dict[id]) el.textContent = dict[id];

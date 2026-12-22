@@ -93,9 +93,13 @@ export interface TranslationDict {
   valid: string;
   invalid: string;
   found: string;
+  foundWithPhoto: string;
+  foundWithoutPhoto: string;
   notFound: string;
   download: string;
   registeredPlaceholder: string;
+  registeredWithPhotoPlaceholder: string;
+  registeredWithoutPhotoPlaceholder: string;
   notRegisteredPlaceholder: string;
   statusExists: string;
   statusNotExists: string;
@@ -226,6 +230,9 @@ export interface TranslationDict {
   inboxLastSeenToday: (time: string) => string;
   inboxLastSeenYesterday: (time: string) => string;
   inboxLastSeenDate: (dateTime: string) => string;
+  inboxOfflineHidden: string;
+  inboxCheckingStatus: string;
+  inboxVideoPreviewHint: string;
   inboxParticipantsCount: (n: number) => string;
   inboxMsgInfoTitle: string;
   inboxSentAtLabel: string;
@@ -365,9 +372,13 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     valid: 'Valid',
     invalid: 'Tidak Valid',
     found: 'Ditemukan',
+    foundWithPhoto: 'Ditemukan (Dengan Foto)',
+    foundWithoutPhoto: 'Ditemukan (Tanpa Foto)',
     notFound: 'Tidak Ditemukan',
     download: 'Unduh',
     registeredPlaceholder: 'Nomor terdaftar...',
+    registeredWithPhotoPlaceholder: 'Nomor aktif dengan foto profil...',
+    registeredWithoutPhotoPlaceholder: 'Nomor aktif tanpa foto profil...',
     notRegisteredPlaceholder: 'Nomor tidak terdaftar...',
     statusExists: 'Ada',
     statusNotExists: 'Tidak Ada',
@@ -495,9 +506,12 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     inboxOnlineNow: 'online',
     inboxTypingNow: 'sedang mengetik...',
     inboxRecordingVoiceNow: 'sedang merekam suara...',
-    inboxLastSeenToday: (time) => `terakhir dilihat hari ini pukul ${time}`,
-    inboxLastSeenYesterday: (time) => `terakhir dilihat kemarin pukul ${time}`,
-    inboxLastSeenDate: (dateTime) => `terakhir dilihat ${dateTime}`,
+    inboxLastSeenToday: (time) => `terakhir aktif hari ini pukul ${time}`,
+    inboxLastSeenYesterday: (time) => `terakhir aktif kemarin pukul ${time}`,
+    inboxLastSeenDate: (dateTime) => `terakhir aktif ${dateTime}`,
+    inboxOfflineHidden: 'Offline · terakhir aktif disembunyikan',
+    inboxCheckingStatus: 'Memeriksa status aktif...',
+    inboxVideoPreviewHint: 'Pratinjau video',
     inboxParticipantsCount: (n) => `${n} peserta`,
     inboxMsgInfoTitle: 'Info Pesan',
     inboxSentAtLabel: 'Terkirim ke server',
@@ -635,9 +649,13 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     valid: 'Valid',
     invalid: 'Invalid',
     found: 'Found',
+    foundWithPhoto: 'Found (With Photo)',
+    foundWithoutPhoto: 'Found (Without Photo)',
     notFound: 'Not Found',
     download: 'Download',
     registeredPlaceholder: 'Registered numbers...',
+    registeredWithPhotoPlaceholder: 'Active numbers with profile photo...',
+    registeredWithoutPhotoPlaceholder: 'Active numbers without profile photo...',
     notRegisteredPlaceholder: 'Unregistered numbers...',
     statusExists: 'Available',
     statusNotExists: 'Not Found',
@@ -768,6 +786,9 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     inboxLastSeenToday: (time) => `last seen today at ${time}`,
     inboxLastSeenYesterday: (time) => `last seen yesterday at ${time}`,
     inboxLastSeenDate: (dateTime) => `last seen ${dateTime}`,
+    inboxOfflineHidden: 'Offline · last seen hidden',
+    inboxCheckingStatus: 'Checking active status...',
+    inboxVideoPreviewHint: 'Video preview',
     inboxParticipantsCount: (n) => `${n} participants`,
     inboxMsgInfoTitle: 'Message Info',
     inboxSentAtLabel: 'Sent to server',

@@ -226,6 +226,7 @@ interface InboxMessage {
   quotedBody: string | null;
   quotedId: string | null;
   filename: string | null;
+  thumbnailUrl?: string | null;
   callInfo?: InboxCallInfo | null;
 }
 
@@ -382,7 +383,8 @@ export default function App() {
 
   // Instant scan state
   const [instantInput, setInstantInput] = useState('+6281234567890\n08765432100\n00628111222333');
-  const [instantFound, setInstantFound] = useState<string[]>([]);
+  const [instantFoundWithPhoto, setInstantFoundWithPhoto] = useState<string[]>([]);
+  const [instantFoundWithoutPhoto, setInstantFoundWithoutPhoto] = useState<string[]>([]);
   const [instantNotFound, setInstantNotFound] = useState<string[]>([]);
   const [instantRows, setInstantRows] = useState<ScanRow[]>([]);
   const [instantNotice, setInstantNotice] = useState<Notice | null>(null);
@@ -395,7 +397,8 @@ export default function App() {
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [scanPct, setScanPct] = useState(0);
   const [scanProgressText, setScanProgressText] = useState('');
-  const [massFound, setMassFound] = useState<string[]>([]);
+  const [massFoundWithPhoto, setMassFoundWithPhoto] = useState<string[]>([]);
+  const [massFoundWithoutPhoto, setMassFoundWithoutPhoto] = useState<string[]>([]);
   const [massNotFound, setMassNotFound] = useState<string[]>([]);
   const [massRows, setMassRows] = useState<ScanRow[]>([]);
 
@@ -623,7 +626,7 @@ export default function App() {
     };
   }, [mobileMenuOpen]);
 
-  // Live refresh presence (online / terakhir dilihat) while a 1-on-1 chat is open
+  // Live refresh presence (online / terakhir aktif) while a 1-on-1 chat is open
   useEffect(() => {
     if (
       activePage !== 'inbox' ||
@@ -635,12 +638,20 @@ export default function App() {
     ) {
       return;
     }
+    const quickTimer = window.setTimeout(() => {
+      if (socketRef.current && isSocketConnected && isWhatsAppReady && activeChatIdRef.current) {
+        socketRef.current.emit('inbox_get_presence', { chatId: activeChatIdRef.current });
+      }
+    }, 1800);
     const timer = window.setInterval(() => {
       if (socketRef.current && isSocketConnected && isWhatsAppReady && activeChatIdRef.current) {
         socketRef.current.emit('inbox_get_presence', { chatId: activeChatIdRef.current });
       }
-    }, 12000);
-    return () => window.clearInterval(timer);
+    }, 8000);
+    return () => {
+      window.clearTimeout(quickTimer);
+      window.clearInterval(timer);
+    };
   }, [activePage, activeChatId, isSocketConnected, isWhatsAppReady]);
 
   // Scroll to bottom on new messages in open chat
@@ -849,7 +860,8 @@ export default function App() {
       setIsScanningPaused(false);
       setActiveScanType('instant');
       setInstantRows([]);
-      setInstantFound([]);
+      setInstantFoundWithPhoto([]);
+      setInstantFoundWithoutPhoto([]);
       setInstantNotFound([]);
       setInstantNotice({ type: 'info', text: data?.message || 'Pemeriksaan instan dimulai.' });
     });
@@ -897,6 +909,7 @@ export default function App() {
         setActiveScanType('mass');
         const num = String(data.currentNumber ?? '');
         const pct = Math.min(100, Math.max(0, Number(data.percentage ?? 0)));
+        const safePic = getSafeExternalUrl(data.profilePicUrl);
         setScanPct(pct);
         setScanProgressText(`${data.statusText || `Memeriksa ${num}`} (${pct.toFixed(0)}%)`);
         setMassRows((prev) => [
@@ -907,11 +920,15 @@ export default function App() {
             waLinkDigits: String(data.formattedNumber ?? '').replace(/[^0-9]/g, ''),
             isRegistered: Boolean(data.isRegistered),
             detail: String(data.debug_info || 'OK'),
-            profilePicUrl: getSafeExternalUrl(data.profilePicUrl),
+            profilePicUrl: safePic,
           },
         ]);
-        if (data.isRegistered) setMassFound((prev) => [...prev, num]);
-        else setMassNotFound((prev) => [...prev, num]);
+        if (data.isRegistered) {
+          if (safePic) setMassFoundWithPhoto((prev) => [...prev, num]);
+          else setMassFoundWithoutPhoto((prev) => [...prev, num]);
+        } else {
+          setMassNotFound((prev) => [...prev, num]);
+        }
       },
     );
 
@@ -928,6 +945,7 @@ export default function App() {
         setIsScanActive(true);
         setActiveScanType('instant');
         const num = String(data.originalNumber ?? '');
+        const safePic = getSafeExternalUrl(data.profilePicUrl);
         setInstantRows((prev) => [
           ...prev,
           {
@@ -936,11 +954,15 @@ export default function App() {
             waLinkDigits: String(data.formattedNumberForLink ?? '').replace(/[^0-9]/g, ''),
             isRegistered: Boolean(data.isRegistered),
             detail: data.error ? String(data.error) : String(data.debug_info || 'OK'),
-            profilePicUrl: getSafeExternalUrl(data.profilePicUrl),
+            profilePicUrl: safePic,
           },
         ]);
-        if (data.isRegistered) setInstantFound((prev) => [...prev, num]);
-        else setInstantNotFound((prev) => [...prev, num]);
+        if (data.isRegistered) {
+          if (safePic) setInstantFoundWithPhoto((prev) => [...prev, num]);
+          else setInstantFoundWithoutPhoto((prev) => [...prev, num]);
+        } else {
+          setInstantNotFound((prev) => [...prev, num]);
+        }
       },
     );
 
@@ -1621,7 +1643,8 @@ export default function App() {
     }
 
     setMassRows([]);
-    setMassFound([]);
+    setMassFoundWithPhoto([]);
+    setMassFoundWithoutPhoto([]);
     setMassNotFound([]);
     setUploadPct(0);
 
@@ -1724,7 +1747,7 @@ export default function App() {
     return 'text-[#4ade80] font-medium';
   };
 
-  const renderRowsTable = (rows: ScanRow[], showDetail: boolean) => {
+  const renderRowsTable = (rows: ScanRow[]) => {
     const galleryItems: PhotoPreviewItem[] = rows
       .filter((r) => Boolean(r.profilePicUrl) && !brokenPics[`${r.index}-${r.originalNumber}`])
       .map((r) => {
@@ -1746,7 +1769,6 @@ export default function App() {
               <th className="w-14 whitespace-nowrap px-3 py-2 text-left font-semibold text-[#86efac]">{t.colPhoto}</th>
               <th className="whitespace-nowrap px-3 py-2 text-left font-semibold text-[#86efac]">{t.colPhone}</th>
               <th className="whitespace-nowrap px-3 py-2 text-left font-semibold text-[#86efac]">{t.colStatus}</th>
-              {showDetail && <th className="whitespace-nowrap px-3 py-2 text-left font-semibold text-[#86efac]">{t.colDetail}</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-[#103019]">
@@ -1756,7 +1778,6 @@ export default function App() {
               const galleryIdx = galleryItems.findIndex(
                 (item) => item.url === row.profilePicUrl && item.label === row.originalNumber,
               );
-              const translatedDetail = showDetail ? translateServerStatus(row.detail, lang) : '';
               return (
                 <tr key={picKey} className="hover:bg-[#0b2010]">
                   <td className="whitespace-nowrap px-3 py-2 text-[#6ee7a0]/70 tabular-nums">{row.index}</td>
@@ -1804,14 +1825,6 @@ export default function App() {
                   <td className={`whitespace-nowrap px-3 py-2 font-semibold ${row.isRegistered ? 'text-[#00ff66]' : 'text-red-400'}`}>
                     {row.isRegistered ? t.statusExists : t.statusNotExists}
                   </td>
-                  {showDetail && (
-                    <td
-                      className="max-w-[220px] truncate px-3 py-2 text-[#a7f3d0]/80"
-                      title={translatedDetail}
-                    >
-                      {translatedDetail}
-                    </td>
-                  )}
                 </tr>
               );
             })}
@@ -2221,8 +2234,8 @@ export default function App() {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  const formatPresenceLabel = (presence?: PresenceInfo | null): string | null => {
-    if (!presence) return null;
+  const formatPresenceLabel = (presence?: PresenceInfo | null): string => {
+    if (!presence) return t.inboxCheckingStatus;
     if (presence.state === 'composing') return t.inboxTypingNow;
     if (presence.state === 'recording') return t.inboxRecordingVoiceNow;
     if (presence.isOnline || presence.state === 'available') return t.inboxOnlineNow;
@@ -2246,7 +2259,7 @@ export default function App() {
       });
       return t.inboxLastSeenDate(dtStr);
     }
-    return null;
+    return t.inboxOfflineHidden;
   };
 
   const buildAckTooltip = (ackVal: number, ackMeta?: MessageAckMeta | null): string => {
@@ -3284,22 +3297,27 @@ export default function App() {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-[#00ff66]">{t.found} ({instantFound.length})</span>
-                          <div className="flex items-center gap-2.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate font-semibold text-[#00ff66]">
+                            {t.foundWithPhoto} ({instantFoundWithPhoto.length})
+                          </span>
+                          <div className="flex shrink-0 items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => copyText('inst-f', instantFound.join('\n'))}
+                              onClick={() => copyText('inst-fp', instantFoundWithPhoto.join('\n'))}
                               className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
                             >
-                              {copiedKey === 'inst-f' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                              {copiedKey === 'inst-f' ? t.copied : t.copy}
+                              {copiedKey === 'inst-fp' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                              {copiedKey === 'inst-fp' ? t.copied : t.copy}
                             </button>
                             <button
                               type="button"
-                              onClick={() => instantFound.length > 0 && downloadTextFile('wa_ditemukan_instan.txt', instantFound.join('\n'))}
+                              onClick={() =>
+                                instantFoundWithPhoto.length > 0 &&
+                                downloadTextFile('wa_ditemukan_dengan_foto_instan.txt', instantFoundWithPhoto.join('\n'))
+                              }
                               className="inline-flex items-center gap-1 text-[#00ff66] hover:underline"
                             >
                               <Download className="h-3 w-3" />
@@ -3310,16 +3328,54 @@ export default function App() {
                         <textarea
                           rows={5}
                           readOnly
-                          value={instantFound.join('\n')}
-                          placeholder={t.registeredPlaceholder}
+                          value={instantFoundWithPhoto.join('\n')}
+                          placeholder={t.registeredWithPhotoPlaceholder}
                           className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
                         />
                       </div>
 
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-red-400">{t.notFound} ({instantNotFound.length})</span>
-                          <div className="flex items-center gap-2.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate font-semibold text-[#53bdeb]">
+                            {t.foundWithoutPhoto} ({instantFoundWithoutPhoto.length})
+                          </span>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => copyText('inst-fnp', instantFoundWithoutPhoto.join('\n'))}
+                              className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
+                            >
+                              {copiedKey === 'inst-fnp' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                              {copiedKey === 'inst-fnp' ? t.copied : t.copy}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                instantFoundWithoutPhoto.length > 0 &&
+                                downloadTextFile('wa_ditemukan_tanpa_foto_instan.txt', instantFoundWithoutPhoto.join('\n'))
+                              }
+                              className="inline-flex items-center gap-1 text-[#53bdeb] hover:underline"
+                            >
+                              <Download className="h-3 w-3" />
+                              {t.download}
+                            </button>
+                          </div>
+                        </div>
+                        <textarea
+                          rows={5}
+                          readOnly
+                          value={instantFoundWithoutPhoto.join('\n')}
+                          placeholder={t.registeredWithoutPhotoPlaceholder}
+                          className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate font-semibold text-red-400">
+                            {t.notFound} ({instantNotFound.length})
+                          </span>
+                          <div className="flex shrink-0 items-center gap-2">
                             <button
                               type="button"
                               onClick={() => copyText('inst-nf', instantNotFound.join('\n'))}
@@ -3330,7 +3386,10 @@ export default function App() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => instantNotFound.length > 0 && downloadTextFile('wa_tidak_ditemukan_instan.txt', instantNotFound.join('\n'))}
+                              onClick={() =>
+                                instantNotFound.length > 0 &&
+                                downloadTextFile('wa_tidak_ditemukan_instan.txt', instantNotFound.join('\n'))
+                              }
                               className="inline-flex items-center gap-1 text-[#86efac] hover:underline"
                             >
                               <Download className="h-3 w-3" />
@@ -3348,7 +3407,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    {instantRows.length > 0 && renderRowsTable(instantRows, true)}
+                    {instantRows.length > 0 && renderRowsTable(instantRows)}
                   </section>
 
                   {/* Pemeriksa File Massal (.txt) */}
@@ -3426,22 +3485,27 @@ export default function App() {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-[#00ff66]">{t.found} ({massFound.length})</span>
-                          <div className="flex items-center gap-2.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate font-semibold text-[#00ff66]">
+                            {t.foundWithPhoto} ({massFoundWithPhoto.length})
+                          </span>
+                          <div className="flex shrink-0 items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => copyText('mass-f', massFound.join('\n'))}
+                              onClick={() => copyText('mass-fp', massFoundWithPhoto.join('\n'))}
                               className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
                             >
-                              {copiedKey === 'mass-f' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                              {copiedKey === 'mass-f' ? t.copied : t.copy}
+                              {copiedKey === 'mass-fp' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                              {copiedKey === 'mass-fp' ? t.copied : t.copy}
                             </button>
                             <button
                               type="button"
-                              onClick={() => massFound.length > 0 && downloadTextFile('wa_ditemukan_massal.txt', massFound.join('\n'))}
+                              onClick={() =>
+                                massFoundWithPhoto.length > 0 &&
+                                downloadTextFile('wa_ditemukan_dengan_foto_massal.txt', massFoundWithPhoto.join('\n'))
+                              }
                               className="text-[#00ff66] hover:underline"
                             >
                               {t.download}
@@ -3451,16 +3515,53 @@ export default function App() {
                         <textarea
                           rows={5}
                           readOnly
-                          value={massFound.join('\n')}
-                          placeholder={t.registeredPlaceholder}
+                          value={massFoundWithPhoto.join('\n')}
+                          placeholder={t.registeredWithPhotoPlaceholder}
                           className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
                         />
                       </div>
 
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-red-400">{t.notFound} ({massNotFound.length})</span>
-                          <div className="flex items-center gap-2.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate font-semibold text-[#53bdeb]">
+                            {t.foundWithoutPhoto} ({massFoundWithoutPhoto.length})
+                          </span>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => copyText('mass-fnp', massFoundWithoutPhoto.join('\n'))}
+                              className="inline-flex items-center gap-1 text-[#86efac] hover:text-[#00ff66]"
+                            >
+                              {copiedKey === 'mass-fnp' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                              {copiedKey === 'mass-fnp' ? t.copied : t.copy}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                massFoundWithoutPhoto.length > 0 &&
+                                downloadTextFile('wa_ditemukan_tanpa_foto_massal.txt', massFoundWithoutPhoto.join('\n'))
+                              }
+                              className="text-[#53bdeb] hover:underline"
+                            >
+                              {t.download}
+                            </button>
+                          </div>
+                        </div>
+                        <textarea
+                          rows={5}
+                          readOnly
+                          value={massFoundWithoutPhoto.join('\n')}
+                          placeholder={t.registeredWithoutPhotoPlaceholder}
+                          className="matrix-input w-full rounded-lg p-3 text-xs tabular-nums"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate font-semibold text-red-400">
+                            {t.notFound} ({massNotFound.length})
+                          </span>
+                          <div className="flex shrink-0 items-center gap-2">
                             <button
                               type="button"
                               onClick={() => copyText('mass-nf', massNotFound.join('\n'))}
@@ -3471,7 +3572,10 @@ export default function App() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => massNotFound.length > 0 && downloadTextFile('wa_tidak_ditemukan_massal.txt', massNotFound.join('\n'))}
+                              onClick={() =>
+                                massNotFound.length > 0 &&
+                                downloadTextFile('wa_tidak_ditemukan_massal.txt', massNotFound.join('\n'))
+                              }
                               className="text-[#86efac] hover:underline"
                             >
                               {t.download}
@@ -3488,7 +3592,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    {massRows.length > 0 && renderRowsTable(massRows, true)}
+                    {massRows.length > 0 && renderRowsTable(massRows)}
                   </section>
                 </div>
               </div>
@@ -4168,9 +4272,22 @@ export default function App() {
                               </div>
                             )}
                             <div className="min-w-0">
-                              <h3 className="truncate text-[15px] font-medium text-[#e9edef]">
-                                {activeChatInfo.name}
-                              </h3>
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <h3 className="truncate text-[15px] font-medium text-[#e9edef]">
+                                  {activeChatInfo.name}
+                                </h3>
+                                {activeChatInfo.phoneDigits && (
+                                  <a
+                                    href={`https://wa.me/${activeChatInfo.phoneDigits}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-0.5 text-[11px] text-[#8696a0] hover:text-[#00a884] hover:underline tabular-nums"
+                                  >
+                                    +{activeChatInfo.phoneDigits}
+                                    <ExternalLink className="h-2.5 w-2.5" />
+                                  </a>
+                                )}
+                              </div>
                               {(() => {
                                 const livePresence = chatPresenceMap[activeChatInfo.id];
                                 const presenceStr = activeChatInfo.isGroup
@@ -4187,34 +4304,17 @@ export default function App() {
                                       livePresence.state === 'recording'),
                                 );
                                 return (
-                                  <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
-                                    {presenceStr && (
-                                      <span
-                                        className={`truncate ${
-                                          isActiveState ? 'font-medium text-[#00a884]' : 'text-[#8696a0]'
-                                        }`}
-                                      >
-                                        {presenceStr}
-                                      </span>
+                                  <div className="flex items-center gap-1.5 text-[12px] leading-tight">
+                                    {isActiveState && (
+                                      <span className="h-2 w-2 shrink-0 rounded-full bg-[#00a884]" aria-hidden="true" />
                                     )}
-                                    {presenceStr && activeChatInfo.phoneDigits && (
-                                      <span aria-hidden="true" className="text-[#54656f]">·</span>
-                                    )}
-                                    {activeChatInfo.phoneDigits ? (
-                                      <a
-                                        href={`https://wa.me/${activeChatInfo.phoneDigits}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-1 text-[#8696a0] hover:text-[#00a884] hover:underline tabular-nums"
-                                      >
-                                        +{activeChatInfo.phoneDigits}
-                                        <ExternalLink className="h-3 w-3" />
-                                      </a>
-                                    ) : !presenceStr ? (
-                                      <span className="text-[#8696a0]">
-                                        {activeChatInfo.isGroup ? t.inboxGroup : t.inboxContact}
-                                      </span>
-                                    ) : null}
+                                    <span
+                                      className={`truncate ${
+                                        isActiveState ? 'font-medium text-[#00a884]' : 'text-[#8696a0]'
+                                      }`}
+                                    >
+                                      {presenceStr}
+                                    </span>
                                   </div>
                                 );
                               })()}
@@ -4451,45 +4551,74 @@ export default function App() {
                                       )}
 
                                       {/* Video */}
-                                      {isVideoType && (
-                                        <div className="mb-1">
-                                          {media?.dataUrl ? (
-                                            <div className="space-y-1">
-                                              <video
-                                                src={media.dataUrl}
-                                                controls
-                                                preload="metadata"
-                                                className="max-h-72 max-w-full rounded-md bg-black"
-                                              />
-                                              <a
-                                                href={media.dataUrl}
-                                                download={media.filename || `video-${msg.timestamp}.mp4`}
-                                                className="inline-flex items-center gap-1 text-[11px] text-[#53bdeb] hover:underline"
+                                      {isVideoType && (() => {
+                                        const safeThumb = getSafePreviewUrl(msg.thumbnailUrl, true);
+                                        return (
+                                          <div className="mb-1">
+                                            {media?.dataUrl ? (
+                                              <div className="space-y-1">
+                                                <video
+                                                  src={media.dataUrl}
+                                                  poster={safeThumb || undefined}
+                                                  controls
+                                                  preload="metadata"
+                                                  className="max-h-72 max-w-full rounded-md bg-black"
+                                                />
+                                                <a
+                                                  href={media.dataUrl}
+                                                  download={media.filename || `video-${msg.timestamp}.mp4`}
+                                                  className="inline-flex items-center gap-1 text-[11px] text-[#53bdeb] hover:underline"
+                                                >
+                                                  <Download className="h-3 w-3" />
+                                                  {t.inboxDownloadVideo}
+                                                </a>
+                                              </div>
+                                            ) : safeThumb ? (
+                                              <div className="relative overflow-hidden rounded-md border border-white/10 bg-black">
+                                                <img
+                                                  src={safeThumb}
+                                                  alt={msg.body || t.inboxVideoPreviewHint}
+                                                  className="max-h-64 w-full min-w-[180px] object-cover opacity-85"
+                                                />
+                                                <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/40 p-2">
+                                                  {media?.loading ? (
+                                                    <div className="flex items-center gap-2 rounded-full bg-black/75 px-3.5 py-2 text-[12px] text-[#e9edef]">
+                                                      <Loader2 className="h-4 w-4 animate-spin text-[#00a884]" />
+                                                      {t.inboxDownloadingVideo}
+                                                    </div>
+                                                  ) : (
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => handleRequestMedia(msg)}
+                                                      className="inline-flex items-center gap-2 rounded-full bg-black/75 px-3.5 py-2 text-[12px] font-medium text-[#e9edef] ring-1 ring-white/20 hover:bg-black/90"
+                                                    >
+                                                      <Play className="h-4 w-4 fill-[#00a884] text-[#00a884]" />
+                                                      {media?.error ? t.inboxReloadVideo : t.inboxLoadVideo}
+                                                    </button>
+                                                  )}
+                                                </div>
+                                              </div>
+                                            ) : media?.loading ? (
+                                              <div className="flex items-center gap-2 rounded-md bg-black/25 px-3 py-2 text-[12px] text-[#d1d7db]">
+                                                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00a884]" />
+                                                {t.inboxDownloadingVideo}
+                                              </div>
+                                            ) : (
+                                              <button
+                                                type="button"
+                                                onClick={() => handleRequestMedia(msg)}
+                                                className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-2 text-[12px] font-medium text-[#e9edef] hover:bg-black/35"
                                               >
-                                                <Download className="h-3 w-3" />
-                                                {t.inboxDownloadVideo}
-                                              </a>
-                                            </div>
-                                          ) : media?.loading ? (
-                                            <div className="flex items-center gap-2 rounded-md bg-black/25 px-3 py-2 text-[12px] text-[#d1d7db]">
-                                              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00a884]" />
-                                              {t.inboxDownloadingVideo}
-                                            </div>
-                                          ) : (
-                                            <button
-                                              type="button"
-                                              onClick={() => handleRequestMedia(msg)}
-                                              className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-2 text-[12px] font-medium text-[#e9edef] hover:bg-black/35"
-                                            >
-                                              <Film className="h-3.5 w-3.5 text-[#00a884]" />
-                                              {media?.error ? t.inboxReloadVideo : t.inboxLoadVideo}
-                                            </button>
-                                          )}
-                                          {media?.error && (
-                                            <p className="mt-1 text-[11px] text-red-300">{media.error}</p>
-                                          )}
-                                        </div>
-                                      )}
+                                                <Film className="h-3.5 w-3.5 text-[#00a884]" />
+                                                {media?.error ? t.inboxReloadVideo : t.inboxLoadVideo}
+                                              </button>
+                                            )}
+                                            {media?.error && (
+                                              <p className="mt-1 text-[11px] text-red-300">{media.error}</p>
+                                            )}
+                                          </div>
+                                        );
+                                      })()}
 
                                       {/* Audio / Pesan Suara */}
                                       {isAudioType && (
