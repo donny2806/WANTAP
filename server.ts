@@ -693,7 +693,7 @@ async function startServer() {
     serverStats.lastRecoveryAt = Date.now();
     const msg = reason instanceof Error ? reason.message : String(reason);
     serverStats.lastRecoveryMessage = `[unhandledRejection] ${msg.slice(0, 120)}`;
-    if (isTransientPuppeteerError(reason)) {
+    if (isTransientPuppeteerError(reason) || isWaitingTimeoutError(reason)) {
       handleTransientPuppeteerCrash('unhandledRejection', reason);
       return;
     }
@@ -714,7 +714,7 @@ async function startServer() {
       console.error('[FATAL] Port sudah dipakai proses lain (EADDRINUSE):', msg);
       process.exit(1);
     }
-    if (isTransientPuppeteerError(err)) {
+    if (isTransientPuppeteerError(err) || isWaitingTimeoutError(err)) {
       handleTransientPuppeteerCrash('uncaughtException', err);
       return;
     }
@@ -2376,6 +2376,10 @@ async function startServer() {
       '--disable-setuid-sandbox',
       '--disable-dev-shm-usage',
       '--disable-extensions',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-sync',
+      '--disable-default-apps',
       '--disable-background-timer-throttling',
       '--disable-backgrounding-occluded-windows',
       '--disable-renderer-backgrounding',
@@ -2387,8 +2391,8 @@ async function startServer() {
     const executablePath = findLocalBrowserExecutable();
     const puppeteerOptions: Record<string, unknown> = {
       headless: true,
-      timeout: 60000,
-      protocolTimeout: 120000,
+      timeout: 90000,
+      protocolTimeout: 180000,
       args: launchArgs,
     };
     if (executablePath) {
@@ -2400,9 +2404,10 @@ async function startServer() {
         clientId: getSessionAuthClientId(sessionId),
         dataPath: SESSION_DIR,
       }),
-      authTimeoutMs: 60000,
+      authTimeoutMs: 180000,
       webVersionCache: {
-        type: 'none',
+        type: 'local',
+        path: CACHE_DIR,
       },
       puppeteer: puppeteerOptions,
     });
@@ -2457,14 +2462,41 @@ async function startServer() {
       broadcastSessionsUpdate();
     });
 
+    instance.on('loading_screen', (rawPercent: unknown, rawMsg: unknown) => {
+      if (rt.instance !== instance) return;
+      const pct = Math.min(100, Math.max(0, Number(rawPercent || 0)));
+      const labelMsg = String(rawMsg || 'Menyinkronkan WhatsApp Web...');
+      rt.initStartedAt = Date.now();
+      rt.status = 'initializing';
+      rt.isInitializing = true;
+      if (sessionId === activeSessionId) {
+        syncActiveSessionPointers();
+        io.emit('engine_status', {
+          engineAvailable: true,
+          status: 'initializing',
+          sessionId,
+          message: `Terautentikasi di HP — menyinkronkan WhatsApp Web (${pct}%): ${labelMsg}`,
+        });
+      }
+    });
+
     instance.on('authenticated', () => {
       if (rt.instance !== instance) return;
-      console.log(`[${sessionId}] Sesi WhatsApp berhasil diautentikasi.`);
+      console.log(`[${sessionId}] Sesi WhatsApp berhasil diautentikasi di HP. Menyinkronkan klien...`);
       rt.qrCodeUrl = null;
       rt.pairingCode = null;
       rt.pairingPhone = null;
+      rt.isInitializing = true;
+      rt.initStartedAt = Date.now();
+      rt.status = 'initializing';
       if (sessionId === activeSessionId) {
         syncActiveSessionPointers();
+        io.emit('engine_status', {
+          engineAvailable: true,
+          status: 'initializing',
+          sessionId,
+          message: `${meta.label} terautentikasi di HP! Menyinkronkan pesan & daftar chat...`,
+        });
       }
       broadcastSessionsUpdate();
     });
@@ -4008,6 +4040,156 @@ async function startServer() {
       });
     });
 
+    function isWWebJSNotReadyError(err: unknown): boolean {
+      const msg = err instanceof Error ? err.message : String(err ?? '');
+      return /Cannot read properties of undefined \(reading '(getChats|getChat|getChatModel|getMessageModel|getMessages|serializeChat)'\)|WWebJS is not defined|Store is not defined|Cannot read properties of null \(reading '(getChats|getChat)'\)/i.test(
+        msg,
+      );
+    }
+
+    async function waitForWWebJSHydration(maxWaitMs = 8000): Promise<boolean> {
+      const activeClient = client;
+      if (!activeClient || !activeClient.pupPage) return false;
+      const deadline = Date.now() + maxWaitMs;
+      while (Date.now() < deadline) {
+        try {
+          const ok = await activeClient.pupPage.evaluate(() => {
+            const w = globalThis as unknown as {
+              WWebJS?: { getChats?: unknown };
+            };
+            return Boolean(w.WWebJS && typeof w.WWebJS.getChats === 'function');
+          });
+          if (ok) return true;
+        } catch {
+          return false;
+        }
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      return false;
+    }
+
+    async function fetchChatsFromStoreFallback(): Promise<WhatsAppChat[]> {
+      const activeClient = client;
+      if (!activeClient || !activeClient.pupPage) return [];
+      try {
+        const rawList = await activeClient.pupPage.evaluate(() => {
+          const w = globalThis as unknown as {
+            Store?: { Chat?: { getModelsArray?: () => unknown[]; models?: unknown[] } };
+            require?: (mod: string) => { ChatCollection?: { getModelsArray?: () => unknown[]; models?: unknown[] } } | null;
+          };
+          const safeReq = (name: string) => {
+            try {
+              return typeof w.require === 'function' ? w.require(name) : null;
+            } catch {
+              return null;
+            }
+          };
+          const chatColl =
+            (w.Store && w.Store.Chat) ||
+            (safeReq('WAWebChatCollection') && safeReq('WAWebChatCollection')!.ChatCollection) ||
+            null;
+          const models =
+            chatColl && typeof chatColl.getModelsArray === 'function'
+              ? chatColl.getModelsArray()
+              : chatColl && Array.isArray(chatColl.models)
+                ? chatColl.models
+                : [];
+          const out: Array<{
+            id: string;
+            name: string;
+            isGroup: boolean;
+            unreadCount: number;
+            timestamp: number;
+            lastMsgBody: string;
+            lastMsgType: string;
+            lastMsgFromMe: boolean;
+            lastMsgAck: number;
+            lastMsgTs: number;
+            lastMsgId: string;
+          }> = [];
+          for (const m of models) {
+            const c = m as {
+              id?: { _serialized?: string; server?: string };
+              name?: string;
+              formattedTitle?: string;
+              contact?: { name?: string; pushname?: string; formattedName?: string };
+              isGroup?: boolean;
+              unreadCount?: number;
+              t?: number;
+              msgs?: { models?: Array<{ id?: { _serialized?: string }; body?: string; caption?: string; type?: string; fromMe?: boolean; ack?: number; t?: number }> };
+              lastReceivedKey?: { fromMe?: boolean; _serialized?: string };
+            };
+            const id = c?.id?._serialized || '';
+            if (!id || id.endsWith('@broadcast') || id === 'status@broadcast' || id.endsWith('@newsletter')) continue;
+            const lastList = c?.msgs && Array.isArray(c.msgs.models) ? c.msgs.models : [];
+            const lastMsg = lastList.length > 0 ? lastList[lastList.length - 1] : null;
+            const ts = Number((lastMsg && lastMsg.t) || c?.t || 0);
+            const name =
+              (typeof c?.name === 'string' && c.name.trim()) ||
+              (typeof c?.formattedTitle === 'string' && c.formattedTitle.trim()) ||
+              (c?.contact && (c.contact.name || c.contact.pushname || c.contact.formattedName)) ||
+              '';
+            out.push({
+              id,
+              name: String(name || ''),
+              isGroup: Boolean(c?.isGroup || id.endsWith('@g.us')),
+              unreadCount: Number(c?.unreadCount || 0),
+              timestamp: ts,
+              lastMsgBody: String((lastMsg && (lastMsg.body || lastMsg.caption)) || ''),
+              lastMsgType: String((lastMsg && lastMsg.type) || 'chat'),
+              lastMsgFromMe: Boolean(lastMsg && lastMsg.fromMe),
+              lastMsgAck: typeof lastMsg?.ack === 'number' ? lastMsg.ack : lastMsg?.fromMe ? 1 : 0,
+              lastMsgTs: Number((lastMsg && lastMsg.t) || ts),
+              lastMsgId: String((lastMsg && lastMsg.id && lastMsg.id._serialized) || ''),
+            });
+          }
+          return out.sort((a, b) => b.timestamp - a.timestamp).slice(0, 60);
+        });
+        return rawList.map((item) => ({
+          id: { _serialized: item.id },
+          name: item.name,
+          isGroup: item.isGroup,
+          unreadCount: item.unreadCount,
+          timestamp: item.timestamp,
+          lastMessage: item.lastMsgId || item.lastMsgBody || item.lastMsgTs
+            ? {
+                id: { _serialized: item.lastMsgId },
+                body: item.lastMsgBody,
+                type: item.lastMsgType,
+                fromMe: item.lastMsgFromMe,
+                ack: item.lastMsgAck,
+                timestamp: item.lastMsgTs,
+              }
+            : undefined,
+        })) as WhatsAppChat[];
+      } catch {
+        return [];
+      }
+    }
+
+    async function fetchChatsSafely(timeoutMs = 25000, label = 'getChats'): Promise<WhatsAppChat[]> {
+      const activeClient = client;
+      if (!activeClient || typeof activeClient.getChats !== 'function') {
+        throw new Error('Klien WhatsApp belum siap.');
+      }
+      await waitForWWebJSHydration(6000);
+      try {
+        return await withTimeout(activeClient.getChats(), timeoutMs, label);
+      } catch (firstErr: unknown) {
+        if (!isWWebJSNotReadyError(firstErr)) throw firstErr;
+        await waitForWWebJSHydration(4000);
+        await new Promise((r) => setTimeout(r, 1200));
+        try {
+          return await withTimeout(activeClient.getChats(), timeoutMs, `${label}Retry`);
+        } catch (secondErr: unknown) {
+          if (!isWWebJSNotReadyError(secondErr)) throw secondErr;
+          const fallback = await fetchChatsFromStoreFallback();
+          if (fallback.length > 0) return fallback;
+          throw new Error('WhatsApp Web masih menyinkronkan data chat. Tunggu beberapa detik lalu klik Segarkan.');
+        }
+      }
+    }
+
     socket.on('inbox_get_chats', async () => {
       if (!engineAvailable) {
         socket.emit('inbox_chats', { chats: [], error: ENGINE_UNAVAILABLE_MSG });
@@ -4029,7 +4211,7 @@ async function startServer() {
           message: 'Menghubungkan & mengambil daftar percakapan dari WhatsApp...',
         });
 
-        const allChats = await withTimeout(client.getChats(), 25000, 'getChats');
+        const allChats = await fetchChatsSafely(25000, 'getChats');
         const filtered = allChats
           .filter((c) => hasRealChatActivity(c))
           .sort((a, b) => {
@@ -4101,8 +4283,11 @@ async function startServer() {
         });
         socket.emit('inbox_chats', { chats: serialized });
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.warn('[INBOX] Gagal memuat daftar chat:', msg);
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const msg = isWWebJSNotReadyError(err)
+          ? 'WhatsApp Web masih menyinkronkan data chat. Tunggu beberapa detik lalu klik Segarkan.'
+          : rawMsg;
+        console.warn('[INBOX] Gagal memuat daftar chat:', rawMsg);
         socket.emit('inbox_chats', {
           chats: [],
           error: `Gagal memuat daftar chat: ${msg}`,
@@ -4262,14 +4447,25 @@ async function startServer() {
         : 40;
 
       try {
-        const chatObj = await client.getChatById(chatId);
+        let chatObj: WhatsAppChat | null = null;
+        try {
+          chatObj = await client.getChatById(chatId);
+        } catch (chatErr: unknown) {
+          if (isWWebJSNotReadyError(chatErr)) {
+            await waitForWWebJSHydration(5000);
+            await new Promise((r) => setTimeout(r, 1200));
+            chatObj = await client.getChatById(chatId);
+          } else {
+            throw chatErr;
+          }
+        }
         if (!chatObj || typeof chatObj.fetchMessages !== 'function') {
           socket.emit('inbox_messages', {
             chatId,
             messages: [],
             limit,
             hasMore: false,
-            error: 'Chat tidak ditemukan.',
+            error: 'Chat belum siap dimuat. Coba klik Segarkan beberapa detik lagi.',
           });
           return;
         }
@@ -4438,7 +4634,7 @@ async function startServer() {
 
         recentCallLogs.forEach((c) => mergeEntry(c));
 
-        const allChats = await withTimeout(client.getChats(), 20000, 'getChatsCalls');
+        const allChats = await fetchChatsSafely(20000, 'getChatsCalls');
         const activeChats = allChats
           .filter((c) => hasRealChatActivity(c))
           .sort((a, b) => Number(b.lastMessage?.timestamp || b.timestamp || 0) - Number(a.lastMessage?.timestamp || a.timestamp || 0))
@@ -5305,10 +5501,10 @@ async function startServer() {
           }
         }
 
-        // 3. Deteksi macet di fase 'initializing' > 120 detik
-        if (rt.isInitializing && rt.initStartedAt > 0 && now - rt.initStartedAt > 120000) {
+        // 3. Deteksi macet di fase 'initializing' > 180 detik (selaras authTimeoutMs)
+        if (rt.isInitializing && rt.initStartedAt > 0 && now - rt.initStartedAt > 180000) {
           serverStats.watchdogRepairs += 1;
-          console.warn(`[WATCHDOG] ${activeSessionId} macet inisialisasi >120d. Membersihkan lock & memulai ulang...`);
+          console.warn(`[WATCHDOG] ${activeSessionId} macet inisialisasi >180d. Membersihkan lock & memulai ulang...`);
           cleanStaleBrowserLocks(activeSessionId);
           rt.isInitializing = false;
           rt.initStartedAt = 0;
