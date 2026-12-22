@@ -348,6 +348,32 @@ export interface TranslationDict {
   back: string;
   next: string;
   offlineNotice: string;
+  themeLight: string;
+  themeDark: string;
+  themeToggleToLight: string;
+  themeToggleToDark: string;
+  profileDisplayName: string;
+  profilePushname: string;
+  profileSavedName: string;
+  profileVerifiedName: string;
+  profileAbout: string;
+  profileAboutEmpty: string;
+  profileAboutUpdated: string;
+  profileAccountType: string;
+  profilePersonal: string;
+  profileBusiness: string;
+  profileEnterprise: string;
+  profileInContacts: string;
+  profileCommonGroups: string;
+  profileBizCategory: string;
+  profileBizDesc: string;
+  profileBizEmail: string;
+  profileBizWebsite: string;
+  profileBizAddress: string;
+  profileJid: string;
+  profileBlocked: string;
+  yesWord: string;
+  noWord: string;
 }
 
 export const TRANSLATIONS: Record<Lang, TranslationDict> = {
@@ -694,6 +720,32 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     back: 'Back',
     next: 'Next',
     offlineNotice: 'Mode Offline — Antarmuka tersimpan tetap dapat dibuka.',
+    themeLight: 'Terang',
+    themeDark: 'Gelap',
+    themeToggleToLight: 'Aktifkan mode terang',
+    themeToggleToDark: 'Kembali ke tema gelap asli',
+    profileDisplayName: 'Nama Tampilan',
+    profilePushname: 'Nama Profil WA (Pushname)',
+    profileSavedName: 'Nama Tersimpan di Kontak',
+    profileVerifiedName: 'Nama Bisnis Terverifikasi',
+    profileAbout: 'Info / Bio Status WhatsApp',
+    profileAboutEmpty: 'Info/bio disembunyikan oleh privasi akun atau kosong',
+    profileAboutUpdated: 'Diperbarui',
+    profileAccountType: 'Tipe Akun',
+    profilePersonal: 'Akun Pribadi',
+    profileBusiness: 'WhatsApp Business',
+    profileEnterprise: 'WhatsApp Enterprise',
+    profileInContacts: 'Tersimpan di Kontak HP',
+    profileCommonGroups: 'Grup Bersama',
+    profileBizCategory: 'Kategori Bisnis',
+    profileBizDesc: 'Deskripsi Bisnis',
+    profileBizEmail: 'Email Bisnis',
+    profileBizWebsite: 'Situs Web',
+    profileBizAddress: 'Alamat Bisnis',
+    profileJid: 'WhatsApp JID',
+    profileBlocked: 'Diblokir',
+    yesWord: 'Ya',
+    noWord: 'Tidak',
   },
   en: {
     brand: 'WANTAP',
@@ -1038,6 +1090,32 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     back: 'Back',
     next: 'Next',
     offlineNotice: 'Offline Mode — Saved interface remains available.',
+    themeLight: 'Light',
+    themeDark: 'Dark',
+    themeToggleToLight: 'Switch to light theme',
+    themeToggleToDark: 'Return to original dark theme',
+    profileDisplayName: 'Display Name',
+    profilePushname: 'WA Profile Name (Pushname)',
+    profileSavedName: 'Saved Contact Name',
+    profileVerifiedName: 'Verified Business Name',
+    profileAbout: 'WhatsApp About / Status Bio',
+    profileAboutEmpty: 'About/bio is hidden by privacy settings or empty',
+    profileAboutUpdated: 'Updated',
+    profileAccountType: 'Account Type',
+    profilePersonal: 'Personal Account',
+    profileBusiness: 'WhatsApp Business',
+    profileEnterprise: 'WhatsApp Enterprise',
+    profileInContacts: 'In Saved Contacts',
+    profileCommonGroups: 'Mutual Groups',
+    profileBizCategory: 'Business Category',
+    profileBizDesc: 'Business Description',
+    profileBizEmail: 'Business Email',
+    profileBizWebsite: 'Website',
+    profileBizAddress: 'Business Address',
+    profileJid: 'WhatsApp JID',
+    profileBlocked: 'Blocked',
+    yesWord: 'Yes',
+    noWord: 'No',
   },
 };
 

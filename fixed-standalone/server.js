@@ -867,10 +867,10 @@ function handleTransientPuppeteerCrash(source, err) {
   safeDestroyInstance(prevInstance)
     .then(async () => {
       if (crashedBeforeReady) {
-        await new Promise((r) => setTimeout(r, 900));
-        await removeDirSafely(CACHE_DIR);
+        cleanStaleBrowserLocks(sid);
         if (shouldResetSession) {
           console.log(`[INFO][${sid}] Membersihkan sesi setelah gangguan berulang...`);
+          await new Promise((r) => setTimeout(r, 700));
           await removeDirSafely(getSessionAuthDir(sid));
           if (rt) rt.consecutiveInitFailures = 0;
         }
@@ -2316,7 +2316,216 @@ async function initializeWhatsAppClient({ forceRestart = false } = {}) {
   return initializeSessionClient(activeSessionId, { forceRestart });
 }
 
-async function initializeSessionClient(sessionId, { forceRestart = false } = {}) {
+let cachedLocalBrowserExecutable = undefined;
+function findLocalBrowserExecutableCached() {
+  if (cachedLocalBrowserExecutable !== undefined) {
+    return cachedLocalBrowserExecutable || undefined;
+  }
+  const envCandidates = [
+    process.env.PUPPETEER_EXECUTABLE_PATH,
+    process.env.CHROME_PATH,
+    process.env.BROWSER_PATH,
+  ];
+  for (const candidate of envCandidates) {
+    if (candidate && fs.existsSync(candidate)) {
+      cachedLocalBrowserExecutable = candidate;
+      return candidate;
+    }
+  }
+  const home = os.homedir();
+  const localAppData = process.env.LOCALAPPDATA || '';
+  const programFiles = process.env.PROGRAMFILES || 'C:\\Program Files';
+  const programFilesX86 = process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)';
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          path.join(programFiles, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+          path.join(programFilesX86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+          localAppData ? path.join(localAppData, 'Google', 'Chrome', 'Application', 'chrome.exe') : '',
+          path.join(programFiles, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+          path.join(programFilesX86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+          localAppData ? path.join(localAppData, 'Microsoft', 'Edge', 'Application', 'msedge.exe') : '',
+          path.join(programFiles, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+          path.join(programFilesX86, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+          localAppData ? path.join(localAppData, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe') : '',
+          localAppData ? path.join(localAppData, 'Chromium', 'Application', 'chrome.exe') : '',
+        ]
+      : process.platform === 'darwin'
+        ? [
+            '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+            path.join(home, 'Applications', 'Google Chrome.app', 'Contents/MacOS', 'Google Chrome'),
+            '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+            path.join(home, 'Applications', 'Microsoft Edge.app', 'Contents/MacOS', 'Microsoft Edge'),
+            '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+            path.join(home, 'Applications', 'Brave Browser.app', 'Contents/MacOS', 'Brave Browser'),
+            '/Applications/Chromium.app/Contents/MacOS/Chromium',
+            path.join(home, 'Applications', 'Chromium.app', 'Contents/MacOS', 'Chromium'),
+            '/Applications/Arc.app/Contents/MacOS/Arc',
+            '/Applications/Vivaldi.app/Contents/MacOS/Vivaldi',
+          ]
+        : [
+            '/usr/bin/google-chrome',
+            '/usr/bin/google-chrome-stable',
+            '/usr/bin/chromium',
+            '/usr/bin/chromium-browser',
+            '/usr/lib/chromium/chromium',
+            '/usr/lib/chromium-browser/chromium-browser',
+            '/snap/bin/chromium',
+            '/usr/bin/microsoft-edge',
+            '/usr/bin/microsoft-edge-stable',
+            '/usr/bin/brave-browser',
+            '/usr/bin/brave-browser-stable',
+            '/var/lib/flatpak/exports/bin/com.google.Chrome',
+            '/var/lib/flatpak/exports/bin/org.chromium.Chromium',
+            path.join(home, '.local/share/flatpak/exports/bin/com.google.Chrome'),
+            path.join(home, '.local/share/flatpak/exports/bin/org.chromium.Chromium'),
+          ];
+  const foundPath = candidates.find((p) => Boolean(p) && fs.existsSync(p));
+  if (foundPath) {
+    cachedLocalBrowserExecutable = foundPath;
+    return foundPath;
+  }
+  const lookupCmd = process.platform === 'win32' ? 'where' : 'which';
+  const binaries =
+    process.platform === 'win32'
+      ? ['chrome.exe', 'msedge.exe', 'brave.exe']
+      : ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser'];
+  for (const bin of binaries) {
+    try {
+      const out = execFileSync(lookupCmd, [bin], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim();
+      const firstLine = out.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+      if (firstLine && fs.existsSync(firstLine)) {
+        cachedLocalBrowserExecutable = firstLine;
+        return firstLine;
+      }
+    } catch {
+      // Binary tidak ada di PATH
+    }
+  }
+  cachedLocalBrowserExecutable = null;
+  return undefined;
+}
+
+const MAX_CONCURRENT_QR_INITS = 2;
+const activeInitSet = new Set();
+const initSlotTimers = new Map();
+const pendingInitQueue = [];
+let lastInitLaunchAt = 0;
+
+function isQueuedForInit(sessionId) {
+  return pendingInitQueue.some((item) => item.sessionId === sessionId);
+}
+
+function releaseInitSlot(sessionId) {
+  const t = initSlotTimers.get(sessionId);
+  if (t) {
+    clearTimeout(t);
+    initSlotTimers.delete(sessionId);
+  }
+  if (activeInitSet.delete(sessionId)) {
+    pumpInitQueue();
+  }
+}
+
+function pumpInitQueue() {
+  while (activeInitSet.size < MAX_CONCURRENT_QR_INITS && pendingInitQueue.length > 0) {
+    const next = pendingInitQueue.shift();
+    const rt = sessionRuntimes.get(next.sessionId);
+    if (!rt || rt.intentionalLogout || (rt.isReady && !next.forceRestart)) {
+      next.resolvers.forEach((r) => r());
+      continue;
+    }
+    const waitMs = Math.max(0, 220 - (Date.now() - lastInitLaunchAt));
+    lastInitLaunchAt = Date.now() + waitMs;
+    activeInitSet.add(next.sessionId);
+    const holdTimer = setTimeout(() => {
+      initSlotTimers.delete(next.sessionId);
+      if (activeInitSet.delete(next.sessionId)) {
+        pumpInitQueue();
+      }
+    }, 14000);
+    if (typeof holdTimer.unref === 'function') holdTimer.unref();
+    initSlotTimers.set(next.sessionId, holdTimer);
+    Promise.resolve()
+      .then(() => (waitMs > 0 ? new Promise((r) => setTimeout(r, waitMs)) : undefined))
+      .then(() => runInitializeSessionClient(next.sessionId, { forceRestart: next.forceRestart }))
+      .catch(() => {})
+      .finally(() => {
+        releaseInitSlot(next.sessionId);
+        next.resolvers.forEach((r) => r());
+      });
+  }
+}
+
+async function initializeSessionClient(sessionId, { forceRestart = false, priority = false } = {}) {
+  if (!isValidSessionId(sessionId)) return;
+  const rt = sessionRuntimes.get(sessionId);
+  const meta = sessionMetaMap.get(sessionId);
+  if (!rt || !meta) return;
+
+  clearSessionReconnectTimer(sessionId);
+  rt.intentionalLogout = false;
+
+  if (rt.isReady && !forceRestart) {
+    if (sessionId === activeSessionId) syncActiveSessionPointers();
+    return;
+  }
+
+  const existingIdx = pendingInitQueue.findIndex((item) => item.sessionId === sessionId);
+  if (existingIdx >= 0) {
+    const existing = pendingInitQueue[existingIdx];
+    if (forceRestart) existing.forceRestart = true;
+    if (priority && !existing.priority) {
+      existing.priority = true;
+      pendingInitQueue.splice(existingIdx, 1);
+      pendingInitQueue.unshift(existing);
+    }
+    return new Promise((resolve) => {
+      existing.resolvers.push(resolve);
+    });
+  }
+
+  if (rt.isInitializing && !forceRestart) {
+    const elapsed = rt.initStartedAt > 0 ? Date.now() - rt.initStartedAt : 0;
+    if (elapsed < 20000) {
+      console.log(`[${sessionId}] Inisialisasi klien sudah berjalan, mengabaikan duplikat.`);
+      return;
+    }
+    forceRestart = true;
+  }
+
+  rt.isInitializing = true;
+  rt.initStartedAt = Date.now();
+  rt.hasAuthenticated = false;
+  rt.isReady = false;
+  rt.readyAt = 0;
+  rt.consecutiveWatchdogMisses = 0;
+  rt.qrCodeUrl = null;
+  rt.pairingCode = null;
+  rt.pairingPhone = null;
+  rt.status = 'initializing';
+  if (sessionId === activeSessionId) syncActiveSessionPointers();
+  broadcastSessionsUpdate();
+
+  return new Promise((resolve) => {
+    const entry = {
+      sessionId,
+      forceRestart,
+      priority,
+      resolvers: [resolve],
+    };
+    if (priority) {
+      const firstNonPriorityIdx = pendingInitQueue.findIndex((item) => !item.priority);
+      if (firstNonPriorityIdx >= 0) pendingInitQueue.splice(firstNonPriorityIdx, 0, entry);
+      else pendingInitQueue.push(entry);
+    } else {
+      pendingInitQueue.push(entry);
+    }
+    pumpInitQueue();
+  });
+}
+
+async function runInitializeSessionClient(sessionId, { forceRestart = false } = {}) {
   if (!isValidSessionId(sessionId)) return;
   const rt = sessionRuntimes.get(sessionId);
   const meta = sessionMetaMap.get(sessionId);
@@ -2324,10 +2533,6 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
 
   clearSessionReconnectTimer(sessionId);
 
-  if (rt.isInitializing && !forceRestart) {
-    console.log(`[${sessionId}] Inisialisasi klien sudah berjalan, mengabaikan duplikat.`);
-    return;
-  }
   if (rt.isReady && !forceRestart) {
     if (sessionId === activeSessionId) {
       syncActiveSessionPointers();
@@ -2357,102 +2562,6 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     await safeDestroyInstance(oldInst);
   }
 
-  function findLocalBrowserExecutable() {
-    const envCandidates = [
-      process.env.PUPPETEER_EXECUTABLE_PATH,
-      process.env.CHROME_PATH,
-      process.env.BROWSER_PATH,
-    ];
-    for (const candidate of envCandidates) {
-      if (candidate && fs.existsSync(candidate)) return candidate;
-    }
-
-    const home = os.homedir();
-    const localAppData = process.env.LOCALAPPDATA || '';
-    const programFiles = process.env.PROGRAMFILES || 'C:\\Program Files';
-    const programFilesX86 = process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)';
-
-    const candidates =
-      process.platform === 'win32'
-        ? [
-            path.join(programFiles, 'Google', 'Chrome', 'Application', 'chrome.exe'),
-            path.join(programFilesX86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
-            localAppData ? path.join(localAppData, 'Google', 'Chrome', 'Application', 'chrome.exe') : '',
-            path.join(programFiles, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
-            path.join(programFilesX86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
-            localAppData ? path.join(localAppData, 'Microsoft', 'Edge', 'Application', 'msedge.exe') : '',
-            path.join(programFiles, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
-            path.join(programFilesX86, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
-            localAppData ? path.join(localAppData, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe') : '',
-            localAppData ? path.join(localAppData, 'Chromium', 'Application', 'chrome.exe') : '',
-          ]
-        : process.platform === 'darwin'
-          ? [
-              '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-              path.join(home, 'Applications', 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome'),
-              '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-              path.join(home, 'Applications', 'Microsoft Edge.app', 'Contents', 'MacOS', 'Microsoft Edge'),
-              '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
-              path.join(home, 'Applications', 'Brave Browser.app', 'Contents', 'MacOS', 'Brave Browser'),
-              '/Applications/Chromium.app/Contents/MacOS/Chromium',
-              path.join(home, 'Applications', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'),
-              '/Applications/Arc.app/Contents/MacOS/Arc',
-              '/Applications/Vivaldi.app/Contents/MacOS/Vivaldi',
-            ]
-          : [
-              '/usr/bin/google-chrome',
-              '/usr/bin/google-chrome-stable',
-              '/usr/bin/chromium',
-              '/usr/bin/chromium-browser',
-              '/usr/lib/chromium/chromium',
-              '/usr/lib/chromium-browser/chromium-browser',
-              '/snap/bin/chromium',
-              '/usr/bin/microsoft-edge',
-              '/usr/bin/microsoft-edge-stable',
-              '/usr/bin/brave-browser',
-              '/usr/bin/brave-browser-stable',
-              '/var/lib/flatpak/exports/bin/com.google.Chrome',
-              '/var/lib/flatpak/exports/bin/org.chromium.Chromium',
-              path.join(home, '.local/share/flatpak/exports/bin/com.google.Chrome'),
-              path.join(home, '.local/share/flatpak/exports/bin/org.chromium.Chromium'),
-            ];
-
-    const foundPath = candidates.find((p) => Boolean(p) && fs.existsSync(p));
-    if (foundPath) return foundPath;
-
-    // Fallback dinamis menggunakan PATH sistem (aman tanpa shell interpolation)
-    const lookupCmd = process.platform === 'win32' ? 'where' : 'which';
-    const binaries =
-      process.platform === 'win32'
-        ? ['chrome.exe', 'msedge.exe', 'brave.exe']
-        : [
-            'google-chrome',
-            'google-chrome-stable',
-            'chromium',
-            'chromium-browser',
-            'microsoft-edge',
-            'brave-browser',
-          ];
-
-    for (const bin of binaries) {
-      try {
-        const out = execFileSync(lookupCmd, [bin], {
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'ignore'],
-          timeout: 3000,
-        }).trim();
-        const firstLine = out.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
-        if (firstLine && fs.existsSync(firstLine)) {
-          return firstLine;
-        }
-      } catch {
-        // Binary tidak ditemukan di PATH
-      }
-    }
-
-    return undefined;
-  }
-
   cleanStaleBrowserLocks(sessionId);
 
   const launchArgs = [
@@ -2468,6 +2577,7 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     '--disable-default-apps',
     '--disable-component-update',
     '--disable-domain-reliability',
+    '--disable-background-networking',
     '--disable-breakpad',
     '--disable-crash-reporter',
     '--disable-client-side-phishing-detection',
@@ -2475,6 +2585,11 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     '--disable-ipc-flooding-protection',
     '--disable-popup-blocking',
     '--disable-prompt-on-repost',
+    '--disable-notifications',
+    '--disable-speech-api',
+    '--disable-webgl',
+    '--disable-3d-apis',
+    '--no-pings',
     '--metrics-recording-only',
     '--mute-audio',
     '--password-store=basic',
@@ -2486,7 +2601,7 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     '--js-flags=--max-old-space-size=512',
   ];
 
-  const executablePath = findLocalBrowserExecutable();
+  const executablePath = findLocalBrowserExecutableCached();
   const puppeteerOptions = {
     headless: true,
     timeout: 60000,
@@ -2517,8 +2632,64 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
   rt.instance = instance;
   if (sessionId === activeSessionId) syncActiveSessionPointers();
 
+  // Blokir telemetry & asset non-esensial (font/media) selama boot agar QR lebih cepat
+  const attachFastBootOptimizer = () => {
+    let attached = false;
+    let attempts = 0;
+    const poll = setInterval(async () => {
+      attempts += 1;
+      if (attached || attempts > 80 || rt.instance !== instance || rt.isReady) {
+        clearInterval(poll);
+        return;
+      }
+      const page = instance.pupPage;
+      if (!page || typeof page.setRequestInterception !== 'function' || typeof page.on !== 'function') {
+        return;
+      }
+      attached = true;
+      clearInterval(poll);
+      try {
+        await page.setRequestInterception(true);
+        const reqHandler = (req) => {
+          try {
+            if (req.isInterceptResolutionHandled && req.isInterceptResolutionHandled()) return;
+            const rType = typeof req.resourceType === 'function' ? req.resourceType() : '';
+            const url = typeof req.url === 'function' ? req.url() : '';
+            const isTelemetry = /crashlogs\.whatsapp\.net|dit\.whatsapp\.net|connect\.facebook\.net|www\.facebook\.com\/tr/i.test(url);
+            if (isTelemetry || (!rt.isReady && (rType === 'font' || rType === 'media'))) {
+              if (req.abort) req.abort().catch(() => {});
+              return;
+            }
+            if (req.continue) req.continue().catch(() => {});
+          } catch {
+            if (req && req.continue) req.continue().catch(() => {});
+          }
+        };
+        page.on('request', reqHandler);
+        const cleanupInterceptor = () => {
+          try {
+            if (page.off) page.off('request', reqHandler);
+            if (page.setRequestInterception) page.setRequestInterception(false).catch(() => {});
+          } catch {
+            // ignore
+          }
+        };
+        if (typeof instance.once === 'function') {
+          instance.once('ready', cleanupInterceptor);
+        } else {
+          instance.on('ready', cleanupInterceptor);
+        }
+      } catch {
+        // ignore
+      }
+    }, 150);
+    if (typeof poll.unref === 'function') poll.unref();
+  };
+  attachFastBootOptimizer();
+
   instance.on('qr', async (qr) => {
     if (rt.instance !== instance) return;
+    releaseInitSlot(sessionId);
     rt.consecutiveInitFailures = 0;
     rt.isInitializing = false;
     rt.hasAuthenticated = false;
@@ -2531,9 +2702,9 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
 
     try {
       rt.qrCodeUrl = await QRCode.toDataURL(qr, {
-        width: 320,
+        width: 280,
         margin: 2,
-        errorCorrectionLevel: 'M',
+        errorCorrectionLevel: 'L',
       });
       if (sessionId === activeSessionId) {
         syncActiveSessionPointers();
@@ -2584,6 +2755,7 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
 
   instance.on('authenticated', () => {
     if (rt.instance !== instance) return;
+    releaseInitSlot(sessionId);
     console.log(`[${sessionId}] Sesi WhatsApp berhasil diautentikasi di HP. Menyinkronkan klien...`);
     rt.qrCodeUrl = null;
     rt.pairingCode = null;
@@ -2606,6 +2778,7 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
 
   instance.on('ready', () => {
     if (rt.instance !== instance) return;
+    releaseInitSlot(sessionId);
     console.log(`[${sessionId}] Klien WhatsApp siap digunakan.`);
     rt.consecutiveInitFailures = 0;
     rt.isReady = true;
@@ -2660,6 +2833,7 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
 
   instance.on('auth_failure', async (msg) => {
     if (rt.instance !== instance) return;
+    releaseInitSlot(sessionId);
     const reasonText = String(msg || 'Autentikasi gagal');
     console.error(`[${sessionId}] Autentikasi WhatsApp gagal:`, reasonText);
     if (sessionId === activeSessionId) {
@@ -2948,9 +3122,11 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
   try {
     await instance.initialize();
   } catch (initError) {
+    releaseInitSlot(sessionId);
     if (rt.instance !== instance) return;
     const msg = initError && initError.message ? initError.message : String(initError);
     rt.consecutiveInitFailures += 1;
+    rt.lastFailedAt = Date.now();
     console.error(`[${sessionId}] Gagal menginisialisasi klien WhatsApp (percobaan #${rt.consecutiveInitFailures}):`, msg);
     rt.isReady = false;
     rt.isInitializing = false;
@@ -2960,37 +3136,38 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     if (sessionId === activeSessionId) syncActiveSessionPointers();
     broadcastSessionsUpdate();
     await safeDestroyInstance(instance);
+    cleanStaleBrowserLocks(sessionId);
 
-    const shouldAutoCleanCache = isWaitingTimeoutError(initError) || isTransientPuppeteerError(initError);
-    const shouldAutoResetSession = shouldAutoCleanCache && rt.consecutiveInitFailures >= 2;
-
-    if (shouldAutoCleanCache) {
-      await new Promise((r) => setTimeout(r, 900));
-      await removeDirSafely(CACHE_DIR);
-    }
+    const shouldAutoClean = isWaitingTimeoutError(initError) || isTransientPuppeteerError(initError);
+    const shouldAutoResetSession = shouldAutoClean && rt.consecutiveInitFailures >= 2;
 
     if (shouldAutoResetSession) {
       console.log(`[INFO][${sessionId}] Timeout berulang. Membersihkan data sesi ini...`);
+      await new Promise((r) => setTimeout(r, 600));
       await removeDirSafely(getSessionAuthDir(sessionId));
       rt.consecutiveInitFailures = 0;
       if (sessionId === activeSessionId) {
         io.emit('whatsapp_disconnected', {
-          reason: 'Sesi lama tidak merespons. Sesi & cache dibersihkan — menyiapkan QR Code baru...',
+          reason: 'Sesi lama tidak merespons. Sesi dibersihkan — menyiapkan QR Code baru...',
         });
       }
-      scheduleSessionReconnect(sessionId, 2000);
+      scheduleSessionReconnect(sessionId, 1500);
       return;
     }
 
     if (sessionId === activeSessionId) {
       io.emit('whatsapp_disconnected', {
-        reason: shouldAutoCleanCache
-          ? `Inisialisasi gagal (${msg}). Cache dibersihkan, mencoba ulang otomatis...`
-          : `Inisialisasi gagal: ${msg}`,
+        reason: shouldAutoClean
+          ? `Inisialisasi gagal (${msg}). Memperbaiki otomatis...`
+          : `Inisialisasi gagal (${msg}). Mencoba ulang otomatis...`,
       });
     }
     const didFailover = !rt.intentionalLogout && attemptAutoFailover(sessionId, msg);
-    if (!didFailover) scheduleSessionReconnect(sessionId, 3500);
+    if (!didFailover && !rt.intentionalLogout) {
+      scheduleSessionReconnect(sessionId, getReconnectDelayMs(rt.consecutiveInitFailures, 1800));
+    }
+  } finally {
+    releaseInitSlot(sessionId);
   }
 }
 
@@ -3090,10 +3267,289 @@ async function lookupWhatsAppNumber(rawNumber) {
     formattedNumber,
     waLinkNumber: formattedNumber, // Hanya digit E.164 tanpa '+' atau '0' agar tautan wa.me valid
     isRegistered,
+    resolvedJid,
     profilePicUrl,
     debugInfo,
     isError,
     rawError,
+  };
+}
+
+async function lookupWhatsAppProfileDetail(rawNumber) {
+  const base = await lookupWhatsAppNumber(rawNumber);
+  const activeClient = client;
+  if (base.isError || !base.isRegistered || !activeClient || !isClientReady) {
+    return {
+      ...base,
+      jid: base.resolvedJid || null,
+      displayName: null,
+      pushname: null,
+      savedName: null,
+      shortName: null,
+      verifiedName: null,
+      verifiedLevel: null,
+      about: null,
+      aboutUpdatedAt: null,
+      isBusiness: false,
+      isEnterprise: false,
+      isMyContact: false,
+      isBlocked: false,
+      commonGroupsCount: null,
+      businessProfile: null,
+    };
+  }
+
+  const targetJid = base.resolvedJid || `${base.waLinkNumber}@c.us`;
+  let savedName = null;
+  let pushname = null;
+  let shortName = null;
+  let verifiedName = null;
+  let verifiedLevel = null;
+  let about = null;
+  let aboutUpdatedAt = null;
+  let isBusiness = false;
+  let isEnterprise = false;
+  let isMyContact = false;
+  let isBlocked = false;
+  let commonGroupsCount = null;
+  let bizDescription = null;
+  let bizCategory = null;
+  let bizEmail = null;
+  let bizWebsites = [];
+  let bizAddress = null;
+
+  try {
+    if (typeof activeClient.getContactById === 'function') {
+      const contact = await withTimeout(activeClient.getContactById(targetJid), 5000, 'profile.getContactById');
+      if (contact) {
+        if (typeof contact.name === 'string' && contact.name.trim()) savedName = contact.name.trim();
+        if (typeof contact.pushname === 'string' && contact.pushname.trim()) pushname = contact.pushname.trim();
+        if (typeof contact.shortName === 'string' && contact.shortName.trim()) shortName = contact.shortName.trim();
+        if (typeof contact.verifiedName === 'string' && contact.verifiedName.trim()) verifiedName = contact.verifiedName.trim();
+        if (typeof contact.verifiedLevel === 'number') verifiedLevel = contact.verifiedLevel;
+        isBusiness = Boolean(contact.isBusiness);
+        isEnterprise = Boolean(contact.isEnterprise);
+        isMyContact = Boolean(contact.isMyContact);
+        isBlocked = Boolean(contact.isBlocked);
+
+        if (typeof contact.getAbout === 'function') {
+          try {
+            const aboutRes = await withTimeout(contact.getAbout(), 4000, 'profile.getAbout');
+            if (typeof aboutRes === 'string' && aboutRes.trim()) about = aboutRes.trim();
+          } catch {
+            // fallback in-page
+          }
+        }
+        if (typeof contact.getCommonGroups === 'function') {
+          try {
+            const groups = await withTimeout(contact.getCommonGroups(), 3000, 'profile.getCommonGroups');
+            if (Array.isArray(groups)) commonGroupsCount = groups.length;
+          } catch {
+            // opsional
+          }
+        }
+        if (typeof contact.getBusinessProfile === 'function' && (isBusiness || isEnterprise)) {
+          try {
+            const bp = await withTimeout(contact.getBusinessProfile(), 3500, 'profile.getBusinessProfile');
+            if (bp && typeof bp === 'object') {
+              if (typeof bp.description === 'string' && bp.description.trim()) bizDescription = bp.description.trim();
+              if (typeof bp.email === 'string' && bp.email.trim()) bizEmail = bp.email.trim();
+              if (typeof bp.address === 'string' && bp.address.trim()) bizAddress = bp.address.trim();
+              if (Array.isArray(bp.website)) {
+                bizWebsites = bp.website.filter((u) => typeof u === 'string' && u.trim().length > 0);
+              }
+              if (Array.isArray(bp.categories) && bp.categories.length > 0) {
+                const names = bp.categories
+                  .map((c) => (c && typeof c === 'object' ? String(c.localized_display_name || c.name || '') : ''))
+                  .filter(Boolean);
+                if (names.length > 0) bizCategory = names.join(', ');
+              }
+            }
+          } catch {
+            // opsional
+          }
+        }
+      }
+    }
+  } catch {
+    // lanjut ke fallback in-page
+  }
+
+  if (activeClient.pupPage && !isPupPageDetached(activeClient)) {
+    try {
+      const extra = await withTimeout(
+        activeClient.pupPage.evaluate(async (jid) => {
+          const w = window;
+          const safeReq = (name) => {
+            try {
+              if (typeof w.require === 'function') return w.require(name) || null;
+            } catch {
+              return null;
+            }
+            return null;
+          };
+          let wpMods = null;
+          const findWp = (pred) => {
+            try {
+              if (!wpMods) {
+                if (!Array.isArray(w.webpackChunkwhatsapp_web_client)) return null;
+                let wpReq = null;
+                w.webpackChunkwhatsapp_web_client.push([[`__wantap_prof_${Date.now()}`], {}, (r) => { wpReq = r; }]);
+                wpMods = wpReq && wpReq.c && typeof wpReq.c === 'object' ? Object.values(wpReq.c) : [];
+              }
+              for (let i = 0; i < wpMods.length; i += 1) {
+                const rawExp = wpMods[i] && wpMods[i].exports;
+                if (!rawExp || (typeof rawExp !== 'object' && typeof rawExp !== 'function')) continue;
+                if (pred(rawExp)) return rawExp;
+                if (rawExp.default && typeof rawExp.default === 'object' && pred(rawExp.default)) return rawExp.default;
+              }
+            } catch {
+              return null;
+            }
+            return null;
+          };
+          const widFactory =
+            (w.Store && w.Store.WidFactory) ||
+            safeReq('WAWebWidFactory') ||
+            safeReq('WAWebWid') ||
+            findWp((e) => typeof e.createWid === 'function');
+          let wid = jid;
+          if (widFactory && typeof widFactory.createWid === 'function') {
+            try { wid = widFactory.createWid(jid); } catch { wid = jid; }
+          }
+          const ccMod = safeReq('WAWebContactCollection');
+          const contactStore = (w.Store && w.Store.Contact) || (ccMod && ccMod.ContactCollection) || null;
+          let cObj = null;
+          if (contactStore && typeof contactStore.get === 'function') {
+            cObj = contactStore.get(wid) || contactStore.get(jid) || null;
+          }
+          if (!cObj && contactStore && typeof contactStore.find === 'function') {
+            try {
+              cObj = await Promise.race([contactStore.find(wid), new Promise((r) => setTimeout(() => r(null), 2000))]);
+            } catch { cObj = null; }
+          }
+
+          let statusText = null;
+          let statusTs = null;
+          try {
+            const stMod = safeReq('WAWebStatusCollection');
+            const statusStore = (w.Store && w.Store.Status) || (stMod && stMod.StatusCollection) || null;
+            const statusJob = safeReq('WAWebGetStatusJob') || findWp((e) => typeof e.getStatus === 'function');
+            let stEntry = null;
+            if (statusStore && typeof statusStore.get === 'function') {
+              stEntry = statusStore.get(wid) || statusStore.get(jid) || null;
+            }
+            if ((!stEntry || !stEntry.status) && statusJob && typeof statusJob.getStatus === 'function') {
+              try {
+                const fetched = await Promise.race([statusJob.getStatus(wid), new Promise((r) => setTimeout(() => r(null), 2500))]);
+                if (fetched && typeof fetched === 'object') stEntry = fetched;
+              } catch {}
+            }
+            if ((!stEntry || !stEntry.status) && statusStore && typeof statusStore.find === 'function') {
+              try {
+                const foundSt = await Promise.race([statusStore.find(wid), new Promise((r) => setTimeout(() => r(null), 2500))]);
+                if (foundSt && typeof foundSt === 'object') stEntry = foundSt;
+              } catch {}
+            }
+            if (stEntry && typeof stEntry.status === 'string' && stEntry.status.trim()) {
+              statusText = stEntry.status.trim();
+            } else if (w.WWebJS && typeof w.WWebJS.getContactStatus === 'function') {
+              const wSt = await Promise.race([w.WWebJS.getContactStatus(jid), new Promise((r) => setTimeout(() => r(null), 2000))]);
+              if (wSt && typeof wSt.status === 'string' && wSt.status.trim()) statusText = wSt.status.trim();
+            }
+            const rawT = Number((stEntry && (stEntry.t || stEntry.timestamp)) || 0);
+            if (Number.isFinite(rawT) && rawT > 0) statusTs = rawT > 1e12 ? Math.floor(rawT / 1000) : Math.floor(rawT);
+          } catch {}
+
+          let bpObj = null;
+          try {
+            const bpMod = safeReq('WAWebBusinessProfileCollection');
+            const bpStore = (w.Store && w.Store.BusinessProfile) || (bpMod && bpMod.BusinessProfileCollection) || null;
+            if (bpStore && typeof bpStore.get === 'function') {
+              bpObj = bpStore.get(wid) || bpStore.get(jid) || null;
+            }
+            if (!bpObj && bpStore && typeof bpStore.fetchBizProfile === 'function') {
+              bpObj = await Promise.race([bpStore.fetchBizProfile(wid), new Promise((r) => setTimeout(() => r(null), 2500))]);
+            }
+          } catch { bpObj = null; }
+
+          const strOrNull = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+          const bpCats = bpObj && Array.isArray(bpObj.categories)
+            ? bpObj.categories.map((c) => strOrNull(c && c.localized_display_name) || strOrNull(c && c.name)).filter(Boolean)
+            : [];
+
+          return {
+            name: strOrNull(cObj && cObj.name),
+            pushname: strOrNull(cObj && cObj.pushname) || strOrNull(cObj && cObj.notifyName),
+            shortName: strOrNull(cObj && cObj.shortName),
+            verifiedName: strOrNull(cObj && cObj.verifiedName) || strOrNull(cObj && cObj.formattedName),
+            verifiedLevel: cObj && typeof cObj.verifiedLevel === 'number' ? cObj.verifiedLevel : null,
+            isBusiness: Boolean((cObj && (cObj.isBusiness || cObj.isSmb)) || bpObj),
+            isEnterprise: Boolean(cObj && cObj.isEnterprise),
+            isMyContact: Boolean(cObj && (cObj.isMyContact || cObj.isAddressBookContact)),
+            isBlocked: Boolean(cObj && cObj.isContactBlocked),
+            about: statusText,
+            aboutUpdatedAt: statusTs,
+            bizDescription: strOrNull(bpObj && bpObj.description),
+            bizCategory: bpCats.length > 0 ? bpCats.join(', ') : strOrNull(bpObj && bpObj.category),
+            bizEmail: strOrNull(bpObj && bpObj.email),
+            bizWebsites: bpObj && Array.isArray(bpObj.website) ? bpObj.website.filter((u) => typeof u === 'string' && u.trim().length > 0) : [],
+            bizAddress: strOrNull(bpObj && bpObj.address),
+          };
+        }, targetJid),
+        6000,
+        'pupPage.profileDetail',
+      );
+      if (extra) {
+        savedName = savedName || extra.name;
+        pushname = pushname || extra.pushname;
+        shortName = shortName || extra.shortName;
+        verifiedName = verifiedName || extra.verifiedName;
+        if (verifiedLevel === null && extra.verifiedLevel !== null) verifiedLevel = extra.verifiedLevel;
+        isBusiness = isBusiness || extra.isBusiness;
+        isEnterprise = isEnterprise || extra.isEnterprise;
+        isMyContact = isMyContact || extra.isMyContact;
+        isBlocked = isBlocked || extra.isBlocked;
+        about = about || extra.about;
+        if (aboutUpdatedAt === null && extra.aboutUpdatedAt !== null) aboutUpdatedAt = extra.aboutUpdatedAt;
+        bizDescription = bizDescription || extra.bizDescription;
+        bizCategory = bizCategory || extra.bizCategory;
+        bizEmail = bizEmail || extra.bizEmail;
+        if (bizWebsites.length === 0 && extra.bizWebsites.length > 0) bizWebsites = extra.bizWebsites;
+        bizAddress = bizAddress || extra.bizAddress;
+      }
+    } catch {
+      // Gunakan data yang sudah tersedia
+    }
+  }
+
+  const displayName = verifiedName || pushname || savedName || shortName || null;
+  const hasBusinessDetail = Boolean(bizDescription || bizCategory || bizEmail || bizWebsites.length > 0 || bizAddress);
+  return {
+    ...base,
+    jid: targetJid,
+    displayName,
+    pushname,
+    savedName,
+    shortName,
+    verifiedName,
+    verifiedLevel,
+    about,
+    aboutUpdatedAt,
+    isBusiness,
+    isEnterprise,
+    isMyContact,
+    isBlocked,
+    commonGroupsCount,
+    businessProfile: hasBusinessDetail
+      ? {
+          description: bizDescription,
+          category: bizCategory,
+          email: bizEmail,
+          websites: bizWebsites,
+          address: bizAddress,
+        }
+      : null,
   };
 }
 
@@ -3642,7 +4098,35 @@ io.on('connection', (socket) => {
       socket.emit('scan_status', { status: 'error', message: 'ID sesi tidak valid.' });
       return;
     }
-    await initializeSessionClient(payload.sessionId, { forceRestart: Boolean(payload.forceRestart) });
+    const targetId = payload.sessionId;
+    const rt = sessionRuntimes.get(targetId);
+    if (rt && rt.isReady && !payload.forceRestart) {
+      const meta = sessionMetaMap.get(targetId);
+      socket.emit('whatsapp_ready', {
+        sessionId: targetId,
+        label: meta ? meta.label : targetId,
+        phoneDigits: meta ? meta.phoneDigits : null,
+        message: 'Terhubung',
+      });
+      broadcastSessionsUpdate();
+      return;
+    }
+    if (!payload.forceRestart && rt && rt.status === 'qr' && rt.qrCodeUrl) {
+      socket.emit('session_qr', { sessionId: targetId, qrCodeUrl: rt.qrCodeUrl });
+      socket.emit('sessions_update', getSessionsPayload());
+      return;
+    }
+    const stuckInitializing =
+      Boolean(rt && rt.isInitializing) &&
+      !(rt && rt.hasAuthenticated) &&
+      !(rt && rt.qrCodeUrl) &&
+      !isQueuedForInit(targetId) &&
+      ((rt && rt.initStartedAt) || 0) > 0 &&
+      Date.now() - ((rt && rt.initStartedAt) || 0) > 18000;
+    await initializeSessionClient(targetId, {
+      forceRestart: Boolean(payload.forceRestart || stuckInitializing),
+      priority: payload.priority !== false,
+    });
   });
 
   socket.on('rename_session', (payload = {}) => {
@@ -3679,14 +4163,17 @@ io.on('connection', (socket) => {
       Boolean(rt && rt.isInitializing) &&
       !(rt && rt.hasAuthenticated) &&
       !(rt && rt.qrCodeUrl) &&
+      !isQueuedForInit(sid) &&
       ((rt && rt.initStartedAt) || 0) > 0 &&
       Date.now() - ((rt && rt.initStartedAt) || 0) > 15000;
     if (!rt || !rt.isInitializing || stuckWithoutQr || payload.force) {
       if (stuckWithoutQr || payload.force) {
-        await removeDirSafely(CACHE_DIR);
         cleanStaleBrowserLocks(sid);
       }
-      await initializeSessionClient(sid, { forceRestart: Boolean(stuckWithoutQr || payload.force) });
+      await initializeSessionClient(sid, {
+        forceRestart: Boolean(stuckWithoutQr || payload.force),
+        priority: true,
+      });
     }
   });
 
@@ -3793,12 +4280,27 @@ io.on('connection', (socket) => {
       });
       return;
     }
-    const lookup = await lookupWhatsAppNumber(phoneNumber);
+    const profile = await lookupWhatsAppProfileDetail(phoneNumber);
     socket.emit('whatsapp_profile_result', {
-      isRegistered: lookup.isRegistered,
-      profilePicUrl: lookup.profilePicUrl,
-      formattedNumber: lookup.waLinkNumber,
-      error: lookup.isError ? lookup.debugInfo : null,
+      isRegistered: profile.isRegistered,
+      profilePicUrl: profile.profilePicUrl,
+      formattedNumber: profile.waLinkNumber,
+      jid: profile.jid,
+      displayName: profile.displayName,
+      pushname: profile.pushname,
+      savedName: profile.savedName,
+      shortName: profile.shortName,
+      verifiedName: profile.verifiedName,
+      verifiedLevel: profile.verifiedLevel,
+      about: profile.about,
+      aboutUpdatedAt: profile.aboutUpdatedAt,
+      isBusiness: profile.isBusiness,
+      isEnterprise: profile.isEnterprise,
+      isMyContact: profile.isMyContact,
+      isBlocked: profile.isBlocked,
+      commonGroupsCount: profile.commonGroupsCount,
+      businessProfile: profile.businessProfile,
+      error: profile.isError ? profile.debugInfo : null,
     });
   });
 
@@ -5086,6 +5588,52 @@ const watchdogInterval = setInterval(() => {
       }
     }
 
+    for (const sid of SESSION_IDS) {
+      const sRt = sessionRuntimes.get(sid);
+      const sMeta = sessionMetaMap.get(sid);
+      if (!sRt || !sMeta || sRt.intentionalLogout) continue;
+
+      const sStuckTimeoutMs = sRt.hasAuthenticated ? 180000 : 26000;
+      if (
+        sRt.isInitializing &&
+        sRt.initStartedAt > 0 &&
+        !sRt.qrCodeUrl &&
+        !isQueuedForInit(sid) &&
+        now - sRt.initStartedAt > sStuckTimeoutMs
+      ) {
+        serverStats.watchdogRepairs += 1;
+        console.warn(
+          `[WATCHDOG] ${sid} macet inisialisasi >${Math.round(sStuckTimeoutMs / 1000)}d (auth=${sRt.hasAuthenticated}). Membersihkan lock & memulai ulang otomatis...`,
+        );
+        releaseInitSlot(sid);
+        cleanStaleBrowserLocks(sid);
+        sRt.isInitializing = false;
+        sRt.hasAuthenticated = false;
+        sRt.initStartedAt = 0;
+        const staleInst = sRt.instance;
+        sRt.instance = null;
+        safeDestroyInstance(staleInst)
+          .catch(() => {})
+          .finally(() => {
+            scheduleSessionReconnect(sid, 1200);
+          });
+        continue;
+      }
+
+      if (
+        !sRt.isReady &&
+        !sRt.isInitializing &&
+        !sRt.reconnectTimer &&
+        sRt.status === 'disconnected' &&
+        (sid === activeSessionId || (sMeta.everConnected && fs.existsSync(getSessionAuthDir(sid))))
+      ) {
+        serverStats.watchdogRepairs += 1;
+        const delayMs = getReconnectDelayMs(sRt.consecutiveInitFailures, 4000);
+        console.log(`[WATCHDOG] Menjadwalkan reconnect otomatis untuk ${sid} (${delayMs}ms)...`);
+        scheduleSessionReconnect(sid, delayMs);
+      }
+    }
+
     const rt = sessionRuntimes.get(activeSessionId);
     const meta = sessionMetaMap.get(activeSessionId);
     if (!rt || !meta || rt.intentionalLogout || isRecoveringFromCrash) return;
@@ -5126,44 +5674,10 @@ const watchdogInterval = setInterval(() => {
           .catch(() => {});
       }
     }
-
-    const stuckTimeoutMs = rt.hasAuthenticated ? 180000 : 60000;
-    if (rt.isInitializing && rt.initStartedAt > 0 && !rt.qrCodeUrl && now - rt.initStartedAt > stuckTimeoutMs) {
-      serverStats.watchdogRepairs += 1;
-      console.warn(
-        `[WATCHDOG] ${activeSessionId} macet inisialisasi >${Math.round(stuckTimeoutMs / 1000)}d (auth=${rt.hasAuthenticated}). Membersihkan cache/lock & memulai ulang...`,
-      );
-      cleanStaleBrowserLocks(activeSessionId);
-      rt.isInitializing = false;
-      rt.hasAuthenticated = false;
-      rt.initStartedAt = 0;
-      const staleInst = rt.instance;
-      rt.instance = null;
-      safeDestroyInstance(staleInst)
-        .then(() => removeDirSafely(CACHE_DIR))
-        .catch(() => {})
-        .finally(() => {
-          scheduleSessionReconnect(activeSessionId, 1500);
-        });
-      return;
-    }
-
-    if (
-      !rt.isReady &&
-      !rt.isInitializing &&
-      !rt.reconnectTimer &&
-      rt.status === 'disconnected' &&
-      !rt.intentionalLogout
-    ) {
-      serverStats.watchdogRepairs += 1;
-      const delayMs = getReconnectDelayMs(rt.consecutiveInitFailures, 5000);
-      console.log(`[WATCHDOG] Menjadwalkan reconnect otomatis untuk ${activeSessionId} (${delayMs}ms)...`);
-      scheduleSessionReconnect(activeSessionId, delayMs);
-    }
   } catch (watchErr) {
     console.warn('[WATCHDOG] Peringatan pemeriksaan kesehatan:', watchErr && watchErr.message ? watchErr.message : watchErr);
   }
-}, 20000);
+}, 10000);
 if (typeof watchdogInterval.unref === 'function') {
   watchdogInterval.unref();
 }

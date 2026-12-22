@@ -69,12 +69,20 @@ interface WhatsAppContact {
   name?: string;
   pushname?: string;
   shortName?: string;
+  verifiedName?: string;
+  verifiedLevel?: number;
   number?: string;
   isMyContact?: boolean;
   isWAContact?: boolean;
   isGroup?: boolean;
   isUser?: boolean;
+  isBusiness?: boolean;
+  isEnterprise?: boolean;
+  isBlocked?: boolean;
   getProfilePicUrl?: () => Promise<string | undefined>;
+  getAbout?: () => Promise<string | null | undefined>;
+  getCommonGroups?: () => Promise<unknown[]>;
+  getBusinessProfile?: () => Promise<Record<string, unknown> | null | undefined>;
 }
 
 interface WhatsAppNumberId {
@@ -205,6 +213,7 @@ interface WhatsAppClientInstance {
     platform?: string;
   };
   on: (event: string, listener: (...args: unknown[]) => void) => void;
+  once?: (event: string, listener: (...args: unknown[]) => void) => void;
   initialize: () => Promise<void>;
   destroy: () => Promise<void>;
   logout: () => Promise<void>;
@@ -1243,9 +1252,9 @@ async function startServer() {
     safeDestroyInstance(inst)
       .then(async () => {
         if (crashedBeforeReady) {
-          await new Promise((r) => setTimeout(r, 900));
-          await removeDirSafely(CACHE_DIR);
+          cleanStaleBrowserLocks(crashedId);
           if (shouldResetSession) {
+            await new Promise((r) => setTimeout(r, 700));
             await removeDirSafely(getSessionProfileDir(crashedId));
             rt.consecutiveInitFailures = 0;
           }
@@ -2884,14 +2893,21 @@ async function startServer() {
     }
   }
 
+  let cachedLocalBrowserExecutable: string | null | undefined = undefined;
   function findLocalBrowserExecutable(): string | undefined {
+    if (cachedLocalBrowserExecutable !== undefined) {
+      return cachedLocalBrowserExecutable || undefined;
+    }
     const envCandidates = [
       process.env.PUPPETEER_EXECUTABLE_PATH,
       process.env.CHROME_PATH,
       process.env.BROWSER_PATH,
     ];
     for (const candidate of envCandidates) {
-      if (candidate && fs.existsSync(candidate)) return candidate;
+      if (candidate && fs.existsSync(candidate)) {
+        cachedLocalBrowserExecutable = candidate;
+        return candidate;
+      }
     }
 
     const home = os.homedir();
@@ -2945,7 +2961,10 @@ async function startServer() {
             ];
 
     const foundPath = candidates.find((p) => Boolean(p) && fs.existsSync(p));
-    if (foundPath) return foundPath;
+    if (foundPath) {
+      cachedLocalBrowserExecutable = foundPath;
+      return foundPath;
+    }
 
     const lookupCmd = process.platform === 'win32' ? 'where' : 'which';
     const binaries =
@@ -2969,6 +2988,7 @@ async function startServer() {
         }).trim();
         const firstLine = out.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
         if (firstLine && fs.existsSync(firstLine)) {
+          cachedLocalBrowserExecutable = firstLine;
           return firstLine;
         }
       } catch {
@@ -2976,10 +2996,71 @@ async function startServer() {
       }
     }
 
+    cachedLocalBrowserExecutable = null;
     return undefined;
   }
 
-  async function initializeSessionClient(sessionId: SessionId, { forceRestart = false } = {}) {
+  // Antrean inisialisasi paralel terkontrol agar aktivasi QR bersamaan tetap ringan & cepat
+  const MAX_CONCURRENT_QR_INITS = 2;
+  const activeInitSet = new Set<SessionId>();
+  const initSlotTimers = new Map<SessionId, ReturnType<typeof setTimeout>>();
+  const pendingInitQueue: Array<{
+    sessionId: SessionId;
+    forceRestart: boolean;
+    priority: boolean;
+    resolvers: Array<() => void>;
+  }> = [];
+  let lastInitLaunchAt = 0;
+
+  function isQueuedForInit(sessionId: SessionId): boolean {
+    return pendingInitQueue.some((item) => item.sessionId === sessionId);
+  }
+
+  function releaseInitSlot(sessionId: SessionId) {
+    const t = initSlotTimers.get(sessionId);
+    if (t) {
+      clearTimeout(t);
+      initSlotTimers.delete(sessionId);
+    }
+    if (activeInitSet.delete(sessionId)) {
+      pumpInitQueue();
+    }
+  }
+
+  function pumpInitQueue() {
+    while (activeInitSet.size < MAX_CONCURRENT_QR_INITS && pendingInitQueue.length > 0) {
+      const next = pendingInitQueue.shift()!;
+      const rt = sessionRuntimes.get(next.sessionId);
+      if (!rt || rt.intentionalLogout || (rt.isReady && !next.forceRestart)) {
+        next.resolvers.forEach((r) => r());
+        continue;
+      }
+      const waitMs = Math.max(0, 220 - (Date.now() - lastInitLaunchAt));
+      lastInitLaunchAt = Date.now() + waitMs;
+      activeInitSet.add(next.sessionId);
+      const holdTimer = setTimeout(() => {
+        initSlotTimers.delete(next.sessionId);
+        if (activeInitSet.delete(next.sessionId)) {
+          pumpInitQueue();
+        }
+      }, 14000);
+      if (typeof holdTimer.unref === 'function') holdTimer.unref();
+      initSlotTimers.set(next.sessionId, holdTimer);
+      Promise.resolve()
+        .then(() => (waitMs > 0 ? new Promise<void>((r) => setTimeout(r, waitMs)) : undefined))
+        .then(() => runInitializeSessionClient(next.sessionId, { forceRestart: next.forceRestart }))
+        .catch(() => {})
+        .finally(() => {
+          releaseInitSlot(next.sessionId);
+          next.resolvers.forEach((r) => r());
+        });
+    }
+  }
+
+  async function initializeSessionClient(
+    sessionId: SessionId,
+    { forceRestart = false, priority = false } = {},
+  ): Promise<void> {
     if (!waEngine) return;
     const rt = sessionRuntimes.get(sessionId);
     const meta = sessionMetaMap.get(sessionId);
@@ -2988,10 +3069,82 @@ async function startServer() {
     clearSessionReconnectTimer(sessionId);
     rt.intentionalLogout = false;
 
-    if (rt.isInitializing && !forceRestart) {
-      console.log(`[${sessionId}] Inisialisasi sudah berjalan, mengabaikan permintaan duplikat.`);
+    if (rt.isReady && !forceRestart) {
       return;
     }
+
+    // Jika sudah ada di antrean tunggu, cukup perbarui prioritas/forceRestart
+    const existingIdx = pendingInitQueue.findIndex((item) => item.sessionId === sessionId);
+    if (existingIdx >= 0) {
+      const existing = pendingInitQueue[existingIdx];
+      if (forceRestart) existing.forceRestart = true;
+      if (priority && !existing.priority) {
+        existing.priority = true;
+        pendingInitQueue.splice(existingIdx, 1);
+        pendingInitQueue.unshift(existing);
+      }
+      return new Promise<void>((resolve) => {
+        existing.resolvers.push(resolve);
+      });
+    }
+
+    if (rt.isInitializing && !forceRestart) {
+      const elapsed = rt.initStartedAt > 0 ? Date.now() - rt.initStartedAt : 0;
+      if (elapsed < 20000) {
+        console.log(`[${sessionId}] Inisialisasi sudah berjalan, mengabaikan permintaan duplikat.`);
+        return;
+      }
+      forceRestart = true;
+    }
+
+    // Segera tandai status initializing di UI agar responsif saat antre maupun langsung jalan
+    rt.isInitializing = true;
+    rt.initStartedAt = Date.now();
+    rt.hasAuthenticated = false;
+    rt.isReady = false;
+    rt.readyAt = 0;
+    rt.consecutiveWatchdogMisses = 0;
+    rt.qrCodeUrl = null;
+    rt.pairingCode = null;
+    rt.pairingPhone = null;
+    rt.status = 'initializing';
+    if (sessionId === activeSessionId) {
+      syncActiveSessionPointers();
+      io.emit('engine_status', {
+        engineAvailable: true,
+        status: 'initializing',
+        message: `Menyiapkan koneksi ${meta.label} dan menunggu QR Code...`,
+      });
+    }
+    broadcastSessionsUpdate();
+
+    return new Promise<void>((resolve) => {
+      const entry = {
+        sessionId,
+        forceRestart,
+        priority,
+        resolvers: [resolve],
+      };
+      if (priority) {
+        const firstNonPriorityIdx = pendingInitQueue.findIndex((item) => !item.priority);
+        if (firstNonPriorityIdx >= 0) pendingInitQueue.splice(firstNonPriorityIdx, 0, entry);
+        else pendingInitQueue.push(entry);
+      } else {
+        pendingInitQueue.push(entry);
+      }
+      pumpInitQueue();
+    });
+  }
+
+  async function runInitializeSessionClient(sessionId: SessionId, { forceRestart = false } = {}) {
+    if (!waEngine) return;
+    const rt = sessionRuntimes.get(sessionId);
+    const meta = sessionMetaMap.get(sessionId);
+    if (!rt || !meta) return;
+
+    clearSessionReconnectTimer(sessionId);
+    rt.intentionalLogout = false;
+
     if (rt.isReady && !forceRestart) {
       return;
     }
@@ -3040,6 +3193,7 @@ async function startServer() {
       '--disable-default-apps',
       '--disable-component-update',
       '--disable-domain-reliability',
+      '--disable-background-networking',
       '--disable-breakpad',
       '--disable-crash-reporter',
       '--disable-client-side-phishing-detection',
@@ -3047,6 +3201,11 @@ async function startServer() {
       '--disable-ipc-flooding-protection',
       '--disable-popup-blocking',
       '--disable-prompt-on-repost',
+      '--disable-notifications',
+      '--disable-speech-api',
+      '--disable-webgl',
+      '--disable-3d-apis',
+      '--no-pings',
       '--metrics-recording-only',
       '--mute-audio',
       '--password-store=basic',
@@ -3087,8 +3246,75 @@ async function startServer() {
       syncActiveSessionPointers();
     }
 
+    // Blokir resource berat non-esensial (font, media, telemetry) selama boot agar QR muncul jauh lebih cepat
+    const attachFastBootOptimizer = () => {
+      let attached = false;
+      let attempts = 0;
+      const poll = setInterval(async () => {
+        attempts += 1;
+        if (attached || attempts > 80 || rt.instance !== instance || rt.isReady) {
+          clearInterval(poll);
+          return;
+        }
+        const page = instance.pupPage as unknown as {
+          setRequestInterception?: (v: boolean) => Promise<void>;
+          on?: (ev: string, cb: (...args: unknown[]) => void) => void;
+          off?: (ev: string, cb: (...args: unknown[]) => void) => void;
+        } | undefined;
+        if (!page || typeof page.setRequestInterception !== 'function' || typeof page.on !== 'function') {
+          return;
+        }
+        attached = true;
+        clearInterval(poll);
+        try {
+          await page.setRequestInterception(true);
+          const reqHandler = (rawReq: unknown) => {
+            const req = rawReq as {
+              resourceType?: () => string;
+              url?: () => string;
+              abort?: () => Promise<void>;
+              continue?: () => Promise<void>;
+              isInterceptResolutionHandled?: () => boolean;
+            };
+            try {
+              if (req.isInterceptResolutionHandled?.()) return;
+              const rType = typeof req.resourceType === 'function' ? req.resourceType() : '';
+              const url = typeof req.url === 'function' ? req.url() : '';
+              const isTelemetry = /crashlogs\.whatsapp\.net|dit\.whatsapp\.net|connect\.facebook\.net|www\.facebook\.com\/tr/i.test(url);
+              if (isTelemetry || (!rt.isReady && (rType === 'font' || rType === 'media'))) {
+                void req.abort?.().catch(() => {});
+                return;
+              }
+              void req.continue?.().catch(() => {});
+            } catch {
+              void req.continue?.().catch(() => {});
+            }
+          };
+          page.on('request', reqHandler);
+          const cleanupInterceptor = () => {
+            try {
+              page.off?.('request', reqHandler);
+              void page.setRequestInterception?.(false).catch(() => {});
+            } catch {
+              // ignore
+            }
+          };
+          if (typeof instance.once === 'function') {
+            instance.once('ready', cleanupInterceptor);
+          } else {
+            instance.on('ready', cleanupInterceptor);
+          }
+        } catch {
+          // Abaikan jika browser sudah ditutup
+        }
+      }, 150);
+      if (typeof poll.unref === 'function') poll.unref();
+    };
+    attachFastBootOptimizer();
+
     instance.on('qr', async (rawQr: unknown) => {
       if (rt.instance !== instance) return;
+      releaseInitSlot(sessionId);
       const qr = typeof rawQr === 'string' ? rawQr : String(rawQr ?? '');
       rt.consecutiveInitFailures = 0;
       rt.isInitializing = false;
@@ -3100,9 +3326,9 @@ async function startServer() {
       }
       try {
         rt.qrCodeUrl = await QRCode.toDataURL(qr, {
-          width: 320,
+          width: 280,
           margin: 2,
-          errorCorrectionLevel: 'M',
+          errorCorrectionLevel: 'L',
         });
         if (sessionId === activeSessionId) {
           syncActiveSessionPointers();
@@ -3158,6 +3384,7 @@ async function startServer() {
 
     instance.on('authenticated', () => {
       if (rt.instance !== instance) return;
+      releaseInitSlot(sessionId);
       console.log(`[${sessionId}] Sesi WhatsApp berhasil diautentikasi di HP. Menyinkronkan klien...`);
       rt.qrCodeUrl = null;
       rt.pairingCode = null;
@@ -3180,6 +3407,7 @@ async function startServer() {
 
     instance.on('ready', () => {
       if (rt.instance !== instance) return;
+      releaseInitSlot(sessionId);
       const phoneRaw = String(instance.info?.wid?.user || '').replace(/[^0-9]/g, '');
       const pushnameRaw = typeof instance.info?.pushname === 'string' ? instance.info.pushname.trim().slice(0, 64) : '';
       rt.consecutiveInitFailures = 0;
@@ -3229,6 +3457,7 @@ async function startServer() {
 
     instance.on('auth_failure', async (rawMsg: unknown) => {
       if (rt.instance !== instance) return;
+      releaseInitSlot(sessionId);
       const msg = String(rawMsg || 'Autentikasi gagal');
       console.error(`[${sessionId}] Autentikasi WhatsApp gagal:`, msg);
       const wasActive = sessionId === activeSessionId;
@@ -3539,6 +3768,7 @@ async function startServer() {
     try {
       await instance.initialize();
     } catch (initError: unknown) {
+      releaseInitSlot(sessionId);
       if (rt.instance !== instance) return;
       const msg = initError instanceof Error ? initError.message : String(initError);
       rt.consecutiveInitFailures += 1;
@@ -3553,16 +3783,13 @@ async function startServer() {
       if (wasActive) syncActiveSessionPointers();
       broadcastSessionsUpdate();
       await safeDestroyInstance(instance);
+      cleanStaleBrowserLocks(sessionId);
 
-      const shouldAutoCleanCache = isWaitingTimeoutError(initError) || isTransientPuppeteerError(initError);
-      const shouldAutoResetSession = shouldAutoCleanCache && rt.consecutiveInitFailures >= 2;
-
-      if (shouldAutoCleanCache) {
-        await new Promise((r) => setTimeout(r, 900));
-        await removeDirSafely(CACHE_DIR);
-      }
+      const shouldAutoClean = isWaitingTimeoutError(initError) || isTransientPuppeteerError(initError);
+      const shouldAutoResetSession = shouldAutoClean && rt.consecutiveInitFailures >= 2;
 
       if (shouldAutoResetSession) {
+        await new Promise((r) => setTimeout(r, 600));
         await removeDirSafely(getSessionProfileDir(sessionId));
         rt.consecutiveInitFailures = 0;
         if (wasActive) {
@@ -3571,7 +3798,9 @@ async function startServer() {
             reason: `${meta.label} tidak merespons. Sesi lama dibersihkan — menyiapkan QR Code baru...`,
           });
           const failedOver = await attemptAutoFailover(sessionId, 'Sesi tidak merespons');
-          if (!failedOver) scheduleSessionReconnect(sessionId, 2000);
+          if (!failedOver) scheduleSessionReconnect(sessionId, 1400);
+        } else if (!rt.intentionalLogout) {
+          scheduleSessionReconnect(sessionId, 1600);
         }
         return;
       }
@@ -3579,13 +3808,18 @@ async function startServer() {
       if (wasActive) {
         io.emit('whatsapp_disconnected', {
           sessionId,
-          reason: shouldAutoCleanCache
-            ? `${meta.label}: Inisialisasi gagal (${msg}). Cache dibersihkan, mencoba ulang otomatis...`
-            : `${meta.label}: Inisialisasi gagal: ${msg}`,
+          reason: shouldAutoClean
+            ? `${meta.label}: Inisialisasi terganggu (${msg}). Memperbaiki otomatis...`
+            : `${meta.label}: Inisialisasi gagal (${msg}). Mencoba ulang otomatis...`,
         });
         const failedOver = await attemptAutoFailover(sessionId, 'Gagal inisialisasi');
-        if (!failedOver) scheduleSessionReconnect(sessionId, 3500);
+        if (!failedOver) scheduleSessionReconnect(sessionId, getReconnectDelayMs(rt.consecutiveInitFailures, 1800));
+      } else if (!rt.intentionalLogout && rt.consecutiveInitFailures <= 3) {
+        console.log(`[AUTO-REPAIR][${sessionId}] Menjadwalkan perbaikan ulang inisialisasi otomatis...`);
+        scheduleSessionReconnect(sessionId, getReconnectDelayMs(rt.consecutiveInitFailures, 1800));
       }
+    } finally {
+      releaseInitSlot(sessionId);
     }
   }
 
@@ -3656,10 +3890,377 @@ async function startServer() {
       formattedNumber,
       waLinkNumber: formattedNumber,
       isRegistered,
+      resolvedJid,
       profilePicUrl,
       debugInfo,
       isError,
       rawError,
+    };
+  }
+
+  async function lookupWhatsAppProfileDetail(rawNumber: string) {
+    const base = await lookupWhatsAppNumber(rawNumber);
+    const activeClient = client;
+    if (base.isError || !base.isRegistered || !activeClient || !isClientReady) {
+      return {
+        ...base,
+        jid: base.resolvedJid || null,
+        displayName: null as string | null,
+        pushname: null as string | null,
+        savedName: null as string | null,
+        shortName: null as string | null,
+        verifiedName: null as string | null,
+        verifiedLevel: null as number | null,
+        about: null as string | null,
+        aboutUpdatedAt: null as number | null,
+        isBusiness: false,
+        isEnterprise: false,
+        isMyContact: false,
+        isBlocked: false,
+        commonGroupsCount: null as number | null,
+        businessProfile: null as {
+          description: string | null;
+          category: string | null;
+          email: string | null;
+          websites: string[];
+          address: string | null;
+        } | null,
+      };
+    }
+
+    const targetJid = base.resolvedJid || `${base.waLinkNumber}@c.us`;
+    let savedName: string | null = null;
+    let pushname: string | null = null;
+    let shortName: string | null = null;
+    let verifiedName: string | null = null;
+    let verifiedLevel: number | null = null;
+    let about: string | null = null;
+    let aboutUpdatedAt: number | null = null;
+    let isBusiness = false;
+    let isEnterprise = false;
+    let isMyContact = false;
+    let isBlocked = false;
+    let commonGroupsCount: number | null = null;
+    let bizDescription: string | null = null;
+    let bizCategory: string | null = null;
+    let bizEmail: string | null = null;
+    let bizWebsites: string[] = [];
+    let bizAddress: string | null = null;
+
+    // 1. Ambil metadata dasar via whatsapp-web.js getContactById
+    try {
+      if (typeof activeClient.getContactById === 'function') {
+        const contact = await withTimeout(activeClient.getContactById(targetJid), 5000, 'profile.getContactById');
+        if (contact) {
+          if (typeof contact.name === 'string' && contact.name.trim()) savedName = contact.name.trim();
+          if (typeof contact.pushname === 'string' && contact.pushname.trim()) pushname = contact.pushname.trim();
+          if (typeof contact.shortName === 'string' && contact.shortName.trim()) shortName = contact.shortName.trim();
+          if (typeof contact.verifiedName === 'string' && contact.verifiedName.trim()) verifiedName = contact.verifiedName.trim();
+          if (typeof contact.verifiedLevel === 'number') verifiedLevel = contact.verifiedLevel;
+          isBusiness = Boolean(contact.isBusiness);
+          isEnterprise = Boolean(contact.isEnterprise);
+          isMyContact = Boolean(contact.isMyContact);
+          isBlocked = Boolean(contact.isBlocked);
+
+          if (typeof contact.getAbout === 'function') {
+            try {
+              const aboutRes = await withTimeout(contact.getAbout(), 4000, 'profile.getAbout');
+              if (typeof aboutRes === 'string' && aboutRes.trim()) {
+                about = aboutRes.trim();
+              }
+            } catch {
+              // fallback di bawah
+            }
+          }
+          if (typeof contact.getCommonGroups === 'function') {
+            try {
+              const groups = await withTimeout(contact.getCommonGroups(), 3000, 'profile.getCommonGroups');
+              if (Array.isArray(groups)) commonGroupsCount = groups.length;
+            } catch {
+              // opsional
+            }
+          }
+          if (typeof contact.getBusinessProfile === 'function' && (isBusiness || isEnterprise)) {
+            try {
+              const bp = await withTimeout(contact.getBusinessProfile(), 3500, 'profile.getBusinessProfile');
+              if (bp && typeof bp === 'object') {
+                if (typeof bp.description === 'string' && bp.description.trim()) bizDescription = bp.description.trim();
+                if (typeof bp.email === 'string' && bp.email.trim()) bizEmail = bp.email.trim();
+                if (typeof bp.address === 'string' && bp.address.trim()) bizAddress = bp.address.trim();
+                if (Array.isArray(bp.website)) {
+                  bizWebsites = bp.website.filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
+                }
+                const cats = Array.isArray(bp.categories) ? bp.categories : null;
+                if (cats && cats.length > 0) {
+                  const names = cats
+                    .map((c) => (c && typeof c === 'object' ? String((c as { localized_display_name?: string; name?: string }).localized_display_name || (c as { name?: string }).name || '') : ''))
+                    .filter(Boolean);
+                  if (names.length > 0) bizCategory = names.join(', ');
+                }
+              }
+            } catch {
+              // opsional
+            }
+          }
+        }
+      }
+    } catch {
+      // Lanjut ke fallback in-page
+    }
+
+    // 2. Fallback & pengayaan sedetail mungkin lewat WhatsApp Web Store / Webpack in-page
+    if (activeClient.pupPage && !isPupPageDetached(activeClient)) {
+      try {
+        const extra = await withTimeout(
+          activeClient.pupPage.evaluate(async (jid: string) => {
+            const w = window as unknown as {
+              require?: (name: string) => Record<string, unknown> | undefined;
+              webpackChunkwhatsapp_web_client?: unknown[];
+              WWebJS?: Record<string, unknown>;
+              Store?: Record<string, Record<string, unknown> | undefined>;
+            };
+            const safeReq = (name: string): Record<string, unknown> | null => {
+              try {
+                if (typeof w.require === 'function') return w.require(name) || null;
+              } catch {
+                return null;
+              }
+              return null;
+            };
+            let wpMods: Array<{ exports?: unknown } | null> | null = null;
+            const findWp = (pred: (exp: Record<string, unknown>) => boolean): Record<string, unknown> | null => {
+              try {
+                if (!wpMods) {
+                  if (!Array.isArray(w.webpackChunkwhatsapp_web_client)) return null;
+                  let wpReq: { c?: Record<string, { exports?: unknown }> } | null = null;
+                  w.webpackChunkwhatsapp_web_client.push([
+                    [`__wantap_prof_${Date.now()}`],
+                    {},
+                    (r: unknown) => { wpReq = r as { c?: Record<string, { exports?: unknown }> }; },
+                  ]);
+                  const resolved = wpReq as { c?: Record<string, { exports?: unknown }> } | null;
+                  wpMods = resolved?.c ? (Object.values(resolved.c) as Array<{ exports?: unknown } | null>) : [];
+                }
+                for (let i = 0; i < wpMods.length; i += 1) {
+                  const rawExp = wpMods[i]?.exports;
+                  if (!rawExp || (typeof rawExp !== 'object' && typeof rawExp !== 'function')) continue;
+                  const expObj = rawExp as Record<string, unknown>;
+                  if (pred(expObj)) return expObj;
+                  if (expObj.default && typeof expObj.default === 'object') {
+                    const defObj = expObj.default as Record<string, unknown>;
+                    if (pred(defObj)) return defObj;
+                  }
+                }
+              } catch {
+                return null;
+              }
+              return null;
+            };
+
+            const widFactory =
+              w.Store?.WidFactory ||
+              safeReq('WAWebWidFactory') ||
+              safeReq('WAWebWid') ||
+              findWp((e) => typeof e.createWid === 'function');
+            let wid: unknown = jid;
+            if (widFactory && typeof widFactory.createWid === 'function') {
+              try {
+                wid = (widFactory.createWid as (s: string) => unknown)(jid);
+              } catch {
+                wid = jid;
+              }
+            }
+
+            const contactStore =
+              w.Store?.Contact ||
+              (safeReq('WAWebContactCollection')?.ContactCollection as Record<string, unknown> | undefined) ||
+              null;
+            let cObj: Record<string, unknown> | null = null;
+            if (contactStore && typeof contactStore.get === 'function') {
+              cObj =
+                (contactStore.get as (k: unknown) => Record<string, unknown> | null)(wid) ||
+                (contactStore.get as (k: unknown) => Record<string, unknown> | null)(jid) ||
+                null;
+            }
+            if (!cObj && contactStore && typeof contactStore.find === 'function') {
+              try {
+                cObj = await Promise.race([
+                  (contactStore.find as (k: unknown) => Promise<Record<string, unknown> | null>)(wid),
+                  new Promise<null>((r) => setTimeout(() => r(null), 2000)),
+                ]);
+              } catch {
+                cObj = null;
+              }
+            }
+
+            // Status / About WhatsApp
+            let statusText: string | null = null;
+            let statusTs: number | null = null;
+            try {
+              const statusStore =
+                w.Store?.Status ||
+                (safeReq('WAWebStatusCollection')?.StatusCollection as Record<string, unknown> | undefined) ||
+                null;
+              const statusJob =
+                safeReq('WAWebGetStatusJob') ||
+                findWp((e) => typeof e.getStatus === 'function');
+              let stEntry: Record<string, unknown> | null = null;
+              if (statusStore && typeof statusStore.get === 'function') {
+                stEntry =
+                  (statusStore.get as (k: unknown) => Record<string, unknown> | null)(wid) ||
+                  (statusStore.get as (k: unknown) => Record<string, unknown> | null)(jid) ||
+                  null;
+              }
+              if ((!stEntry || !stEntry.status) && statusJob && typeof statusJob.getStatus === 'function') {
+                try {
+                  const fetched = await Promise.race([
+                    (statusJob.getStatus as (k: unknown) => Promise<Record<string, unknown> | null>)(wid),
+                    new Promise<null>((r) => setTimeout(() => r(null), 2500)),
+                  ]);
+                  if (fetched && typeof fetched === 'object') stEntry = fetched;
+                } catch {
+                  // ignore
+                }
+              }
+              if ((!stEntry || !stEntry.status) && statusStore && typeof statusStore.find === 'function') {
+                try {
+                  const foundSt = await Promise.race([
+                    (statusStore.find as (k: unknown) => Promise<Record<string, unknown> | null>)(wid),
+                    new Promise<null>((r) => setTimeout(() => r(null), 2500)),
+                  ]);
+                  if (foundSt && typeof foundSt === 'object') stEntry = foundSt;
+                } catch {
+                  // ignore
+                }
+              }
+              if (stEntry && typeof stEntry.status === 'string' && stEntry.status.trim()) {
+                statusText = stEntry.status.trim();
+              } else if (typeof w.WWebJS?.getContactStatus === 'function') {
+                const wSt = await Promise.race([
+                  (w.WWebJS.getContactStatus as (k: unknown) => Promise<{ status?: string } | null>)(jid),
+                  new Promise<null>((r) => setTimeout(() => r(null), 2000)),
+                ]);
+                if (wSt && typeof wSt.status === 'string' && wSt.status.trim()) {
+                  statusText = wSt.status.trim();
+                }
+              }
+              const rawT = Number(stEntry?.t || stEntry?.timestamp || 0);
+              if (Number.isFinite(rawT) && rawT > 0) {
+                statusTs = rawT > 1e12 ? Math.floor(rawT / 1000) : Math.floor(rawT);
+              }
+            } catch {
+              // ignore
+            }
+
+            // Business profile fallback
+            let bpObj: Record<string, unknown> | null = null;
+            try {
+              const bpStore =
+                w.Store?.BusinessProfile ||
+                (safeReq('WAWebBusinessProfileCollection')?.BusinessProfileCollection as Record<string, unknown> | undefined) ||
+                null;
+              if (bpStore && typeof bpStore.get === 'function') {
+                bpObj =
+                  (bpStore.get as (k: unknown) => Record<string, unknown> | null)(wid) ||
+                  (bpStore.get as (k: unknown) => Record<string, unknown> | null)(jid) ||
+                  null;
+              }
+              if (!bpObj && bpStore && typeof bpStore.fetchBizProfile === 'function') {
+                bpObj = await Promise.race([
+                  (bpStore.fetchBizProfile as (k: unknown) => Promise<Record<string, unknown> | null>)(wid),
+                  new Promise<null>((r) => setTimeout(() => r(null), 2500)),
+                ]);
+              }
+            } catch {
+              bpObj = null;
+            }
+
+            const strOrNull = (v: unknown): string | null =>
+              typeof v === 'string' && v.trim() ? v.trim() : null;
+            const bpCats = Array.isArray(bpObj?.categories)
+              ? (bpObj!.categories as Array<Record<string, unknown>>)
+                  .map((c) => strOrNull(c?.localized_display_name) || strOrNull(c?.name))
+                  .filter((x): x is string => Boolean(x))
+              : [];
+
+            return {
+              name: strOrNull(cObj?.name),
+              pushname: strOrNull(cObj?.pushname) || strOrNull(cObj?.notifyName),
+              shortName: strOrNull(cObj?.shortName),
+              verifiedName: strOrNull(cObj?.verifiedName) || strOrNull(cObj?.formattedName),
+              verifiedLevel: typeof cObj?.verifiedLevel === 'number' ? cObj.verifiedLevel : null,
+              isBusiness: Boolean(cObj?.isBusiness || cObj?.isSmb || bpObj),
+              isEnterprise: Boolean(cObj?.isEnterprise),
+              isMyContact: Boolean(cObj?.isMyContact || cObj?.isAddressBookContact),
+              isBlocked: Boolean(cObj?.isContactBlocked),
+              about: statusText,
+              aboutUpdatedAt: statusTs,
+              bizDescription: strOrNull(bpObj?.description),
+              bizCategory: bpCats.length > 0 ? bpCats.join(', ') : strOrNull(bpObj?.category),
+              bizEmail: strOrNull(bpObj?.email),
+              bizWebsites: Array.isArray(bpObj?.website)
+                ? (bpObj!.website as unknown[]).filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+                : [],
+              bizAddress: strOrNull(bpObj?.address),
+            };
+          }, targetJid),
+          6000,
+          'pupPage.profileDetail',
+        );
+
+        if (extra) {
+          savedName = savedName || extra.name;
+          pushname = pushname || extra.pushname;
+          shortName = shortName || extra.shortName;
+          verifiedName = verifiedName || extra.verifiedName;
+          if (verifiedLevel === null && extra.verifiedLevel !== null) verifiedLevel = extra.verifiedLevel;
+          isBusiness = isBusiness || extra.isBusiness;
+          isEnterprise = isEnterprise || extra.isEnterprise;
+          isMyContact = isMyContact || extra.isMyContact;
+          isBlocked = isBlocked || extra.isBlocked;
+          about = about || extra.about;
+          if (aboutUpdatedAt === null && extra.aboutUpdatedAt !== null) aboutUpdatedAt = extra.aboutUpdatedAt;
+          bizDescription = bizDescription || extra.bizDescription;
+          bizCategory = bizCategory || extra.bizCategory;
+          bizEmail = bizEmail || extra.bizEmail;
+          if (bizWebsites.length === 0 && extra.bizWebsites.length > 0) bizWebsites = extra.bizWebsites;
+          bizAddress = bizAddress || extra.bizAddress;
+        }
+      } catch {
+        // Gunakan hasil yang sudah berhasil diambil
+      }
+    }
+
+    const displayName = verifiedName || pushname || savedName || shortName || null;
+    const hasBusinessDetail = Boolean(
+      bizDescription || bizCategory || bizEmail || bizWebsites.length > 0 || bizAddress,
+    );
+
+    return {
+      ...base,
+      jid: targetJid,
+      displayName,
+      pushname,
+      savedName,
+      shortName,
+      verifiedName,
+      verifiedLevel,
+      about,
+      aboutUpdatedAt,
+      isBusiness,
+      isEnterprise,
+      isMyContact,
+      isBlocked,
+      commonGroupsCount,
+      businessProfile: hasBusinessDetail
+        ? {
+            description: bizDescription,
+            category: bizCategory,
+            email: bizEmail,
+            websites: bizWebsites,
+            address: bizAddress,
+          }
+        : null,
     };
   }
 
@@ -3789,6 +4390,7 @@ async function startServer() {
         formattedNumber: cleanAndFormatNumber(originalNumber),
         waLinkNumber: cleanAndFormatNumber(originalNumber),
         isRegistered: false,
+        resolvedJid: '',
         profilePicUrl: null,
         debugInfo: `Error pemeriksaan: ${errMsg}`,
         isError: true,
@@ -4347,7 +4949,7 @@ async function startServer() {
       }
     });
 
-    socket.on('start_session', async (payload: { sessionId?: unknown; forceRestart?: boolean } = {}) => {
+    socket.on('start_session', async (payload: { sessionId?: unknown; forceRestart?: boolean; priority?: boolean } = {}) => {
       if (!engineAvailable) {
         socket.emit('scan_status', { status: 'error', message: ENGINE_UNAVAILABLE_MSG });
         return;
@@ -4359,10 +4961,31 @@ async function startServer() {
       const targetId = payload.sessionId;
       const rt = sessionRuntimes.get(targetId)!;
       if (rt.isReady && !payload.forceRestart) {
+        socket.emit('whatsapp_ready', {
+          sessionId: targetId,
+          label: sessionMetaMap.get(targetId)?.label || targetId,
+          phoneDigits: sessionMetaMap.get(targetId)?.phoneDigits || null,
+          message: 'Terhubung',
+        });
         broadcastSessionsUpdate();
         return;
       }
-      await initializeSessionClient(targetId, { forceRestart: Boolean(payload.forceRestart) });
+      if (!payload.forceRestart && rt.status === 'qr' && rt.qrCodeUrl) {
+        socket.emit('session_qr', { sessionId: targetId, qrCodeUrl: rt.qrCodeUrl });
+        socket.emit('sessions_update', getSessionsPayload());
+        return;
+      }
+      const stuckInitializing =
+        rt.isInitializing &&
+        !rt.hasAuthenticated &&
+        !rt.qrCodeUrl &&
+        !isQueuedForInit(targetId) &&
+        rt.initStartedAt > 0 &&
+        Date.now() - rt.initStartedAt > 18000;
+      await initializeSessionClient(targetId, {
+        forceRestart: Boolean(payload.forceRestart || stuckInitializing),
+        priority: payload.priority !== false,
+      });
     });
 
     socket.on('rename_session', (payload: { sessionId?: unknown; label?: unknown } = {}) => {
@@ -4521,13 +5144,16 @@ async function startServer() {
         Boolean(rt?.isInitializing) &&
         !rt?.hasAuthenticated &&
         !rt?.qrCodeUrl &&
+        !isQueuedForInit(activeSessionId) &&
         ((rt?.initStartedAt || 0) > 0 && Date.now() - (rt?.initStartedAt || 0) > 15000);
       if (!rt?.isInitializing || stuckWithoutQr || payload?.force) {
         if (stuckWithoutQr || payload?.force) {
-          await removeDirSafely(CACHE_DIR);
           cleanStaleBrowserLocks(activeSessionId);
         }
-        await initializeSessionClient(activeSessionId, { forceRestart: Boolean(stuckWithoutQr || payload?.force) });
+        await initializeSessionClient(activeSessionId, {
+          forceRestart: Boolean(stuckWithoutQr || payload?.force),
+          priority: true,
+        });
       }
     });
 
@@ -4842,12 +5468,27 @@ async function startServer() {
         });
         return;
       }
-      const lookup = await lookupWhatsAppNumber(phoneNumber);
+      const profile = await lookupWhatsAppProfileDetail(phoneNumber);
       socket.emit('whatsapp_profile_result', {
-        isRegistered: lookup.isRegistered,
-        profilePicUrl: lookup.profilePicUrl,
-        formattedNumber: lookup.waLinkNumber,
-        error: lookup.isError ? lookup.debugInfo : null,
+        isRegistered: profile.isRegistered,
+        profilePicUrl: profile.profilePicUrl,
+        formattedNumber: profile.waLinkNumber,
+        jid: profile.jid,
+        displayName: profile.displayName,
+        pushname: profile.pushname,
+        savedName: profile.savedName,
+        shortName: profile.shortName,
+        verifiedName: profile.verifiedName,
+        verifiedLevel: profile.verifiedLevel,
+        about: profile.about,
+        aboutUpdatedAt: profile.aboutUpdatedAt,
+        isBusiness: profile.isBusiness,
+        isEnterprise: profile.isEnterprise,
+        isMyContact: profile.isMyContact,
+        isBlocked: profile.isBlocked,
+        commonGroupsCount: profile.commonGroupsCount,
+        businessProfile: profile.businessProfile,
+        error: profile.isError ? profile.debugInfo : null,
       });
     });
 
@@ -6300,11 +6941,60 @@ async function startServer() {
           }
         }
 
+        // 2. Pantau semua sesi (aktif & Multi Sesi) terhadap QR macet atau error inisialisasi
+        for (const sid of SESSION_IDS) {
+          const sRt = sessionRuntimes.get(sid);
+          const sMeta = sessionMetaMap.get(sid);
+          if (!sRt || !sMeta || sRt.intentionalLogout) continue;
+
+          // Deteksi macet: 26 detik sebelum QR muncul (selama tidak sedang mengantre di initQueue), atau 180 detik pasca-scan
+          const sStuckTimeoutMs = sRt.hasAuthenticated ? 180000 : 26000;
+          if (
+            sRt.isInitializing &&
+            sRt.initStartedAt > 0 &&
+            !sRt.qrCodeUrl &&
+            !isQueuedForInit(sid) &&
+            now - sRt.initStartedAt > sStuckTimeoutMs
+          ) {
+            serverStats.watchdogRepairs += 1;
+            console.warn(
+              `[WATCHDOG] ${sid} macet inisialisasi >${Math.round(sStuckTimeoutMs / 1000)}d (auth=${sRt.hasAuthenticated}). Membersihkan lock & memulai ulang otomatis...`,
+            );
+            releaseInitSlot(sid);
+            cleanStaleBrowserLocks(sid);
+            sRt.isInitializing = false;
+            sRt.hasAuthenticated = false;
+            sRt.initStartedAt = 0;
+            const staleInst = sRt.instance;
+            sRt.instance = null;
+            safeDestroyInstance(staleInst)
+              .catch(() => {})
+              .finally(() => {
+                scheduleSessionReconnect(sid, 1200);
+              });
+            continue;
+          }
+
+          // Reconnect otomatis untuk sesi aktif atau sesi tersimpan yang terputus
+          if (
+            !sRt.isReady &&
+            !sRt.isInitializing &&
+            !sRt.reconnectTimer &&
+            sRt.status === 'disconnected' &&
+            (sid === activeSessionId || (sMeta.everConnected && hasSavedAuthDir(sid)))
+          ) {
+            serverStats.watchdogRepairs += 1;
+            const delayMs = getReconnectDelayMs(sRt.consecutiveInitFailures, 4000);
+            console.log(`[WATCHDOG] Menjadwalkan reconnect otomatis untuk ${sid} (${delayMs}ms)...`);
+            scheduleSessionReconnect(sid, delayMs);
+          }
+        }
+
         const rt = sessionRuntimes.get(activeSessionId);
         const meta = sessionMetaMap.get(activeSessionId);
         if (!rt || !meta || rt.intentionalLogout || isRecoveringFromCrash) return;
 
-        // 2. Deteksi proses Chromium mati diam-diam atau detached frame; pulihkan modul WA Web in-place tanpa memutus sesi aktif
+        // 3. Deteksi proses Chromium mati diam-diam atau detached frame pada sesi aktif; pulihkan modul WA Web in-place tanpa memutus sesi
         if (rt.isReady && rt.instance && !currentScan.isActive && !currentSend.isActive) {
           if (isPupPageDetached(rt.instance)) {
             serverStats.watchdogRepairs += 1;
@@ -6342,47 +7032,11 @@ async function startServer() {
               .catch(() => {});
           }
         }
-
-        // 3. Deteksi macet: 60 detik sebelum QR muncul, atau 180 detik saat sinkronisasi pasca-scan
-        const stuckTimeoutMs = rt.hasAuthenticated ? 180000 : 60000;
-        if (rt.isInitializing && rt.initStartedAt > 0 && !rt.qrCodeUrl && now - rt.initStartedAt > stuckTimeoutMs) {
-          serverStats.watchdogRepairs += 1;
-          console.warn(
-            `[WATCHDOG] ${activeSessionId} macet inisialisasi >${Math.round(stuckTimeoutMs / 1000)}d (auth=${rt.hasAuthenticated}). Membersihkan cache/lock & memulai ulang...`,
-          );
-          cleanStaleBrowserLocks(activeSessionId);
-          rt.isInitializing = false;
-          rt.hasAuthenticated = false;
-          rt.initStartedAt = 0;
-          const staleInst = rt.instance;
-          rt.instance = null;
-          safeDestroyInstance(staleInst)
-            .then(() => removeDirSafely(CACHE_DIR))
-            .catch(() => {})
-            .finally(() => {
-              scheduleSessionReconnect(activeSessionId, 1500);
-            });
-          return;
-        }
-
-        // 4. Pastikan sesi terputus/idle yang seharusnya online selalu dijadwalkan reconnect
-        if (
-          !rt.isReady &&
-          !rt.isInitializing &&
-          !rt.reconnectTimer &&
-          rt.status === 'disconnected' &&
-          !rt.intentionalLogout
-        ) {
-          serverStats.watchdogRepairs += 1;
-          const delayMs = getReconnectDelayMs(rt.consecutiveInitFailures, 5000);
-          console.log(`[WATCHDOG] Menjadwalkan reconnect otomatis untuk ${activeSessionId} (${delayMs}ms)...`);
-          scheduleSessionReconnect(activeSessionId, delayMs);
-        }
       } catch (watchErr) {
         const msg = watchErr instanceof Error ? watchErr.message : String(watchErr);
         console.warn('[WATCHDOG] Peringatan pemeriksaan kesehatan:', msg);
       }
-    }, 20000);
+    }, 10000);
     if (typeof watchdogInterval.unref === 'function') {
       watchdogInterval.unref();
     }

@@ -136,3 +136,205 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ============================================================================
+   WANTAP Light Theme ("Mode Terang") - Toggleable via html.theme-light
+   ============================================================================ */
+html.theme-light,
+html.theme-light body,
+html.theme-light #root {
+  background-color: #f3f7f4 !important;
+  color: #0b2416 !important;
+}
+
+html.theme-light ::-webkit-scrollbar-track {
+  background: #e7f0ea;
+}
+html.theme-light ::-webkit-scrollbar-thumb {
+  background: #a5cbb2;
+}
+html.theme-light ::-webkit-scrollbar-thumb:hover {
+  background: #059669;
+}
+
+html.theme-light .matrix-panel {
+  background-color: rgba(255, 255, 255, 0.96) !important;
+  border-color: #c5e0ce !important;
+  box-shadow: 0 2px 10px rgba(6, 78, 59, 0.06) !important;
+}
+
+html.theme-light .matrix-input {
+  background-color: #ffffff !important;
+  border-color: #b4d7bf !important;
+  color: #0b2416 !important;
+}
+html.theme-light .matrix-input::placeholder {
+  color: #6b8f78 !important;
+}
+html.theme-light .matrix-input:focus {
+  border-color: #059669 !important;
+  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.18) !important;
+}
+
+/* Base dark background classes -> Crisp Light Surfaces */
+html.theme-light .bg-\[\#18181b\] { background-color: #f3f7f4 !important; }
+html.theme-light .bg-\[\#020603\],
+html.theme-light .bg-\[\#020904\] { background-color: #ffffff !important; }
+html.theme-light .bg-\[\#040c06\] { background-color: #f7fbf8 !important; }
+html.theme-light .bg-\[\#040c06\]\/95 { background-color: rgba(255, 255, 255, 0.95) !important; }
+html.theme-light .bg-\[\#031207\],
+html.theme-light .bg-\[\#050b07\],
+html.theme-light .bg-\[\#051007\] { background-color: #edf6f0 !important; }
+html.theme-light .bg-\[\#061409\] { background-color: #f0f8f3 !important; }
+html.theme-light .bg-\[\#061409\]\/90 { background-color: rgba(240, 248, 243, 0.94) !important; }
+html.theme-light .bg-\[\#06180a\] { background-color: #e6f5ec !important; }
+html.theme-light .bg-\[\#061c0f\]\/80 { background-color: rgba(230, 245, 236, 0.92) !important; }
+html.theme-light .bg-\[\#07150a\],
+html.theme-light .bg-\[\#07180b\],
+html.theme-light .bg-\[\#08190d\],
+html.theme-light .bg-\[\#081a0c\] { background-color: #eef7f1 !important; }
+html.theme-light .bg-\[\#091a0d\],
+html.theme-light .bg-\[\#0a1d0e\],
+html.theme-light .bg-\[\#0b2010\] { background-color: #e4f3ea !important; }
+html.theme-light .bg-\[\#0d2814\] { background-color: #dcfce7 !important; }
+html.theme-light .bg-\[\#052611\],
+html.theme-light .bg-\[\#052611\]\/80,
+html.theme-light .bg-\[\#052611\]\/85 { background-color: #dcfce7 !important; }
+html.theme-light .bg-\[\#04231c\] { background-color: #e6f7f2 !important; }
+html.theme-light .bg-\[\#063228\] { background-color: #cceee4 !important; }
+
+/* Primary Neon Green Buttons -> Deep Emerald with Crisp White Text */
+html.theme-light .bg-\[\#00ff66\] { background-color: #059669 !important; color: #ffffff !important; }
+html.theme-light .bg-\[\#00ff66\] .text-\[\#031207\] { color: #ffffff !important; }
+html.theme-light .text-\[\#031207\] { color: #ffffff !important; }
+html.theme-light .hover\:bg-\[\#34ff85\]:hover { background-color: #047857 !important; }
+html.theme-light .hover\:bg-\[\#0d2814\]:hover { background-color: #dcfce7 !important; }
+html.theme-light .hover\:bg-\[\#081a0c\]:hover { background-color: #e6f5ec !important; }
+html.theme-light .hover\:bg-\[\#0b2010\]:hover { background-color: #e0f2e7 !important; }
+html.theme-light .hover\:bg-\[\#063228\]:hover { background-color: #cceee4 !important; }
+
+/* Borders */
+html.theme-light .border-\[\#103018\],
+html.theme-light .border-\[\#143d20\],
+html.theme-light .border-\[\#143d20\]\/80,
+html.theme-light .border-\[\#164123\],
+html.theme-light .border-\[\#184a27\],
+html.theme-light .border-\[\#184a27\]\/70,
+html.theme-light .border-\[\#1a522b\],
+html.theme-light .border-\[\#1d5b30\],
+html.theme-light .border-\[\#1d5b30\]\/80,
+html.theme-light .border-\[\#1e5c31\] { border-color: #c1decb !important; }
+html.theme-light .border-\[\#00ff66\],
+html.theme-light .border-\[\#00ff66\]\/35,
+html.theme-light .border-\[\#00ff66\]\/40,
+html.theme-light .border-\[\#00ff66\]\/45,
+html.theme-light .border-\[\#00ff66\]\/50 { border-color: #059669 !important; }
+html.theme-light .border-\[\#00a884\],
+html.theme-light .border-\[\#00a884\]\/70 { border-color: #0d9488 !important; }
+html.theme-light .hover\:border-\[\#00ff66\]:hover,
+html.theme-light .hover\:border-\[\#00ff66\]\/60:hover { border-color: #047857 !important; }
+
+/* Text Colors */
+html.theme-light .text-\[\#ecfdf5\],
+html.theme-light .text-\[\#d1fae5\] { color: #0b2416 !important; }
+html.theme-light .text-\[\#a7f3d0\],
+html.theme-light .text-\[\#a7f3d0\]\/80,
+html.theme-light .text-\[\#a7f3d0\]\/85,
+html.theme-light .text-\[\#a7f3d0\]\/90,
+html.theme-light .text-\[\#86efac\],
+html.theme-light .text-\[\#86efac\]\/75,
+html.theme-light .text-\[\#86efac\]\/80 { color: #165b36 !important; }
+html.theme-light .text-\[\#6ee7a0\],
+html.theme-light .text-\[\#6ee7a0\]\/50,
+html.theme-light .text-\[\#6ee7a0\]\/65,
+html.theme-light .text-\[\#6ee7a0\]\/70,
+html.theme-light .text-\[\#6ee7a0\]\/75,
+html.theme-light .text-\[\#6ee7a0\]\/80,
+html.theme-light .text-\[\#6ee7a0\]\/85,
+html.theme-light .text-\[\#6ee7b7\],
+html.theme-light .text-\[\#4f7f5f\] { color: #266b46 !important; }
+html.theme-light .text-\[\#00ff66\],
+html.theme-light .text-\[\#00ff66\]\/70,
+html.theme-light .text-\[\#4ade80\],
+html.theme-light .text-\[\#4ade80\]\/75 { color: #047857 !important; }
+html.theme-light .bg-\[\#00ff66\] .text-\[\#00ff66\] { color: #ffffff !important; }
+html.theme-light .hover\:text-\[\#00ff66\]:hover { color: #047857 !important; }
+html.theme-light .hover\:text-\[\#ecfdf5\]:hover { color: #052e16 !important; }
+
+/* Semantic Badges & Notices in Light Mode */
+html.theme-light .bg-amber-950\/40,
+html.theme-light .bg-amber-950\/50,
+html.theme-light .bg-amber-950\/60 { background-color: #fef3c7 !important; }
+html.theme-light .text-amber-100,
+html.theme-light .text-amber-100\/90,
+html.theme-light .text-amber-200,
+html.theme-light .text-amber-300,
+html.theme-light .text-amber-400 { color: #92400e !important; }
+html.theme-light .hover\:bg-amber-900\/50:hover,
+html.theme-light .hover\:bg-amber-900\/60:hover,
+html.theme-light .hover\:bg-amber-900\/70:hover { background-color: #fde68a !important; }
+
+html.theme-light .bg-red-950\/40,
+html.theme-light .bg-red-950\/50,
+html.theme-light .bg-red-950\/60 { background-color: #fee2e2 !important; }
+html.theme-light .text-red-200,
+html.theme-light .text-red-300,
+html.theme-light .text-red-400 { color: #b91c1c !important; }
+html.theme-light .hover\:bg-red-900\/60:hover,
+html.theme-light .hover\:bg-red-900\/70:hover { background-color: #fecaca !important; }
+
+html.theme-light .bg-zinc-900\/60 { background-color: #eef2ef !important; }
+html.theme-light .border-zinc-700 { border-color: #cbd5d0 !important; }
+html.theme-light .text-zinc-400,
+html.theme-light .text-zinc-500 { color: #526158 !important; }
+html.theme-light .text-emerald-200,
+html.theme-light .text-emerald-400 { color: #047857 !important; }
+html.theme-light .text-sky-300 { color: #0369a1 !important; }
+
+/* Authentic WhatsApp Web Light Mode (Pesan Masuk) */
+html.theme-light .wa-web-shell {
+  background-color: #ffffff !important;
+  color: #111b21 !important;
+}
+html.theme-light .wa-chat-wallpaper {
+  background-color: #efeae2 !important;
+  background-image:
+    radial-gradient(circle at 20px 20px, rgba(17, 27, 33, 0.045) 1.5px, transparent 0),
+    radial-gradient(circle at 60px 60px, rgba(0, 168, 132, 0.055) 1.5px, transparent 0),
+    linear-gradient(135deg, rgba(17, 27, 33, 0.015) 25%, transparent 25%),
+    linear-gradient(225deg, rgba(17, 27, 33, 0.015) 25%, transparent 25%) !important;
+}
+html.theme-light .wa-web-shell .bg-\[\#111b21\],
+html.theme-light .wa-web-shell .bg-\[\#0b141a\]\/90 { background-color: #ffffff !important; }
+html.theme-light .wa-web-shell .bg-\[\#202c33\],
+html.theme-light .wa-web-shell .bg-\[\#182229\],
+html.theme-light .wa-web-shell .bg-\[\#182229\]\/85,
+html.theme-light .wa-web-shell .bg-\[\#1d282f\] { background-color: #f0f2f5 !important; }
+html.theme-light .wa-web-shell .bg-\[\#222e35\],
+html.theme-light .wa-web-shell .bg-\[\#233138\],
+html.theme-light .wa-web-shell .bg-\[\#2a3942\] { background-color: #ffffff !important; }
+html.theme-light .wa-web-shell .bg-\[\#005c4b\] { background-color: #d9fdd3 !important; color: #111b21 !important; }
+html.theme-light .wa-web-shell .bg-\[\#025144\]\/70 { background-color: #c6f3bf !important; }
+html.theme-light .wa-web-shell .bg-\[\#0a332c\] { background-color: #e7fce3 !important; }
+html.theme-light .wa-web-shell .bg-\[\#2c1518\] { background-color: #fee2e2 !important; }
+html.theme-light .wa-web-shell .hover\:bg-\[\#111b21\]:hover { background-color: #f5f6f6 !important; }
+html.theme-light .wa-web-shell .hover\:bg-\[\#182229\]:hover,
+html.theme-light .wa-web-shell .hover\:bg-\[\#202c33\]:hover,
+html.theme-light .wa-web-shell .hover\:bg-\[\#2a3942\]:hover { background-color: #e9edef !important; }
+html.theme-light .wa-web-shell .border-\[\#222e35\],
+html.theme-light .wa-web-shell .border-\[\#2a3942\],
+html.theme-light .wa-web-shell .border-\[\#2f3d45\],
+html.theme-light .wa-web-shell .border-\[\#3b4a54\] { border-color: #d1d7db !important; }
+html.theme-light .wa-web-shell .text-\[\#e9edef\],
+html.theme-light .wa-web-shell .text-\[\#d1d7db\] { color: #111b21 !important; }
+html.theme-light .wa-web-shell .text-\[\#aebac1\],
+html.theme-light .wa-web-shell .text-\[\#8696a0\],
+html.theme-light .wa-web-shell .text-\[\#8696a0\]\/60,
+html.theme-light .wa-web-shell .text-\[\#9ca9b0\] { color: #54656f !important; }
+html.theme-light .wa-web-shell .text-\[\#ffffffb3\],
+html.theme-light .wa-web-shell .text-\[\#ffffff99\],
+html.theme-light .wa-web-shell .text-\[\#ffffff80\] { color: #54656f !important; }
+html.theme-light .wa-web-shell .hover\:text-\[\#e9edef\]:hover { color: #111b21 !important; }
+html.theme-light .wa-web-shell .placeholder-\[\#8696a0\]::placeholder { color: #667781 !important; }
+html.theme-light .wa-web-shell .text-\[\#53bdeb\] { color: #0284c7 !important; }
+

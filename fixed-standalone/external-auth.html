@@ -503,12 +503,40 @@
         let currentLabel = targetSessionId.replace('session-', 'Sesi ');
         let hasRequestedStart = false;
         let isCompleted = false;
+        let autoRepairTimer = null;
+        let autoRepairAttempts = 0;
+
+        function clearAutoRepairTimer() {
+          if (autoRepairTimer) {
+            clearTimeout(autoRepairTimer);
+            autoRepairTimer = null;
+          }
+        }
+
+        function scheduleAutoRepair() {
+          clearAutoRepairTimer();
+          if (isCompleted || autoRepairAttempts >= 3) return;
+          autoRepairTimer = setTimeout(function () {
+            if (isCompleted || qrImage.style.display === 'block') return;
+            autoRepairAttempts += 1;
+            showQrLoading('Memperbaiki otomatis & menyiapkan QR (' + autoRepairAttempts + ')...');
+            statusLine.textContent = 'QR lambat merespons — memulai ulang koneksi secara otomatis...';
+            socket.emit('start_session', {
+              sessionId: targetSessionId,
+              forceRestart: true,
+              priority: true,
+            });
+            scheduleAutoRepair();
+          }, 18000);
+        }
 
         sessionMetaText.textContent = currentLabel;
         document.title = 'WANTAP · Tautkan ' + currentLabel;
 
         function showQrData(url) {
           if (!url || isCompleted) return;
+          clearAutoRepairTimer();
+          autoRepairAttempts = 0;
           qrImage.src = url;
           qrImage.style.display = 'block';
           qrLogoOverlay.style.display = 'flex';
@@ -550,6 +578,7 @@
         function showSuccess(phoneDigits, label) {
           if (isCompleted) return;
           isCompleted = true;
+          clearAutoRepairTimer();
           qrView.classList.add('hidden');
           phoneView.style.display = 'none';
           successView.style.display = 'block';
@@ -614,9 +643,11 @@
         refreshQrBtn.addEventListener('click', function () {
           if (isCompleted) return;
           refreshQrBtn.disabled = true;
+          autoRepairAttempts = 0;
           showQrLoading('Meminta kode QR baru...');
           statusLine.textContent = 'Memulai ulang sesi untuk QR baru...';
-          socket.emit('start_session', { sessionId: targetSessionId, forceRestart: true });
+          socket.emit('start_session', { sessionId: targetSessionId, forceRestart: true, priority: true });
+          scheduleAutoRepair();
           setTimeout(function () {
             refreshQrBtn.disabled = false;
           }, 2500);
@@ -645,8 +676,11 @@
         });
 
         socket.on('connect', function () {
-          statusLine.textContent = 'Terhubung ke server. Memeriksa status ' + currentLabel + '...';
+          statusLine.textContent = 'Terhubung ke server. Menyiapkan QR ' + currentLabel + '...';
+          hasRequestedStart = true;
           socket.emit('get_sessions');
+          socket.emit('start_session', { sessionId: targetSessionId, forceRestart: false, priority: true });
+          scheduleAutoRepair();
         });
 
         socket.on('connect_error', function () {
@@ -664,6 +698,7 @@
             currentLabel + (target.phoneDigits ? ' · +' + target.phoneDigits : '');
 
           if (data.engineAvailable === false) {
+            clearAutoRepairTimer();
             showQrLoading('Engine whatsapp-web.js belum terpasang di server ini.');
             statusLine.textContent = 'Jalankan server lokal dengan `npm run setup && npm start`.';
             refreshQrBtn.disabled = true;
@@ -680,11 +715,13 @@
             showQrData(target.qrCodeUrl);
           } else if (target.isInitializing || target.status === 'initializing') {
             showQrLoading('Menyiapkan koneksi ' + currentLabel + '...');
-            statusLine.textContent = 'Harap tunggu beberapa detik...';
+            statusLine.textContent = 'Menyiapkan kode QR dengan cepat...';
+            if (!autoRepairTimer) scheduleAutoRepair();
           } else if (!hasRequestedStart) {
             hasRequestedStart = true;
             showQrLoading('Membuka sesi ' + currentLabel + '...');
-            socket.emit('start_session', { sessionId: targetSessionId, forceRestart: false });
+            socket.emit('start_session', { sessionId: targetSessionId, forceRestart: false, priority: true });
+            scheduleAutoRepair();
           }
 
           if (target.pairingCode) {
