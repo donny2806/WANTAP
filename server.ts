@@ -1193,13 +1193,18 @@ async function startServer() {
 
   function cleanStaleBrowserLocks(sessionId: SessionId = activeSessionId) {
     const profileDir = getSessionProfileDir(sessionId);
-    const lockNames = ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'lockfile'];
-    for (const name of lockNames) {
-      const lockPath = path.join(profileDir, name);
+    const lockCandidates = [
+      path.join(profileDir, 'SingletonLock'),
+      path.join(profileDir, 'SingletonSocket'),
+      path.join(profileDir, 'SingletonCookie'),
+      path.join(profileDir, 'lockfile'),
+      path.join(profileDir, 'DevToolsActivePort'),
+      path.join(profileDir, 'Default', 'LOCK'),
+    ];
+    for (const lockPath of lockCandidates) {
       try {
-        if (fs.existsSync(lockPath)) {
-          fs.rmSync(lockPath, { force: true });
-        }
+        // Jangan pakai fs.existsSync karena SingletonLock Chrome adalah broken symlink pada Linux/macOS
+        fs.rmSync(lockPath, { force: true });
       } catch {
         // Biarkan jika masih dipakai proses OS aktif
       }
@@ -3000,8 +3005,8 @@ async function startServer() {
     return undefined;
   }
 
-  // Antrean inisialisasi paralel terkontrol agar aktivasi QR bersamaan tetap ringan & cepat
-  const MAX_CONCURRENT_QR_INITS = 2;
+  // Izinkan seluruh 6 sesi melakukan inisialisasi langsung tanpa antre lama agar QR tampil secepat mungkin
+  const MAX_CONCURRENT_QR_INITS = MAX_SESSIONS;
   const activeInitSet = new Set<SessionId>();
   const initSlotTimers = new Map<SessionId, ReturnType<typeof setTimeout>>();
   const pendingInitQueue: Array<{
@@ -3035,7 +3040,7 @@ async function startServer() {
         next.resolvers.forEach((r) => r());
         continue;
       }
-      const waitMs = Math.max(0, 220 - (Date.now() - lastInitLaunchAt));
+      const waitMs = Math.max(0, 80 - (Date.now() - lastInitLaunchAt));
       lastInitLaunchAt = Date.now() + waitMs;
       activeInitSet.add(next.sessionId);
       const holdTimer = setTimeout(() => {
@@ -3043,7 +3048,7 @@ async function startServer() {
         if (activeInitSet.delete(next.sessionId)) {
           pumpInitQueue();
         }
-      }, 14000);
+      }, 10000);
       if (typeof holdTimer.unref === 'function') holdTimer.unref();
       initSlotTimers.set(next.sessionId, holdTimer);
       Promise.resolve()
@@ -3180,41 +3185,23 @@ async function startServer() {
     // Bersihkan file lock sisa crash Chrome sebelumnya untuk sesi ini
     cleanStaleBrowserLocks(sessionId);
 
+    // Flag Chromium minimal yang bersih & cepat (tanpa pembatasan memori V8 atau fitur eksperimental yang membuat web.whatsapp.com macet)
     const launchArgs = [
       '--no-sandbox',
       '--disable-setuid-sandbox',
       '--disable-dev-shm-usage',
-      '--disable-extensions',
-      '--disable-gpu',
-      '--disable-software-rasterizer',
+      '--disable-accelerated-2d-canvas',
       '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-sync',
+      ...(process.platform !== 'win32' ? ['--no-zygote'] : []),
+      '--disable-gpu',
+      '--disable-extensions',
       '--disable-default-apps',
-      '--disable-component-update',
-      '--disable-domain-reliability',
-      '--disable-background-networking',
-      '--disable-breakpad',
-      '--disable-crash-reporter',
-      '--disable-client-side-phishing-detection',
-      '--disable-hang-monitor',
-      '--disable-ipc-flooding-protection',
-      '--disable-popup-blocking',
-      '--disable-prompt-on-repost',
-      '--disable-notifications',
-      '--disable-speech-api',
-      '--disable-webgl',
-      '--disable-3d-apis',
-      '--no-pings',
-      '--metrics-recording-only',
+      '--disable-sync',
       '--mute-audio',
-      '--password-store=basic',
-      '--use-mock-keychain',
-      '--disable-features=TranslateUI,BlinkGenPropertyTrees,AudioServiceOutOfProcess,OptimizationHints,MediaRouter,CalculateNativeWinOcclusion',
+      '--no-default-browser-check',
       '--disable-background-timer-throttling',
       '--disable-backgrounding-occluded-windows',
       '--disable-renderer-backgrounding',
-      '--js-flags=--max-old-space-size=512',
     ];
 
     const executablePath = findLocalBrowserExecutable();
@@ -3222,11 +3209,14 @@ async function startServer() {
       headless: true,
       timeout: 120000,
       protocolTimeout: 300000,
-      defaultViewport: { width: 1024, height: 720 },
+      defaultViewport: null,
       args: launchArgs,
     };
     if (executablePath) {
       puppeteerOptions.executablePath = executablePath;
+      console.log(`[BOOT][${sessionId}] Browser: ${executablePath}`);
+    } else {
+      console.log(`[BOOT][${sessionId}] Browser: bawaan Puppeteer`);
     }
 
     const instance = new waEngine.Client({
@@ -3246,71 +3236,62 @@ async function startServer() {
       syncActiveSessionPointers();
     }
 
-    // Blokir resource berat non-esensial (font, media, telemetry) selama boot agar QR muncul jauh lebih cepat
-    const attachFastBootOptimizer = () => {
-      let attached = false;
-      let attempts = 0;
-      const poll = setInterval(async () => {
-        attempts += 1;
-        if (attached || attempts > 80 || rt.instance !== instance || rt.isReady) {
-          clearInterval(poll);
-          return;
+    // Pantau progress browser & tangani crash dini secara non-invasif (tanpa setRequestInterception yang bisa membekukan load page)
+    let bootBrowserAttached = false;
+    let bootPageAttached = false;
+    const bootMonitorTimer = setInterval(() => {
+      if (rt.instance !== instance || rt.isReady || rt.status === 'qr') {
+        clearInterval(bootMonitorTimer);
+        return;
+      }
+      const pupBrowser = instance.pupBrowser as unknown as {
+        isConnected?: () => boolean;
+        once?: (ev: string, cb: (...args: unknown[]) => void) => void;
+      } | undefined;
+      if (pupBrowser && !bootBrowserAttached) {
+        bootBrowserAttached = true;
+        console.log(`[BOOT][${sessionId}] Browser Chromium terbuka, memuat WhatsApp Web...`);
+        if (sessionId === activeSessionId && !rt.qrCodeUrl) {
+          io.emit('engine_status', {
+            engineAvailable: true,
+            status: 'initializing',
+            sessionId,
+            message: `Browser terbuka untuk ${meta.label} — memuat WhatsApp Web...`,
+          });
         }
-        const page = instance.pupPage as unknown as {
-          setRequestInterception?: (v: boolean) => Promise<void>;
-          on?: (ev: string, cb: (...args: unknown[]) => void) => void;
-          off?: (ev: string, cb: (...args: unknown[]) => void) => void;
-        } | undefined;
-        if (!page || typeof page.setRequestInterception !== 'function' || typeof page.on !== 'function') {
-          return;
-        }
-        attached = true;
-        clearInterval(poll);
-        try {
-          await page.setRequestInterception(true);
-          const reqHandler = (rawReq: unknown) => {
-            const req = rawReq as {
-              resourceType?: () => string;
-              url?: () => string;
-              abort?: () => Promise<void>;
-              continue?: () => Promise<void>;
-              isInterceptResolutionHandled?: () => boolean;
-            };
-            try {
-              if (req.isInterceptResolutionHandled?.()) return;
-              const rType = typeof req.resourceType === 'function' ? req.resourceType() : '';
-              const url = typeof req.url === 'function' ? req.url() : '';
-              const isTelemetry = /crashlogs\.whatsapp\.net|dit\.whatsapp\.net|connect\.facebook\.net|www\.facebook\.com\/tr/i.test(url);
-              if (isTelemetry || (!rt.isReady && (rType === 'font' || rType === 'media'))) {
-                void req.abort?.().catch(() => {});
-                return;
-              }
-              void req.continue?.().catch(() => {});
-            } catch {
-              void req.continue?.().catch(() => {});
-            }
-          };
-          page.on('request', reqHandler);
-          const cleanupInterceptor = () => {
-            try {
-              page.off?.('request', reqHandler);
-              void page.setRequestInterception?.(false).catch(() => {});
-            } catch {
-              // ignore
-            }
-          };
-          if (typeof instance.once === 'function') {
-            instance.once('ready', cleanupInterceptor);
-          } else {
-            instance.on('ready', cleanupInterceptor);
-          }
-        } catch {
-          // Abaikan jika browser sudah ditutup
-        }
-      }, 150);
-      if (typeof poll.unref === 'function') poll.unref();
-    };
-    attachFastBootOptimizer();
+        pupBrowser.once?.('disconnected', () => {
+          if (rt.instance !== instance || rt.isReady || rt.intentionalLogout) return;
+          clearInterval(bootMonitorTimer);
+          releaseInitSlot(sessionId);
+          console.warn(`[BOOT][${sessionId}] Browser tertutup sebelum siap. Membersihkan lock & memulai ulang cepat...`);
+          rt.isInitializing = false;
+          rt.initStartedAt = 0;
+          rt.status = 'disconnected';
+          rt.instance = null;
+          if (sessionId === activeSessionId) syncActiveSessionPointers();
+          broadcastSessionsUpdate();
+          cleanStaleBrowserLocks(sessionId);
+          scheduleSessionReconnect(sessionId, 1200);
+        });
+      }
+      const pupPage = instance.pupPage as unknown as {
+        once?: (ev: string, cb: (...args: unknown[]) => void) => void;
+      } | undefined;
+      if (pupPage && !bootPageAttached) {
+        bootPageAttached = true;
+        releaseInitSlot(sessionId);
+        console.log(`[BOOT][${sessionId}] Halaman WhatsApp Web aktif, menunggu QR / sinkronisasi sesi...`);
+      }
+      if (bootBrowserAttached && bootPageAttached) {
+        clearInterval(bootMonitorTimer);
+      }
+    }, 250);
+    if (typeof bootMonitorTimer.unref === 'function') bootMonitorTimer.unref();
+
+    instance.on('change_state', (rawState: unknown) => {
+      if (rt.instance !== instance) return;
+      console.log(`[${sessionId}] Status WhatsApp Web: ${String(rawState || '')}`);
+    });
 
     instance.on('qr', async (rawQr: unknown) => {
       if (rt.instance !== instance) return;
@@ -6975,16 +6956,16 @@ async function startServer() {
             continue;
           }
 
-          // Reconnect otomatis untuk sesi aktif atau sesi tersimpan yang terputus
+          // Reconnect otomatis untuk sesi aktif atau sesi tersimpan (status idle maupun disconnected)
           if (
             !sRt.isReady &&
             !sRt.isInitializing &&
             !sRt.reconnectTimer &&
-            sRt.status === 'disconnected' &&
-            (sid === activeSessionId || (sMeta.everConnected && hasSavedAuthDir(sid)))
+            (sRt.status === 'disconnected' || sRt.status === 'idle') &&
+            (sid === activeSessionId || ((sMeta.everConnected || hasSavedAuthDir(sid)) && hasSavedAuthDir(sid)))
           ) {
             serverStats.watchdogRepairs += 1;
-            const delayMs = getReconnectDelayMs(sRt.consecutiveInitFailures, 4000);
+            const delayMs = getReconnectDelayMs(sRt.consecutiveInitFailures, 2500);
             console.log(`[WATCHDOG] Menjadwalkan reconnect otomatis untuk ${sid} (${delayMs}ms)...`);
             scheduleSessionReconnect(sid, delayMs);
           }
@@ -7051,12 +7032,24 @@ async function startServer() {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Server berjalan di http://localhost:${PORT}`);
     if (engineAvailable) {
-      console.log('Engine whatsapp-web.js terdeteksi! Menginisialisasi WhatsApp Web...');
-      initializeWhatsAppClient().catch((err: unknown) => {
+      console.log('Engine whatsapp-web.js terdeteksi! Menginisialisasi sesi aktif & perangkat tertaut...');
+      initializeSessionClient(activeSessionId, { priority: true }).catch((err: unknown) => {
         const msg = err instanceof Error ? err.message : String(err);
         console.error('Error inisialisasi awal WhatsApp:', msg);
-        scheduleSessionReconnect(activeSessionId, 5000);
+        scheduleSessionReconnect(activeSessionId, 3000);
       });
+      // Pulihkan juga seluruh sesi lain yang pernah tertaut di disk secara otomatis tanpa menunggu diklik
+      for (const sid of SESSION_IDS) {
+        if (sid === activeSessionId) continue;
+        const sMeta = sessionMetaMap.get(sid);
+        if (sMeta && (sMeta.everConnected || hasSavedAuthDir(sid)) && hasSavedAuthDir(sid)) {
+          console.log(`[BOOT] Memulihkan otomatis sesi tertaut: ${sid} (${sMeta.label})`);
+          initializeSessionClient(sid, { priority: false }).catch((err: unknown) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            console.warn(`[BOOT][${sid}] Gagal memulihkan sesi tertaut:`, msg);
+          });
+        }
+      }
     } else {
       console.log(
         '[INFO] whatsapp-web.js belum terpasang di folder ini. Untuk mengaktifkan QR & kirim pesan:',
