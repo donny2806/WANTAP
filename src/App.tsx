@@ -389,6 +389,10 @@ export default function App() {
 
   // Instant scan state
   const [instantInput, setInstantInput] = useState('+6281234567890\n08765432100\n00628111222333');
+  const [instantScanPct, setInstantScanPct] = useState(0);
+  const [instantScanProcessed, setInstantScanProcessed] = useState(0);
+  const [instantScanTotal, setInstantScanTotal] = useState(0);
+  const [instantScanProgressText, setInstantScanProgressText] = useState('');
   const [instantFoundWithPhoto, setInstantFoundWithPhoto] = useState<string[]>([]);
   const [instantFoundWithoutPhoto, setInstantFoundWithoutPhoto] = useState<string[]>([]);
   const [instantNotFound, setInstantNotFound] = useState<string[]>([]);
@@ -402,6 +406,8 @@ export default function App() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [scanPct, setScanPct] = useState(0);
+  const [massScanProcessed, setMassScanProcessed] = useState(0);
+  const [massScanTotal, setMassScanTotal] = useState(0);
   const [scanProgressText, setScanProgressText] = useState('');
   const [massFoundWithPhoto, setMassFoundWithPhoto] = useState<string[]>([]);
   const [massFoundWithoutPhoto, setMassFoundWithoutPhoto] = useState<string[]>([]);
@@ -875,19 +881,27 @@ export default function App() {
       });
     });
 
-    socket.on('mass_scan_started', (data: { message?: string }) => {
+    socket.on('mass_scan_started', (data: { message?: string; total?: number }) => {
+      const totalNum = Math.max(0, Number(data?.total ?? 0));
       setIsScanActive(true);
       setIsScanningPaused(false);
       setActiveScanType('mass');
       setScanPct(0);
+      setMassScanProcessed(0);
+      setMassScanTotal(totalNum);
       setScanProgressText(data?.message || 'Pemindaian massal dimulai...');
       setGeneralNotice({ type: 'info', text: data?.message || 'Pemindaian massal dimulai.' });
     });
 
-    socket.on('instant_scan_started', (data: { message?: string }) => {
+    socket.on('instant_scan_started', (data: { message?: string; total?: number }) => {
+      const totalNum = Math.max(0, Number(data?.total ?? 0));
       setIsScanActive(true);
       setIsScanningPaused(false);
       setActiveScanType('instant');
+      setInstantScanPct(0);
+      setInstantScanProcessed(0);
+      setInstantScanTotal(totalNum);
+      setInstantScanProgressText(data?.message || 'Pemeriksaan instan dimulai...');
       setInstantRows([]);
       setInstantFoundWithPhoto([]);
       setInstantFoundWithoutPhoto([]);
@@ -900,11 +914,17 @@ export default function App() {
       if (data?.status === 'paused') {
         setIsScanningPaused(true);
         if (targetType === 'mass') setScanProgressText(data.message || 'Pemindaian dijeda.');
-        else setInstantNotice({ type: 'info', text: data.message || 'Pemindaian dijeda.' });
+        else {
+          setInstantScanProgressText(data.message || 'Pemindaian dijeda.');
+          setInstantNotice({ type: 'info', text: data.message || 'Pemindaian dijeda.' });
+        }
       } else if (data?.status === 'resumed') {
         setIsScanningPaused(false);
         if (targetType === 'mass') setScanProgressText(data.message || 'Pemindaian dilanjutkan.');
-        else setInstantNotice({ type: 'info', text: data.message || 'Pemindaian dilanjutkan.' });
+        else {
+          setInstantScanProgressText(data.message || 'Pemindaian dilanjutkan.');
+          setInstantNotice({ type: 'info', text: data.message || 'Pemindaian dilanjutkan.' });
+        }
       } else if (data?.status === 'cancelled') {
         setIsScanActive(false);
         setIsScanningPaused(false);
@@ -914,6 +934,7 @@ export default function App() {
           setScanProgressText(msg);
           setGeneralNotice({ type: 'info', text: msg });
         } else {
+          setInstantScanProgressText(msg);
           setInstantNotice({ type: 'info', text: msg });
         }
       } else if (data?.status === 'cache_cleared') {
@@ -930,6 +951,8 @@ export default function App() {
         formattedNumber?: string;
         isRegistered?: boolean;
         profilePicUrl?: string | null;
+        processed?: number;
+        total?: number;
         percentage?: number;
         statusText?: string;
         debug_info?: string;
@@ -939,8 +962,11 @@ export default function App() {
         const num = String(data.currentNumber ?? '');
         const pct = Math.min(100, Math.max(0, Number(data.percentage ?? 0)));
         const safePic = getSafeExternalUrl(data.profilePicUrl);
+        if (typeof data.processed === 'number') setMassScanProcessed(data.processed);
+        else setMassScanProcessed((p) => p + 1);
+        if (typeof data.total === 'number' && data.total > 0) setMassScanTotal(data.total);
         setScanPct(pct);
-        setScanProgressText(`${data.statusText || `Memeriksa ${num}`} (${pct.toFixed(0)}%)`);
+        setScanProgressText(`${data.statusText || `Memeriksa ${num}`}`);
         setMassRows((prev) => [
           ...prev,
           {
@@ -968,6 +994,9 @@ export default function App() {
         formattedNumberForLink?: string;
         isRegistered?: boolean;
         profilePicUrl?: string | null;
+        processed?: number;
+        total?: number;
+        percentage?: number;
         debug_info?: string;
         error?: string | null;
       }) => {
@@ -975,6 +1004,22 @@ export default function App() {
         setActiveScanType('instant');
         const num = String(data.originalNumber ?? '');
         const safePic = getSafeExternalUrl(data.profilePicUrl);
+        if (typeof data.total === 'number' && data.total > 0) setInstantScanTotal(data.total);
+        setInstantScanProcessed((prev) => {
+          const nextProcessed = typeof data.processed === 'number' ? data.processed : prev + 1;
+          const totalNum = typeof data.total === 'number' && data.total > 0 ? data.total : 0;
+          const pct =
+            typeof data.percentage === 'number'
+              ? Math.min(100, Math.max(0, data.percentage))
+              : totalNum > 0
+                ? Math.min(100, (nextProcessed / totalNum) * 100)
+                : 0;
+          setInstantScanPct(pct);
+          setInstantScanProgressText(
+            totalNum > 0 ? `Memeriksa ${nextProcessed}/${totalNum}: ${num}` : `Memeriksa ${num}`,
+          );
+          return nextProcessed;
+        });
         setInstantRows((prev) => [
           ...prev,
           {
@@ -1002,6 +1047,8 @@ export default function App() {
         setScanProgressText('Pemindaian massal selesai.');
         setGeneralNotice({ type: 'success', text: data?.message || 'Pemindaian massal selesai.' });
       } else {
+        setInstantScanPct(100);
+        setInstantScanProgressText(data?.message || 'Pemeriksaan instan selesai.');
         setInstantNotice({ type: 'success', text: data?.message || 'Pemeriksaan instan selesai.' });
       }
       setIsScanActive(false);
@@ -2859,8 +2906,8 @@ export default function App() {
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 {/* Kolom Kiri: Profil + Generator Lokal + Generator Internasional */}
                 <div className="space-y-6 lg:col-span-5">
-                  {/* Pencarian Info Profil WhatsApp */}
-                  <section className="matrix-panel rounded-xl p-5 space-y-4">
+                  {/* Pencarian Info Profil WhatsApp — diperkecil lebarnya ~3 cm */}
+                  <section className="matrix-panel w-full min-w-[235px] max-w-[calc(100%-3cm)] rounded-xl p-5 space-y-4">
                     <div>
                       <h2 className="text-base font-bold text-[#00ff66]">{t.profileTitle}</h2>
                       <p className="mt-1 text-xs text-[#6ee7a0]/75">
@@ -3366,6 +3413,30 @@ export default function App() {
                       </button>
                     </div>
 
+                    {((isScanActive && activeScanType === 'instant') || instantScanProgressText) && (
+                      <div className="space-y-2 rounded-lg border border-[#184a27] bg-[#040c06] p-3.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate font-medium text-[#86efac] tabular-nums">
+                            {translateServerStatus(instantScanProgressText, lang)}
+                          </span>
+                          <span className="shrink-0 font-bold text-[#00ff66] tabular-nums">
+                            {instantScanTotal > 0 ? `${instantScanProcessed}/${instantScanTotal} · ` : ''}
+                            {Math.round(instantScanPct)}%
+                          </span>
+                        </div>
+                        <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#0d2814]">
+                          <div
+                            className={`h-2.5 rounded-full bg-[#00ff66] transition-all duration-300 ${
+                              isScanActive && activeScanType === 'instant' && !isScanningPaused
+                                ? 'progress-bar-animated'
+                                : ''
+                            }`}
+                            style={{ width: `${Math.min(100, Math.max(0, instantScanPct))}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
                     {instantNotice && (
                       <div className={`rounded-lg border px-3 py-2.5 text-xs ${noticeClasses(instantNotice.type)}`}>
                         {instantNotice.text}
@@ -3573,10 +3644,25 @@ export default function App() {
 
                     {((isScanActive && activeScanType === 'mass') || scanProgressText) && (
                       <div className="space-y-3 rounded-lg border border-[#184a27] bg-[#040c06] p-4">
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-[#0d2814]">
-                          <div className="h-2 bg-[#00ff66] transition-all" style={{ width: `${scanPct}%` }} />
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate font-medium text-[#86efac] tabular-nums">
+                            {translateServerStatus(scanProgressText, lang)}
+                          </span>
+                          <span className="shrink-0 font-bold text-[#00ff66] tabular-nums">
+                            {massScanTotal > 0 ? `${massScanProcessed}/${massScanTotal} · ` : ''}
+                            {Math.round(scanPct)}%
+                          </span>
                         </div>
-                        <p className="text-xs text-[#86efac] tabular-nums">{scanProgressText}</p>
+                        <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#0d2814]">
+                          <div
+                            className={`h-2.5 rounded-full bg-[#00ff66] transition-all duration-300 ${
+                              isScanActive && activeScanType === 'mass' && !isScanningPaused
+                                ? 'progress-bar-animated'
+                                : ''
+                            }`}
+                            style={{ width: `${Math.min(100, Math.max(0, scanPct))}%` }}
+                          />
+                        </div>
                         <div className="flex flex-wrap gap-2">
                           <button
                             type="button"
@@ -4641,9 +4727,9 @@ export default function App() {
                                               />
                                             </button>
                                           ) : media?.loading ? (
-                                            <div className="flex items-center gap-2 rounded-md bg-black/25 px-3 py-2 text-[12px] text-[#d1d7db]">
-                                              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00a884]" />
-                                              {isSticker ? t.inboxLoadingSticker : t.inboxLoadingPhoto}
+                                            <div className="inline-flex items-center gap-2 rounded-md border border-white/10 bg-black/30 px-3 py-2 text-[12px] text-[#d1d7db]">
+                                              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#00a884]" />
+                                              <span>{isSticker ? t.inboxLoadingSticker : t.inboxLoadingPhoto}</span>
                                             </div>
                                           ) : (
                                             <button
@@ -4671,68 +4757,71 @@ export default function App() {
                                         </div>
                                       )}
 
-                                      {/* Video */}
+                                      {/* Video — ukuran tetap 3x3 cm saat belum dimuat, mengunduh, maupun diputar */}
                                       {isVideoType && (() => {
                                         const safeThumb = getSafePreviewUrl(msg.thumbnailUrl, true);
                                         return (
-                                          <div className="mb-1">
-                                            {media?.dataUrl ? (
-                                              <div className="space-y-1">
+                                          <div className="mb-1 space-y-1">
+                                            <div className="wa-video-box relative shrink-0 overflow-hidden rounded-md border border-white/10 bg-black">
+                                              {media?.dataUrl ? (
                                                 <video
                                                   src={media.dataUrl}
                                                   poster={safeThumb || undefined}
                                                   controls
                                                   preload="metadata"
-                                                  className="max-h-72 max-w-full rounded-md bg-black"
+                                                  className="h-full w-full bg-black object-contain"
                                                 />
-                                                <a
-                                                  href={media.dataUrl}
-                                                  download={media.filename || `video-${msg.timestamp}.mp4`}
-                                                  className="inline-flex items-center gap-1 text-[11px] text-[#53bdeb] hover:underline"
-                                                >
-                                                  <Download className="h-3 w-3" />
-                                                  {t.inboxDownloadVideo}
-                                                </a>
-                                              </div>
-                                            ) : safeThumb ? (
-                                              <div className="relative overflow-hidden rounded-md border border-white/10 bg-black">
-                                                <img
-                                                  src={safeThumb}
-                                                  alt={msg.body || t.inboxVideoPreviewHint}
-                                                  className="max-h-64 w-full min-w-[180px] object-cover opacity-85"
-                                                />
-                                                <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/40 p-2">
-                                                  {media?.loading ? (
-                                                    <div className="flex items-center gap-2 rounded-full bg-black/75 px-3.5 py-2 text-[12px] text-[#e9edef]">
-                                                      <Loader2 className="h-4 w-4 animate-spin text-[#00a884]" />
-                                                      {t.inboxDownloadingVideo}
-                                                    </div>
+                                              ) : (
+                                                <>
+                                                  {safeThumb ? (
+                                                    <img
+                                                      src={safeThumb}
+                                                      alt={msg.body || t.inboxVideoPreviewHint}
+                                                      className="h-full w-full object-cover opacity-80"
+                                                    />
                                                   ) : (
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => handleRequestMedia(msg)}
-                                                      className="inline-flex items-center gap-2 rounded-full bg-black/75 px-3.5 py-2 text-[12px] font-medium text-[#e9edef] ring-1 ring-white/20 hover:bg-black/90"
-                                                    >
-                                                      <Play className="h-4 w-4 fill-[#00a884] text-[#00a884]" />
-                                                      {media?.error ? t.inboxReloadVideo : t.inboxLoadVideo}
-                                                    </button>
+                                                    <div className="flex h-full w-full items-center justify-center bg-[#111b21]">
+                                                      <Film className="h-7 w-7 text-[#8696a0]/60" />
+                                                    </div>
                                                   )}
-                                                </div>
-                                              </div>
-                                            ) : media?.loading ? (
-                                              <div className="flex items-center gap-2 rounded-md bg-black/25 px-3 py-2 text-[12px] text-[#d1d7db]">
-                                                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00a884]" />
-                                                {t.inboxDownloadingVideo}
-                                              </div>
-                                            ) : (
-                                              <button
-                                                type="button"
-                                                onClick={() => handleRequestMedia(msg)}
-                                                className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-2 text-[12px] font-medium text-[#e9edef] hover:bg-black/35"
+                                                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/45 p-1.5 text-center">
+                                                    {media?.loading ? (
+                                                      <>
+                                                        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/75 ring-1 ring-white/15">
+                                                          <Loader2 className="h-5 w-5 animate-spin text-[#00a884]" />
+                                                        </span>
+                                                        <span className="rounded bg-black/75 px-1.5 py-0.5 text-[10px] leading-tight text-[#e9edef]">
+                                                          {t.inboxDownloadingVideo}
+                                                        </span>
+                                                      </>
+                                                    ) : (
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => handleRequestMedia(msg)}
+                                                        className="flex h-full w-full flex-col items-center justify-center gap-1.5 transition hover:bg-black/25"
+                                                        title={media?.error ? t.inboxReloadVideo : t.inboxLoadVideo}
+                                                      >
+                                                        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] shadow-md">
+                                                          <Play className="h-4 w-4 fill-current" />
+                                                        </span>
+                                                        <span className="rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-medium leading-tight text-[#e9edef]">
+                                                          {media?.error ? t.inboxReloadVideo : t.inboxLoadVideo}
+                                                        </span>
+                                                      </button>
+                                                    )}
+                                                  </div>
+                                                </>
+                                              )}
+                                            </div>
+                                            {media?.dataUrl && (
+                                              <a
+                                                href={media.dataUrl}
+                                                download={media.filename || `video-${msg.timestamp}.mp4`}
+                                                className="inline-flex items-center gap-1 text-[11px] text-[#53bdeb] hover:underline"
                                               >
-                                                <Film className="h-3.5 w-3.5 text-[#00a884]" />
-                                                {media?.error ? t.inboxReloadVideo : t.inboxLoadVideo}
-                                              </button>
+                                                <Download className="h-3 w-3" />
+                                                {t.inboxDownloadVideo}
+                                              </a>
                                             )}
                                             {media?.error && (
                                               <p className="mt-1 text-[11px] text-red-300">{media.error}</p>
@@ -4751,9 +4840,13 @@ export default function App() {
                                               type="button"
                                               onClick={() => handleRequestMedia(msg)}
                                               disabled={media?.loading}
-                                              className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-1.5 text-[12px] text-[#e9edef] hover:bg-black/35 disabled:opacity-50"
+                                              className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-1.5 text-[12px] text-[#e9edef] hover:bg-black/35 disabled:opacity-75"
                                             >
-                                              <Play className="h-3.5 w-3.5 text-[#00a884]" />
+                                              {media?.loading ? (
+                                                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#00a884]" />
+                                              ) : (
+                                                <Play className="h-3.5 w-3.5 shrink-0 text-[#00a884]" />
+                                              )}
                                               {media?.loading ? t.inboxLoadingAudio : t.inboxPlayAudio}
                                             </button>
                                           )}
@@ -4780,9 +4873,13 @@ export default function App() {
                                               type="button"
                                               onClick={() => handleRequestMedia(msg)}
                                               disabled={media?.loading}
-                                              className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-1.5 text-[12px] text-[#e9edef] hover:bg-black/35 disabled:opacity-50"
+                                              className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-1.5 text-[12px] text-[#e9edef] hover:bg-black/35 disabled:opacity-75"
                                             >
-                                              <Download className="h-3.5 w-3.5 text-[#00a884]" />
+                                              {media?.loading ? (
+                                                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#00a884]" />
+                                              ) : (
+                                                <Download className="h-3.5 w-3.5 shrink-0 text-[#00a884]" />
+                                              )}
                                               {media?.loading
                                                 ? t.inboxDownloadingDoc
                                                 : msg.filename || t.inboxDownloadDoc}

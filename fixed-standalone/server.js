@@ -1979,8 +1979,9 @@ async function runScanStep() {
   const originalNumber = String(currentScan.numbers[currentScan.index] ?? '').trim();
   const lookup = await lookupWhatsAppNumber(originalNumber);
   const activeOwner = getOwnerSocket();
+  const processed = currentScan.index + 1;
   const total = currentScan.numbers.length;
-  const percentage = ((currentScan.index + 1) / total) * 100;
+  const percentage = total > 0 ? (processed / total) * 100 : 0;
 
   if (activeOwner) {
     if (currentScan.type === 'mass') {
@@ -1989,8 +1990,10 @@ async function runScanStep() {
         formattedNumber: lookup.waLinkNumber,
         isRegistered: lookup.isRegistered,
         profilePicUrl: lookup.profilePicUrl,
+        processed,
+        total,
         percentage,
-        statusText: `Memeriksa ${currentScan.index + 1}/${total}: ${originalNumber}`,
+        statusText: `Memeriksa ${processed}/${total}: ${originalNumber}`,
         debug_info: lookup.debugInfo,
       });
     } else if (currentScan.type === 'instant') {
@@ -1999,6 +2002,9 @@ async function runScanStep() {
         isRegistered: lookup.isRegistered,
         profilePicUrl: lookup.profilePicUrl,
         formattedNumberForLink: lookup.waLinkNumber,
+        processed,
+        total,
+        percentage,
         debug_info: lookup.debugInfo,
         error: lookup.isError ? lookup.debugInfo : null,
       });
