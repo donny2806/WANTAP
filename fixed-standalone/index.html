@@ -358,6 +358,16 @@
                 Dapatkan Kode
               </button>
             </div>
+            <div id="pairingRefreshRow" class="hidden flex flex-wrap items-center justify-between gap-2">
+              <button id="refreshPairingCodeBtn" type="button"
+                class="px-2.5 py-1.5 text-[11px] font-semibold text-[#86efac] bg-[#081a0c] border border-[#1e5c31] hover:border-[#00ff66] rounded-lg disabled:opacity-45 disabled:cursor-not-allowed">
+                Segarkan Kode Nomor HP
+              </button>
+              <span id="pairingElapsedText" class="text-[10.5px] font-mono text-[#6ee7a0]/80 tabular-nums"></span>
+            </div>
+            <p id="pairingOver5MinHint" class="hidden rounded-md border border-amber-500/40 bg-amber-950/45 px-2.5 py-1.5 text-[10.5px] leading-snug text-amber-200">
+              Sudah &gt;5 menit — klik Segarkan Kode Nomor HP atau tunggu watchdog memperbaiki otomatis.
+            </p>
             <p id="pairingErrorText" class="hidden text-[11px] text-red-400"></p>
             <div id="pairingCodeBox" class="hidden rounded-lg border border-[#00ff66]/45 bg-[#052611]/85 p-3">
               <div class="flex items-center justify-between gap-2">
@@ -1996,10 +2006,12 @@
             pInput.value = sessionPairPhoneDrafts[s.id] ?? s.pairingPhone ?? '';
             pInput.className = 'matrix-input w-full rounded-md px-2.5 py-2 text-xs tabular-nums';
             pInput.addEventListener('input', (ev) => { sessionPairPhoneDrafts[s.id] = ev.target.value; });
+            const btnRow = document.createElement('div');
+            btnRow.className = 'flex flex-wrap gap-1.5';
             const reqBtn = document.createElement('button');
             reqBtn.type = 'button';
             reqBtn.disabled = !isSocketConnected || Boolean(sessionPairLoadingMap[s.id]);
-            reqBtn.className = 'w-full rounded-md bg-[#00ff66] px-3 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:opacity-40';
+            reqBtn.className = 'flex-1 min-w-[120px] rounded-md bg-[#00ff66] px-2.5 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:opacity-40';
             reqBtn.textContent = sessionPairLoadingMap[s.id]
               ? (en ? 'Requesting code...' : 'Meminta kode...')
               : (en ? 'Get WhatsApp Code' : 'Dapatkan Kode WhatsApp');
@@ -2008,10 +2020,41 @@
               sessionPairErrorMap[s.id] = '';
               sessionPairLoadingMap[s.id] = true;
               renderSessionsManager();
-              socket.emit('request_session_pairing_code', { sessionId: s.id, phoneNumber: raw });
+              socket.emit('request_session_pairing_code', { sessionId: s.id, phoneNumber: raw, forceRefresh: false });
             });
+            btnRow.appendChild(reqBtn);
+
+            const isPairOver5Min = Boolean(s.pairingRequestedAt && Date.now() - s.pairingRequestedAt >= 300000);
+            if (String(sessionPairPhoneDrafts[s.id] ?? s.pairingPhone ?? '').replace(/[^0-9]/g, '').length >= 7 || s.pairingCode) {
+              const refBtn = document.createElement('button');
+              refBtn.type = 'button';
+              refBtn.disabled = !isSocketConnected || Boolean(sessionPairLoadingMap[s.id]);
+              refBtn.className = isPairOver5Min
+                ? 'rounded-md border border-amber-400 bg-amber-950/70 px-2.5 py-2 text-[11px] font-semibold text-amber-200 hover:bg-amber-900/70 disabled:opacity-40'
+                : 'rounded-md border border-[#1e5c31] bg-[#081a0c] px-2.5 py-2 text-[11px] font-semibold text-[#86efac] hover:border-[#00ff66] disabled:opacity-40';
+              refBtn.textContent = sessionPairLoadingMap[s.id]
+                ? (en ? 'Refreshing...' : 'Menyegarkan...')
+                : (en ? 'Refresh Phone Code' : 'Segarkan Kode Nomor HP');
+              refBtn.addEventListener('click', () => {
+                const raw = String(sessionPairPhoneDrafts[s.id] ?? s.pairingPhone ?? '').trim();
+                sessionPairErrorMap[s.id] = '';
+                sessionPairLoadingMap[s.id] = true;
+                renderSessionsManager();
+                socket.emit('request_session_pairing_code', { sessionId: s.id, phoneNumber: raw, forceRefresh: true });
+              });
+              btnRow.appendChild(refBtn);
+            }
+
             authBox.appendChild(pInput);
-            authBox.appendChild(reqBtn);
+            authBox.appendChild(btnRow);
+            if (isPairOver5Min) {
+              const overP = document.createElement('p');
+              overP.className = 'rounded border border-amber-500/40 bg-amber-950/45 px-2 py-1 text-[10.5px] leading-snug text-amber-200';
+              overP.textContent = en
+                ? 'Over 5 min — click Refresh Phone Code or wait for automatic watchdog recovery.'
+                : 'Sudah >5 menit — klik Segarkan Kode Nomor HP atau tunggu watchdog memperbaiki otomatis.';
+              authBox.appendChild(overP);
+            }
             if (sessionPairErrorMap[s.id]) {
               const errP = document.createElement('p');
               errP.className = 'text-[11px] text-red-400';
@@ -2021,14 +2064,23 @@
             if (s.pairingCode) {
               const codeBox = document.createElement('div');
               codeBox.className = 'rounded-md border border-[#00ff66]/50 bg-[#07180b] p-2.5 text-center space-y-1';
-              const cLabel = document.createElement('div');
-              cLabel.className = 'text-[10px] text-[#a7f3d0]';
+              const cTop = document.createElement('div');
+              cTop.className = 'flex items-center justify-between gap-2 text-[10px] text-[#a7f3d0]';
+              const cLabel = document.createElement('span');
               cLabel.textContent = en ? 'Manual Pairing Code' : 'Kode Tautan Manual';
+              cTop.appendChild(cLabel);
+              if (s.pairingRequestedAt) {
+                const sec = Math.max(0, Math.floor((Date.now() - s.pairingRequestedAt) / 1000));
+                const cTime = document.createElement('span');
+                cTime.className = 'font-mono tabular-nums text-[#6ee7a0]/80';
+                cTime.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+                cTop.appendChild(cTime);
+              }
               const cVal = document.createElement('div');
               cVal.className = 'font-mono text-lg font-extrabold tracking-[0.18em] text-[#00ff66]';
               const cleanC = String(s.pairingCode);
               cVal.textContent = cleanC.length === 8 && !cleanC.includes('-') ? `${cleanC.slice(0, 4)}-${cleanC.slice(4)}` : cleanC;
-              codeBox.appendChild(cLabel);
+              codeBox.appendChild(cTop);
               codeBox.appendChild(cVal);
               authBox.appendChild(codeBox);
             }
@@ -2182,6 +2234,47 @@
 
     let standaloneLinkMethod = 'qr';
     let standalonePairingCode = '';
+    let standalonePairingRequestedAt = 0;
+
+    function updateStandalonePairingTimerUi() {
+      const row = byId('pairingRefreshRow');
+      const refBtn = byId('refreshPairingCodeBtn');
+      const elapsedEl = byId('pairingElapsedText');
+      const hintEl = byId('pairingOver5MinHint');
+      const rawPhone = byId('pairingPhoneInput') ? byId('pairingPhoneInput').value.trim() : '';
+      const hasPhone = rawPhone.replace(/[^0-9]/g, '').length >= 7;
+      const showRow = Boolean(hasPhone || standalonePairingCode || standalonePairingRequestedAt);
+      if (row) row.classList.toggle('hidden', !showRow);
+      if (!standalonePairingRequestedAt) {
+        if (elapsedEl) elapsedEl.textContent = '';
+        if (hintEl) hintEl.classList.add('hidden');
+        return;
+      }
+      const sec = Math.max(0, Math.floor((Date.now() - standalonePairingRequestedAt) / 1000));
+      const over5 = sec >= 300;
+      if (elapsedEl) {
+        elapsedEl.textContent = `${isEn() ? 'Elapsed' : 'Aktif'} ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+        elapsedEl.className = over5
+          ? 'text-[10.5px] font-mono font-semibold text-amber-300 tabular-nums'
+          : 'text-[10.5px] font-mono text-[#6ee7a0]/80 tabular-nums';
+      }
+      if (hintEl) hintEl.classList.toggle('hidden', !over5);
+      if (refBtn) {
+        refBtn.className = over5
+          ? 'px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 bg-amber-950/70 border border-amber-400 hover:bg-amber-900/70 rounded-lg disabled:opacity-45 disabled:cursor-not-allowed'
+          : 'px-2.5 py-1.5 text-[11px] font-semibold text-[#86efac] bg-[#081a0c] border border-[#1e5c31] hover:border-[#00ff66] rounded-lg disabled:opacity-45 disabled:cursor-not-allowed';
+      }
+    }
+
+    setInterval(() => {
+      if (standalonePairingRequestedAt && !isWhatsAppReady) {
+        updateStandalonePairingTimerUi();
+      }
+      if (sessionsListState.some((s) => !s.isReady && s.pairingRequestedAt)) {
+        renderSessionsManager();
+      }
+    }, 1000);
+
     function setStandaloneLinkMethod(method) {
       standaloneLinkMethod = method === 'phone' ? 'phone' : 'qr';
       const showPhone = standaloneLinkMethod === 'phone' && !isWhatsAppReady;
@@ -2197,12 +2290,7 @@
       if (byId('pairingPhonePanel')) byId('pairingPhonePanel').classList.toggle('hidden', !showPhone);
     }
 
-    byId('linkMethodQrBtn').addEventListener('click', () => setStandaloneLinkMethod('qr'));
-    byId('linkMethodPhoneBtn').addEventListener('click', () => setStandaloneLinkMethod('phone'));
-    byId('pairingPhoneInput').addEventListener('input', (e) => {
-      e.target.value = sanitizePrefix(e.target.value, true);
-    });
-    byId('requestPairingCodeBtn').addEventListener('click', () => {
+    function sendMainPairingRequest(forceRefresh) {
       if (!isSocketConnected) return;
       const rawPhone = byId('pairingPhoneInput').value.trim();
       const digits = rawPhone.replace(/[^0-9]/g, '');
@@ -2215,11 +2303,29 @@
         return;
       }
       errEl.classList.add('hidden');
+      standalonePairingRequestedAt = Date.now();
       const reqBtn = byId('requestPairingCodeBtn');
+      const refBtn = byId('refreshPairingCodeBtn');
       reqBtn.disabled = true;
       reqBtn.textContent = isEn() ? 'Requesting...' : 'Meminta kode...';
-      socket.emit('request_pairing_code', { phoneNumber: rawPhone });
+      if (refBtn) {
+        refBtn.disabled = true;
+        refBtn.textContent = isEn() ? 'Refreshing...' : 'Menyegarkan...';
+      }
+      updateStandalonePairingTimerUi();
+      socket.emit('request_pairing_code', { phoneNumber: rawPhone, forceRefresh: Boolean(forceRefresh) });
+    }
+
+    byId('linkMethodQrBtn').addEventListener('click', () => setStandaloneLinkMethod('qr'));
+    byId('linkMethodPhoneBtn').addEventListener('click', () => setStandaloneLinkMethod('phone'));
+    byId('pairingPhoneInput').addEventListener('input', (e) => {
+      e.target.value = sanitizePrefix(e.target.value, true);
+      updateStandalonePairingTimerUi();
     });
+    byId('requestPairingCodeBtn').addEventListener('click', () => sendMainPairingRequest(false));
+    if (byId('refreshPairingCodeBtn')) {
+      byId('refreshPairingCodeBtn').addEventListener('click', () => sendMainPairingRequest(true));
+    }
     byId('copyPairingCodeBtn').addEventListener('click', async () => {
       if (!standalonePairingCode) return;
       try {
@@ -2237,6 +2343,10 @@
       isSocketConnected = false; isWhatsAppReady = false; isScanActive = false; isScanningPaused = false; activeScanType = null; isBulkSending = false;
       byId('requestPairingCodeBtn').disabled = false;
       byId('requestPairingCodeBtn').textContent = isEn() ? 'Get Code' : 'Dapatkan Kode';
+      if (byId('refreshPairingCodeBtn')) {
+        byId('refreshPairingCodeBtn').disabled = false;
+        byId('refreshPairingCodeBtn').textContent = isEn() ? 'Refresh Phone Code' : 'Segarkan Kode Nomor HP';
+      }
       setConnectionDisplay('Terputus', 'text-red-400', null, 'Koneksi terputus', 'Pastikan server Node.js berjalan.');
       updateButtonStates();
     });
@@ -2254,24 +2364,40 @@
     });
     socket.on('pairing_code', (data) => {
       const reqBtn = byId('requestPairingCodeBtn');
+      const refBtn = byId('refreshPairingCodeBtn');
       reqBtn.disabled = false;
       reqBtn.textContent = isEn() ? 'Get Code' : 'Dapatkan Kode';
+      if (refBtn) {
+        refBtn.disabled = false;
+        refBtn.textContent = isEn() ? 'Refresh Phone Code' : 'Segarkan Kode Nomor HP';
+      }
       byId('pairingErrorText').classList.add('hidden');
       const code = String((data && data.code) || '').trim();
       if (code) {
         standalonePairingCode = code;
+        standalonePairingRequestedAt =
+          data && typeof data.pairingRequestedAt === 'number' && data.pairingRequestedAt > 0
+            ? data.pairingRequestedAt
+            : Date.now();
         byId('pairingCodeValue').textContent = code.length === 8 && !code.includes('-') ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
         byId('pairingCodeBox').classList.remove('hidden');
         setStandaloneLinkMethod('phone');
+        updateStandalonePairingTimerUi();
       }
     });
     socket.on('pairing_code_error', (data) => {
       const reqBtn = byId('requestPairingCodeBtn');
+      const refBtn = byId('refreshPairingCodeBtn');
       reqBtn.disabled = false;
       reqBtn.textContent = isEn() ? 'Get Code' : 'Dapatkan Kode';
+      if (refBtn) {
+        refBtn.disabled = false;
+        refBtn.textContent = isEn() ? 'Refresh Phone Code' : 'Segarkan Kode Nomor HP';
+      }
       const errEl = byId('pairingErrorText');
       errEl.textContent = (data && data.message) || (isEn() ? 'Failed to request pairing code.' : 'Gagal meminta kode tautan WhatsApp.');
       errEl.classList.remove('hidden');
+      updateStandalonePairingTimerUi();
     });
     socket.on('sessions_update', (data) => {
       if (data && typeof data.activeSessionId === 'string' && data.activeSessionId) {
@@ -2279,6 +2405,11 @@
       }
       if (data && Array.isArray(data.sessions)) {
         sessionsListState = data.sessions;
+        const activeSnap = data.sessions.find((s) => s.id === activeSessionIdState);
+        if (activeSnap && typeof activeSnap.pairingRequestedAt === 'number' && activeSnap.pairingRequestedAt > 0) {
+          standalonePairingRequestedAt = activeSnap.pairingRequestedAt;
+          updateStandalonePairingTimerUi();
+        }
       }
       renderSessionsManager();
     });
@@ -2364,26 +2495,32 @@
     socket.on('whatsapp_ready', () => {
       isWhatsAppReady = true;
       standalonePairingCode = '';
+      standalonePairingRequestedAt = 0;
       if (byId('pairingCodeBox')) byId('pairingCodeBox').classList.add('hidden');
       if (byId('linkMethodTabs')) byId('linkMethodTabs').classList.add('hidden');
       setStandaloneLinkMethod('qr');
+      updateStandalonePairingTimerUi();
       setConnectionDisplay('Terhubung', 'text-[#00ff66]', null, 'WhatsApp Terhubung', 'Sesi WhatsApp aktif dan siap digunakan.');
       updateButtonStates();
     });
     socket.on('whatsapp_disconnected', (data) => {
       isWhatsAppReady = false; isScanActive = false; isScanningPaused = false; activeScanType = null; isBulkSending = false;
       standalonePairingCode = '';
+      standalonePairingRequestedAt = 0;
       inboxCalls = [];
       inboxLoadingCalls = false;
       if (byId('pairingCodeBox')) byId('pairingCodeBox').classList.add('hidden');
       if (byId('linkMethodTabs')) byId('linkMethodTabs').classList.remove('hidden');
+      updateStandalonePairingTimerUi();
       setConnectionDisplay('Terputus', 'text-red-400', null, 'Menunggu inisialisasi...', data?.reason || 'Koneksi terputus.');
       updateButtonStates();
     });
     socket.on('auth_failure', (data) => {
       isWhatsAppReady = false; isScanActive = false; activeScanType = null;
       standalonePairingCode = '';
+      standalonePairingRequestedAt = 0;
       if (byId('pairingCodeBox')) byId('pairingCodeBox').classList.add('hidden');
+      updateStandalonePairingTimerUi();
       setBoxMessage(byId('generalMessageBox'), `Autentikasi gagal: ${data?.message || 'Pindai ulang.'}`, 'error');
       updateButtonStates();
     });
@@ -5054,6 +5191,8 @@
         pairingPhoneLabel: 'Nomor HP WhatsApp (dengan kode negara)',
         pairingPhonePh: 'Contoh: +6281234567890',
         requestPairingCodeBtn: 'Dapatkan Kode',
+        refreshPairingCodeBtn: 'Segarkan Kode Nomor HP',
+        pairingOver5MinHint: 'Sudah >5 menit — klik Segarkan Kode Nomor HP atau tunggu watchdog memperbaiki otomatis.',
         pairingCodeTitle: 'Kode Tautan Manual WhatsApp',
         copyPairingCodeBtn: 'Salin',
         pairingStepsHint: 'Buka WhatsApp di HP > Perangkat Tertaut > Tautkan Perangkat > Tautkan dengan nomor telepon saja > ketik kode 8 karakter di atas secara manual.',
@@ -5128,6 +5267,8 @@
         pairingPhoneLabel: 'WhatsApp Phone Number (with country code)',
         pairingPhonePh: 'Example: +6281234567890',
         requestPairingCodeBtn: 'Get Code',
+        refreshPairingCodeBtn: 'Refresh Phone Code',
+        pairingOver5MinHint: 'Over 5 min — click Refresh Phone Code or wait for automatic watchdog recovery.',
         pairingCodeTitle: 'Manual WhatsApp Pairing Code',
         copyPairingCodeBtn: 'Copy',
         pairingStepsHint: 'Open WhatsApp on your phone > Linked Devices > Link a Device > Link with phone number instead > enter the 8-character code above manually.',
@@ -5167,7 +5308,7 @@
         'downloadInstantFoundPhotoBtn', 'downloadInstantFoundNoPhotoBtn', 'downloadInstantNotFoundBtn',
         'downloadMassFoundPhotoBtn', 'downloadMassFoundNoPhotoBtn', 'downloadMassNotFoundBtn',
         'linkMethodQrBtn', 'linkMethodPhoneBtn', 'pairingPhoneLabel', 'requestPairingCodeBtn',
-        'pairingCodeTitle', 'copyPairingCodeBtn', 'pairingStepsHint',
+        'refreshPairingCodeBtn', 'pairingOver5MinHint', 'pairingCodeTitle', 'copyPairingCodeBtn', 'pairingStepsHint',
       ].forEach((id) => {
         const el = byId(id);
         if (el && dict[id]) el.textContent = dict[id];

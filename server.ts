@@ -47,6 +47,8 @@ interface SessionSnapshot extends SessionMeta {
   qrCodeUrl: string | null;
   pairingCode: string | null;
   pairingPhone: string | null;
+  pairingRequestedAt?: number | null;
+  pairingLoading?: boolean;
   latencyMs: number | null;
   pingCheckedAt: number | null;
 }
@@ -204,6 +206,15 @@ interface WhatsAppPupPage {
   isClosed?: () => boolean;
   mainFrame?: () => { isDetached?: () => boolean } | null;
   on?: (event: string, listener: (...args: unknown[]) => void) => void;
+  target?: () => {
+    createCDPSession?: () => Promise<{
+      send?: (method: string, params?: Record<string, unknown>) => Promise<unknown>;
+    }>;
+  } | null;
+  keyboard?: {
+    type?: (text: string, opts?: { delay?: number }) => Promise<void>;
+    press?: (key: string) => Promise<void>;
+  };
 }
 
 interface WhatsAppClientInstance {
@@ -333,6 +344,9 @@ async function startServer() {
     qrCodeUrl: string | null;
     pairingCode: string | null;
     pairingPhone: string | null;
+    pairingRequestedAt: number;
+    pairingPending: boolean;
+    pairingWatchdogRepairing: boolean;
     consecutiveInitFailures: number;
     intentionalLogout: boolean;
     lastFailedAt: number;
@@ -404,6 +418,9 @@ async function startServer() {
         qrCodeUrl: null,
         pairingCode: null,
         pairingPhone: null,
+        pairingRequestedAt: 0,
+        pairingPending: false,
+        pairingWatchdogRepairing: false,
         consecutiveInitFailures: 0,
         intentionalLogout: false,
         lastFailedAt: 0,
@@ -496,6 +513,8 @@ async function startServer() {
       qrCodeUrl: rt.qrCodeUrl,
       pairingCode: rt.pairingCode,
       pairingPhone: rt.pairingPhone,
+      pairingRequestedAt: rt.pairingRequestedAt || null,
+      pairingLoading: rt.pairingPending,
       latencyMs: rt.isReady ? rt.latencyMs : null,
       pingCheckedAt: rt.pingCheckedAt,
     };
@@ -3185,7 +3204,7 @@ async function startServer() {
     // Bersihkan file lock sisa crash Chrome sebelumnya untuk sesi ini
     cleanStaleBrowserLocks(sessionId);
 
-    // Flag Chromium minimal yang bersih & cepat (tanpa pembatasan memori V8 atau fitur eksperimental yang membuat web.whatsapp.com macet)
+    // Flag Chromium minimal yang hemat bandwidth & stabil di jaringan lambat maupun cepat
     const launchArgs = [
       '--no-sandbox',
       '--disable-setuid-sandbox',
@@ -3199,6 +3218,14 @@ async function startServer() {
       '--disable-sync',
       '--mute-audio',
       '--no-default-browser-check',
+      '--no-pings',
+      '--disable-breakpad',
+      '--disable-crash-reporter',
+      '--disable-component-update',
+      '--disable-domain-reliability',
+      '--disable-client-side-phishing-detection',
+      '--disable-hang-monitor',
+      '--metrics-recording-only',
       '--disable-background-timer-throttling',
       '--disable-backgrounding-occluded-windows',
       '--disable-renderer-backgrounding',
@@ -3207,7 +3234,7 @@ async function startServer() {
     const executablePath = findLocalBrowserExecutable();
     const puppeteerOptions: Record<string, unknown> = {
       headless: true,
-      timeout: 120000,
+      timeout: 300000,
       protocolTimeout: 300000,
       defaultViewport: null,
       args: launchArgs,
@@ -3236,11 +3263,48 @@ async function startServer() {
       syncActiveSessionPointers();
     }
 
-    // Pantau progress browser & tangani crash dini secara non-invasif (tanpa setRequestInterception yang bisa membekukan load page)
+    let lastEmittedQrRaw = '';
+    const emitQrString = async (rawQr: string, sourceTag: string) => {
+      if (rt.instance !== instance || rt.isReady || rt.hasAuthenticated) return;
+      const qr = rawQr.trim();
+      if (!qr || qr === lastEmittedQrRaw) return;
+      lastEmittedQrRaw = qr;
+      releaseInitSlot(sessionId);
+      rt.consecutiveInitFailures = 0;
+      rt.isInitializing = false;
+      rt.hasAuthenticated = false;
+      rt.isReady = false;
+      rt.status = 'qr';
+      if (sessionId === activeSessionId && waEngine.qrcodeTerminal) {
+        waEngine.qrcodeTerminal.generate(qr, { small: true });
+      }
+      try {
+        rt.qrCodeUrl = await QRCode.toDataURL(qr, {
+          width: 280,
+          margin: 2,
+          errorCorrectionLevel: 'L',
+        });
+        console.log(`[QR][${sessionId}] QR Code tampil (${sourceTag}).`);
+        if (sessionId === activeSessionId) {
+          syncActiveSessionPointers();
+          io.emit('qr_code', { qrCodeUrl: rt.qrCodeUrl, sessionId });
+        }
+        io.emit('session_qr', { sessionId, qrCodeUrl: rt.qrCodeUrl });
+        broadcastSessionsUpdate();
+      } catch (qrErr: unknown) {
+        const msg = qrErr instanceof Error ? qrErr.message : String(qrErr);
+        console.error(`[${sessionId}] Gagal membuat gambar QR lokal:`, msg);
+      }
+    };
+
+    // Pantau progress browser, blokir telemetry/font via CDP (zero hang, aman jaringan lelet), & ekstrak QR secepat mungkin
     let bootBrowserAttached = false;
     let bootPageAttached = false;
+    let cdpBootApplied = false;
+    let cdpSessionRef: { send?: (method: string, params?: Record<string, unknown>) => Promise<unknown> } | null = null;
+    let inFlightEarlyQrPoll = false;
     const bootMonitorTimer = setInterval(() => {
-      if (rt.instance !== instance || rt.isReady || rt.status === 'qr') {
+      if (rt.instance !== instance || rt.isReady || rt.hasAuthenticated) {
         clearInterval(bootMonitorTimer);
         return;
       }
@@ -3274,18 +3338,72 @@ async function startServer() {
           scheduleSessionReconnect(sessionId, 1200);
         });
       }
-      const pupPage = instance.pupPage as unknown as {
-        once?: (ev: string, cb: (...args: unknown[]) => void) => void;
-      } | undefined;
+      const pupPage = instance.pupPage;
       if (pupPage && !bootPageAttached) {
         bootPageAttached = true;
         releaseInitSlot(sessionId);
-        console.log(`[BOOT][${sessionId}] Halaman WhatsApp Web aktif, menunggu QR / sinkronisasi sesi...`);
+        console.log(`[BOOT][${sessionId}] Halaman WhatsApp Web aktif, mempercepat pemuatan QR...`);
+        if (!cdpBootApplied && typeof pupPage.target === 'function') {
+          cdpBootApplied = true;
+          Promise.resolve()
+            .then(async () => {
+              const tgt = pupPage.target?.();
+              if (!tgt || typeof tgt.createCDPSession !== 'function') return;
+              const cdp = await tgt.createCDPSession();
+              cdpSessionRef = cdp;
+              await cdp.send?.('Network.enable');
+              await cdp.send?.('Network.setBlockedURLs', {
+                urls: [
+                  '*crashlogs.whatsapp.net*',
+                  '*dit.whatsapp.net*',
+                  '*connect.facebook.net*',
+                  '*www.facebook.com/tr*',
+                  '*graph.facebook.com*',
+                  '*.woff2',
+                  '*.woff',
+                  '*.ttf',
+                  '*.mp4',
+                  '*.webm',
+                ],
+              });
+            })
+            .catch(() => {});
+        }
       }
-      if (bootBrowserAttached && bootPageAttached) {
-        clearInterval(bootMonitorTimer);
+
+      // Ekstrak [data-ref] langsung dari DOM sebelum waitUntil:'load' selesai agar QR tampil cepat di jaringan lelet
+      if (
+        pupPage &&
+        !rt.qrCodeUrl &&
+        !inFlightEarlyQrPoll &&
+        typeof pupPage.evaluate === 'function' &&
+        !isPupPageDetached(instance)
+      ) {
+        inFlightEarlyQrPoll = true;
+        withTimeout(
+          pupPage.evaluate(() => {
+            try {
+              const el = document.querySelector('[data-ref]');
+              return el ? String(el.getAttribute('data-ref') || '') : '';
+            } catch {
+              return '';
+            }
+          }),
+          900,
+          'earlyQrPoll',
+        )
+          .then((refVal) => {
+            if (typeof refVal === 'string' && refVal.length > 20) {
+              return emitQrString(refVal, 'fast-dom');
+            }
+            return undefined;
+          })
+          .catch(() => {})
+          .finally(() => {
+            inFlightEarlyQrPoll = false;
+          });
       }
-    }, 250);
+    }, 350);
     if (typeof bootMonitorTimer.unref === 'function') bootMonitorTimer.unref();
 
     instance.on('change_state', (rawState: unknown) => {
@@ -3295,32 +3413,8 @@ async function startServer() {
 
     instance.on('qr', async (rawQr: unknown) => {
       if (rt.instance !== instance) return;
-      releaseInitSlot(sessionId);
       const qr = typeof rawQr === 'string' ? rawQr : String(rawQr ?? '');
-      rt.consecutiveInitFailures = 0;
-      rt.isInitializing = false;
-      rt.hasAuthenticated = false;
-      rt.isReady = false;
-      rt.status = 'qr';
-      if (sessionId === activeSessionId && waEngine.qrcodeTerminal) {
-        waEngine.qrcodeTerminal.generate(qr, { small: true });
-      }
-      try {
-        rt.qrCodeUrl = await QRCode.toDataURL(qr, {
-          width: 280,
-          margin: 2,
-          errorCorrectionLevel: 'L',
-        });
-        if (sessionId === activeSessionId) {
-          syncActiveSessionPointers();
-          io.emit('qr_code', { qrCodeUrl: rt.qrCodeUrl, sessionId });
-        }
-        io.emit('session_qr', { sessionId, qrCodeUrl: rt.qrCodeUrl });
-        broadcastSessionsUpdate();
-      } catch (qrErr: unknown) {
-        const msg = qrErr instanceof Error ? qrErr.message : String(qrErr);
-        console.error(`[${sessionId}] Gagal membuat gambar QR lokal:`, msg);
-      }
+      await emitQrString(qr, 'wwebjs');
     });
 
     instance.on('code', (rawCode: unknown) => {
@@ -3328,11 +3422,15 @@ async function startServer() {
       const code = String(rawCode || '').trim();
       if (!code) return;
       rt.pairingCode = code;
+      rt.pairingPending = false;
+      rt.pairingWatchdogRepairing = false;
+      if (!rt.pairingRequestedAt) rt.pairingRequestedAt = Date.now();
       if (sessionId === activeSessionId) {
         syncActiveSessionPointers();
         io.emit('pairing_code', {
           code,
           phoneNumber: rt.pairingPhone,
+          pairingRequestedAt: rt.pairingRequestedAt,
           sessionId,
         });
       }
@@ -3340,6 +3438,7 @@ async function startServer() {
         sessionId,
         code,
         phoneNumber: rt.pairingPhone,
+        pairingRequestedAt: rt.pairingRequestedAt,
       });
       broadcastSessionsUpdate();
     });
@@ -3370,6 +3469,9 @@ async function startServer() {
       rt.qrCodeUrl = null;
       rt.pairingCode = null;
       rt.pairingPhone = null;
+      rt.pairingRequestedAt = 0;
+      rt.pairingPending = false;
+      rt.pairingWatchdogRepairing = false;
       rt.isInitializing = true;
       rt.hasAuthenticated = true;
       rt.initStartedAt = Date.now();
@@ -3388,7 +3490,11 @@ async function startServer() {
 
     instance.on('ready', () => {
       if (rt.instance !== instance) return;
+      clearInterval(bootMonitorTimer);
       releaseInitSlot(sessionId);
+      if (cdpSessionRef && typeof cdpSessionRef.send === 'function') {
+        cdpSessionRef.send('Network.setBlockedURLs', { urls: [] }).catch(() => {});
+      }
       const phoneRaw = String(instance.info?.wid?.user || '').replace(/[^0-9]/g, '');
       const pushnameRaw = typeof instance.info?.pushname === 'string' ? instance.info.pushname.trim().slice(0, 64) : '';
       rt.consecutiveInitFailures = 0;
@@ -3401,6 +3507,9 @@ async function startServer() {
       rt.qrCodeUrl = null;
       rt.pairingCode = null;
       rt.pairingPhone = null;
+      rt.pairingRequestedAt = 0;
+      rt.pairingPending = false;
+      rt.pairingWatchdogRepairing = false;
       rt.status = 'ready';
       rt.lastFailedAt = 0;
       meta.everConnected = true;
@@ -3438,6 +3547,7 @@ async function startServer() {
 
     instance.on('auth_failure', async (rawMsg: unknown) => {
       if (rt.instance !== instance) return;
+      clearInterval(bootMonitorTimer);
       releaseInitSlot(sessionId);
       const msg = String(rawMsg || 'Autentikasi gagal');
       console.error(`[${sessionId}] Autentikasi WhatsApp gagal:`, msg);
@@ -3456,6 +3566,9 @@ async function startServer() {
       rt.qrCodeUrl = null;
       rt.pairingCode = null;
       rt.pairingPhone = null;
+      rt.pairingRequestedAt = 0;
+      rt.pairingPending = false;
+      rt.pairingWatchdogRepairing = false;
       rt.status = 'auth_failure';
       rt.lastFailedAt = Date.now();
       meta.lastDisconnectedAt = Date.now();
@@ -3480,6 +3593,7 @@ async function startServer() {
 
     instance.on('disconnected', async (rawReason: unknown) => {
       if (rt.instance !== instance) return;
+      clearInterval(bootMonitorTimer);
       const reason = String(rawReason || 'Terputus');
       const isLogout = /LOGOUT/i.test(reason);
       const wasActive = sessionId === activeSessionId;
@@ -3504,6 +3618,9 @@ async function startServer() {
       rt.qrCodeUrl = null;
       rt.pairingCode = null;
       rt.pairingPhone = null;
+      rt.pairingRequestedAt = 0;
+      rt.pairingPending = false;
+      rt.pairingWatchdogRepairing = false;
       rt.status = 'disconnected';
       rt.lastFailedAt = Date.now();
       meta.lastDisconnectedAt = Date.now();
@@ -4538,9 +4655,11 @@ async function startServer() {
         sessionId: activeSessionId,
       });
       if (latestPairingCode) {
+        const activeRt = sessionRuntimes.get(activeSessionId);
         targetSocket.emit('pairing_code', {
           code: latestPairingCode,
           phoneNumber: latestPairingPhone,
+          pairingRequestedAt: activeRt?.pairingRequestedAt || null,
           sessionId: activeSessionId,
         });
       }
@@ -4794,96 +4913,377 @@ async function startServer() {
     res.sendFile(resolved);
   });
 
+  async function repairPairingBridge(instance: WhatsAppClientInstance): Promise<boolean> {
+    if (!instance?.pupPage || isPupPageDetached(instance)) return false;
+    try {
+      const ok = await withTimeout(
+        instance.pupPage.evaluate(() => {
+          const w = window as unknown as {
+            AuthStore?: Record<string, unknown>;
+            require?: (mod: string) => unknown;
+            webpackChunkwhatsapp_web_client?: unknown[];
+          };
+          const authStore = (w.AuthStore && typeof w.AuthStore === 'object' ? w.AuthStore : {}) as Record<string, unknown>;
+          w.AuthStore = authStore;
+
+          const hasValidLinkUtils = (obj: unknown): boolean => {
+            if (!obj || typeof obj !== 'object') return false;
+            const rec = obj as Record<string, unknown>;
+            return typeof rec.setPairingType === 'function';
+          };
+
+          if (hasValidLinkUtils(authStore.PairingCodeLinkUtils)) {
+            return true;
+          }
+
+          const tryReq = (name: string): unknown => {
+            try {
+              return typeof w.require === 'function' ? w.require(name) : null;
+            } catch {
+              return null;
+            }
+          };
+
+          const moduleNames = [
+            'WAWebAltDeviceLinkingApi',
+            'WAWebLinkDevicePairingCodeUtils',
+            'WAWebCompanionRegUtils',
+            'WAWebCompanionRegClientUtils',
+          ];
+          for (const modName of moduleNames) {
+            const m = tryReq(modName) as Record<string, unknown> | null;
+            if (hasValidLinkUtils(m)) {
+              authStore.PairingCodeLinkUtils = m;
+              break;
+            }
+            if (m && typeof m === 'object') {
+              for (const k of Object.keys(m)) {
+                if (hasValidLinkUtils(m[k])) {
+                  authStore.PairingCodeLinkUtils = m[k];
+                  break;
+                }
+              }
+            }
+            if (hasValidLinkUtils(authStore.PairingCodeLinkUtils)) break;
+          }
+
+          if (!hasValidLinkUtils(authStore.PairingCodeLinkUtils) && Array.isArray(w.webpackChunkwhatsapp_web_client)) {
+            try {
+              let mods: Array<{ exports?: unknown }> = [];
+              w.webpackChunkwhatsapp_web_client.push([
+                [`__wantap_pair_${Date.now()}`],
+                {},
+                (r: unknown) => {
+                  const req = r as { c?: Record<string, { exports?: unknown }> } | null;
+                  if (req?.c && typeof req.c === 'object') {
+                    mods = Object.values(req.c);
+                  }
+                },
+              ]);
+              for (let i = 0; i < mods.length; i += 1) {
+                const exp = mods[i]?.exports as Record<string, unknown> | undefined;
+                if (!exp || typeof exp !== 'object') continue;
+                if (hasValidLinkUtils(exp)) {
+                  authStore.PairingCodeLinkUtils = exp;
+                  break;
+                }
+                if (exp.default && hasValidLinkUtils(exp.default)) {
+                  authStore.PairingCodeLinkUtils = exp.default;
+                  break;
+                }
+              }
+            } catch {
+              // abaikan error webpack push
+            }
+          }
+
+          if (!authStore.AppState) {
+            const sockMod = tryReq('WAWebSocketModel') as Record<string, unknown> | null;
+            if (sockMod?.Socket) authStore.AppState = sockMod.Socket;
+          }
+          if (!authStore.Cmd) {
+            const cmdMod = tryReq('WAWebCmd') as Record<string, unknown> | null;
+            if (cmdMod?.Cmd) authStore.Cmd = cmdMod.Cmd;
+          }
+          if (!authStore.Conn) {
+            const connMod = tryReq('WAWebConnModel') as Record<string, unknown> | null;
+            if (connMod?.Conn) authStore.Conn = connMod.Conn;
+          }
+          if (!authStore.OfflineMessageHandler) {
+            const offMod = tryReq('WAWebOfflineMsgHandler') as Record<string, unknown> | null;
+            if (offMod?.OfflineMessageHandler) authStore.OfflineMessageHandler = offMod.OfflineMessageHandler;
+          }
+
+          return hasValidLinkUtils(authStore.PairingCodeLinkUtils);
+        }),
+        4500,
+        'repairPairingBridge',
+      );
+      return Boolean(ok);
+    } catch {
+      return false;
+    }
+  }
+
+  async function requestPairingCodeViaDom(instance: WhatsAppClientInstance, cleanedDigits: string): Promise<string> {
+    const page = instance.pupPage;
+    if (!page || isPupPageDetached(instance)) {
+      throw new Error('Halaman WhatsApp Web terputus.');
+    }
+    // 1. Klik tombol "Link with phone number" / "Tautkan dengan nomor telepon" bila masih di halaman QR
+    await withTimeout(
+      page.evaluate(() => {
+        const candidates = Array.from(document.querySelectorAll('button, [role="button"], span[role="button"], a'));
+        const target = candidates.find((el) => {
+          const txt = (el.textContent || '').trim().toLowerCase();
+          return (
+            txt.includes('link with phone number') ||
+            txt.includes('tautkan dengan nomor telepon') ||
+            txt.includes('phone number instead')
+          );
+        }) as HTMLElement | undefined;
+        if (target) target.click();
+      }),
+      3500,
+      'dom.clickLinkWithPhone',
+    );
+
+    // 2. Tunggu kolom input nomor telepon muncul
+    let foundInput = false;
+    for (let i = 0; i < 20; i += 1) {
+      const ok = await page.evaluate(() => {
+        const inp = document.querySelector(
+          'input[aria-label*="phone" i], input[aria-label*="telepon" i], input[type="tel"], input[type="text"]',
+        ) as HTMLInputElement | null;
+        if (!inp) return false;
+        inp.focus();
+        inp.select?.();
+        return true;
+      });
+      if (ok) {
+        foundInput = true;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    if (!foundInput) {
+      throw new Error('Kolom input nomor telepon WhatsApp Web belum tersedia.');
+    }
+
+    // 3. Kosongkan lalu isi nomor lengkap (+cleanedDigits)
+    await page.evaluate((digits: string) => {
+      const inp = document.querySelector(
+        'input[aria-label*="phone" i], input[aria-label*="telepon" i], input[type="tel"], input[type="text"]',
+      ) as HTMLInputElement | null;
+      if (!inp) return;
+      const proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+      proto?.set?.call(inp, '');
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      proto?.set?.call(inp, `+${digits}`);
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    }, cleanedDigits);
+
+    await new Promise((r) => setTimeout(r, 250));
+    await page.evaluate(() => {
+      const buttons = Array.from(document.querySelectorAll('button, [role="button"]')) as HTMLElement[];
+      const nextBtn = buttons.find((el) => {
+        const txt = (el.textContent || '').trim().toLowerCase();
+        return txt === 'next' || txt === 'lanjut' || txt === 'lanjutkan' || txt === 'continue';
+      });
+      if (nextBtn) nextBtn.click();
+    });
+
+    // 4. Tunggu kode 8 karakter muncul pada layar
+    for (let i = 0; i < 35; i += 1) {
+      const extracted = await page.evaluate(() => {
+        const attrEl = document.querySelector('[data-link-code]');
+        if (attrEl) {
+          const v = String(attrEl.getAttribute('data-link-code') || '').replace(/[^A-Za-z0-9]/g, '');
+          if (v.length === 8) return v;
+        }
+        const wrap =
+          document.querySelector('[data-testid*="link-with-phone-number-code" i]') ||
+          document.querySelector('[aria-label*="Enter code on phone" i]') ||
+          document.querySelector('[aria-label*="Masukkan kode" i]');
+        if (wrap) {
+          const raw = (wrap.textContent || '').replace(/[^A-Za-z0-9]/g, '');
+          if (raw.length === 8) return raw;
+        }
+        const charNodes = Array.from(document.querySelectorAll('div[aria-hidden="true"], span[aria-hidden="true"], div, span'))
+          .map((el) => (el.children.length === 0 ? (el.textContent || '').trim() : ''))
+          .filter((t) => /^[A-Z0-9]$/.test(t));
+        if (charNodes.length >= 8) {
+          return charNodes.slice(0, 8).join('');
+        }
+        return '';
+      });
+      if (extracted && extracted.length >= 8) {
+        return extracted.slice(0, 8).toUpperCase();
+      }
+      await new Promise((r) => setTimeout(r, 450));
+    }
+    throw new Error('Kode tautan nomor HP tidak muncul dari WhatsApp Web.');
+  }
+
+  async function requestPairingCodeForSession(
+    sessionId: SessionId,
+    rawPhoneInput: unknown,
+    { targetSocket = null, forceRefresh = false }: { targetSocket?: Socket | null; forceRefresh?: boolean } = {},
+  ) {
+    const emitErr = (msg: string) => {
+      if (targetSocket) {
+        targetSocket.emit('pairing_code_error', { message: msg, sessionId });
+        targetSocket.emit('session_pairing_error', { sessionId, message: msg });
+      } else {
+        io.emit('pairing_code_error', { message: msg, sessionId });
+        io.emit('session_pairing_error', { sessionId, message: msg });
+      }
+    };
+
+    if (!engineAvailable) {
+      emitErr(ENGINE_UNAVAILABLE_MSG);
+      return;
+    }
+    const rt = sessionRuntimes.get(sessionId);
+    const meta = sessionMetaMap.get(sessionId);
+    if (!rt || !meta) {
+      emitErr('Sesi tidak valid.');
+      return;
+    }
+    if (rt.isReady) {
+      emitErr(`${meta.label} sudah terhubung.`);
+      return;
+    }
+    const rawPhone = typeof rawPhoneInput === 'string' ? rawPhoneInput.trim() : String(rt.pairingPhone || '');
+    const cleanedDigits = cleanAndFormatNumber(rawPhone);
+    if (!cleanedDigits || !/^[1-9][0-9]{6,16}$/.test(cleanedDigits)) {
+      emitErr('Format nomor HP tidak valid. Sertakan kode negara, contoh: +6281234567890 atau 081234567890.');
+      return;
+    }
+
+    rt.pairingPhone = cleanedDigits;
+    rt.pairingPending = true;
+    rt.pairingRequestedAt = Date.now();
+    if (forceRefresh) {
+      rt.pairingCode = null;
+    }
+    if (sessionId === activeSessionId) syncActiveSessionPointers();
+    broadcastSessionsUpdate();
+
+    try {
+      const pairingExpiredOrStuck =
+        forceRefresh &&
+        (!rt.instance ||
+          isPupPageDetached(rt.instance) ||
+          (rt.isInitializing && !rt.qrCodeUrl && rt.initStartedAt > 0 && Date.now() - rt.initStartedAt > 45000));
+
+      if (pairingExpiredOrStuck) {
+        cleanStaleBrowserLocks(sessionId);
+        await initializeSessionClient(sessionId, { forceRestart: true, priority: true });
+      } else if (!rt.instance && !rt.isInitializing) {
+        initializeSessionClient(sessionId, { priority: true }).catch(() => {});
+      }
+
+      // Tunggu lebih sabar hingga 120 detik (jaringan lelet sekalipun tetap diberi kesempatan)
+      const deadline = Date.now() + 120000;
+      while (Date.now() < deadline) {
+        if (rt.isReady) {
+          rt.pairingPending = false;
+          rt.pairingRequestedAt = 0;
+          broadcastSessionsUpdate();
+          emitErr(`${meta.label} sudah terhubung.`);
+          return;
+        }
+        if (rt.instance && rt.instance.pupPage && !isPupPageDetached(rt.instance) && (rt.status === 'qr' || rt.qrCodeUrl)) {
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 450));
+      }
+
+      if (!rt.instance || !rt.instance.pupPage || isPupPageDetached(rt.instance)) {
+        throw new Error('Halaman WhatsApp Web belum siap. Klik Segarkan Kode atau tunggu koneksi stabil.');
+      }
+
+      // Pulihkan AuthStore.PairingCodeLinkUtils agar tidak error setPairingType undefined
+      let bridgeReady = await repairPairingBridge(rt.instance);
+      if (!bridgeReady) {
+        for (let attempt = 0; attempt < 8 && !bridgeReady; attempt += 1) {
+          await new Promise((r) => setTimeout(r, 600));
+          if (!rt.instance) break;
+          bridgeReady = await repairPairingBridge(rt.instance);
+        }
+      }
+
+      let code = '';
+      if (typeof rt.instance.requestPairingCode === 'function' && bridgeReady) {
+        try {
+          const codeRaw = await withTimeout(
+            rt.instance.requestPairingCode(cleanedDigits, true),
+            45000,
+            'requestPairingCode',
+          );
+          code = String(codeRaw || '').trim();
+        } catch (pairApiErr: unknown) {
+          const apiMsg = pairApiErr instanceof Error ? pairApiErr.message : String(pairApiErr);
+          if (/setPairingType|PairingCodeLinkUtils|AuthStore/i.test(apiMsg)) {
+            console.warn(`[PAIRING][${sessionId}] Fallback ke UI WhatsApp Web karena bridge (${apiMsg})...`);
+            code = await requestPairingCodeViaDom(rt.instance, cleanedDigits);
+          } else {
+            throw pairApiErr;
+          }
+        }
+      } else {
+        console.warn(`[PAIRING][${sessionId}] Bridge PairingCodeLinkUtils tidak ditemukan, memakai fallback UI WhatsApp Web...`);
+        code = await requestPairingCodeViaDom(rt.instance, cleanedDigits);
+      }
+
+      if (!code) {
+        throw new Error('Kode pemasangan kosong dari WhatsApp.');
+      }
+      rt.pairingCode = code;
+      rt.pairingPending = false;
+      rt.pairingWatchdogRepairing = false;
+      if (!rt.pairingRequestedAt) rt.pairingRequestedAt = Date.now();
+      if (sessionId === activeSessionId) {
+        syncActiveSessionPointers();
+        io.emit('pairing_code', {
+          code,
+          phoneNumber: cleanedDigits,
+          pairingRequestedAt: rt.pairingRequestedAt,
+          sessionId,
+        });
+      }
+      io.emit('session_pairing_code', {
+        sessionId,
+        code,
+        phoneNumber: cleanedDigits,
+        pairingRequestedAt: rt.pairingRequestedAt,
+      });
+      broadcastSessionsUpdate();
+    } catch (err: unknown) {
+      rt.pairingPending = false;
+      rt.pairingWatchdogRepairing = false;
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.warn(`[PAIRING][${sessionId}] Gagal meminta kode tautan nomor HP:`, errMsg);
+      broadcastSessionsUpdate();
+      emitErr(`Gagal membuat kode WhatsApp: ${errMsg}`);
+    }
+  }
+
   io.on('connection', (socket) => {
     onlineClients.add(socket.id);
     io.emit('client_count_update', { count: onlineClients.size });
 
     emitCurrentStateToSocket(socket);
 
-    async function handleSessionPairingRequest(targetSocket: Socket, sessionId: SessionId, rawPhoneInput: unknown) {
-      if (!engineAvailable) {
-        targetSocket.emit('pairing_code_error', { message: ENGINE_UNAVAILABLE_MSG, sessionId });
-        targetSocket.emit('session_pairing_error', { sessionId, message: ENGINE_UNAVAILABLE_MSG });
-        return;
-      }
-      const rt = sessionRuntimes.get(sessionId);
-      const meta = sessionMetaMap.get(sessionId);
-      if (!rt || !meta) {
-        targetSocket.emit('session_pairing_error', { sessionId, message: 'Sesi tidak valid.' });
-        return;
-      }
-      if (rt.isReady) {
-        const msg = `${meta.label} sudah terhubung.`;
-        targetSocket.emit('pairing_code_error', { message: msg, sessionId });
-        targetSocket.emit('session_pairing_error', { sessionId, message: msg });
-        return;
-      }
-      const rawPhone = typeof rawPhoneInput === 'string' ? rawPhoneInput.trim() : '';
-      const cleanedDigits = cleanAndFormatNumber(rawPhone);
-      if (!cleanedDigits || !/^[1-9][0-9]{6,16}$/.test(cleanedDigits)) {
-        const msg =
-          'Format nomor HP tidak valid. Sertakan kode negara, contoh: +6281234567890 atau 081234567890.';
-        targetSocket.emit('pairing_code_error', { message: msg, sessionId });
-        targetSocket.emit('session_pairing_error', { sessionId, message: msg });
-        return;
-      }
-
-      try {
-        if (!rt.instance && !rt.isInitializing) {
-          initializeSessionClient(sessionId).catch(() => {});
-        }
-        const deadline = Date.now() + 25000;
-        while (Date.now() < deadline) {
-          if (rt.isReady) {
-            const msg = `${meta.label} sudah terhubung.`;
-            targetSocket.emit('pairing_code_error', { message: msg, sessionId });
-            targetSocket.emit('session_pairing_error', { sessionId, message: msg });
-            return;
-          }
-          if (rt.instance && rt.status === 'qr' && typeof rt.instance.requestPairingCode === 'function') {
-            break;
-          }
-          await new Promise((r) => setTimeout(r, 400));
-        }
-
-        if (!rt.instance || typeof rt.instance.requestPairingCode !== 'function') {
-          const msg =
-            'Versi whatsapp-web.js ini belum mendukung tautan nomor HP atau sesi belum siap. Perbarui whatsapp-web.js atau gunakan QR Code.';
-          targetSocket.emit('pairing_code_error', { message: msg, sessionId });
-          targetSocket.emit('session_pairing_error', { sessionId, message: msg });
-          return;
-        }
-        if (rt.status !== 'qr' && !rt.instance.pupPage) {
-          const msg = 'Browser WhatsApp Web belum siap menerima kode. Tunggu sebentar lalu coba lagi.';
-          targetSocket.emit('pairing_code_error', { message: msg, sessionId });
-          targetSocket.emit('session_pairing_error', { sessionId, message: msg });
-          return;
-        }
-
-        rt.pairingPhone = cleanedDigits;
-        const codeRaw = await withTimeout(
-          rt.instance.requestPairingCode(cleanedDigits, true),
-          25000,
-          'requestPairingCode',
-        );
-        const code = String(codeRaw || '').trim();
-        if (!code) {
-          throw new Error('Kode pemasangan kosong dari WhatsApp.');
-        }
-        rt.pairingCode = code;
-        if (sessionId === activeSessionId) {
-          syncActiveSessionPointers();
-          io.emit('pairing_code', { code, phoneNumber: cleanedDigits, sessionId });
-        }
-        io.emit('session_pairing_code', { sessionId, code, phoneNumber: cleanedDigits });
-        broadcastSessionsUpdate();
-      } catch (err: unknown) {
-        const errMsg = err instanceof Error ? err.message : String(err);
-        console.warn(`[PAIRING][${sessionId}] Gagal meminta kode tautan nomor HP:`, errMsg);
-        const msg = `Gagal membuat kode WhatsApp: ${errMsg}`;
-        targetSocket.emit('pairing_code_error', { message: msg, sessionId });
-        targetSocket.emit('session_pairing_error', { sessionId, message: msg });
-      }
+    async function handleSessionPairingRequest(
+      targetSocket: Socket,
+      sessionId: SessionId,
+      rawPhoneInput: unknown,
+      forceRefresh = false,
+    ) {
+      await requestPairingCodeForSession(sessionId, rawPhoneInput, { targetSocket, forceRefresh });
     }
 
     socket.on('get_sessions', () => {
@@ -4981,12 +5381,12 @@ async function startServer() {
       broadcastSessionsUpdate();
     });
 
-    socket.on('request_session_pairing_code', async (payload: { sessionId?: unknown; phoneNumber?: unknown } = {}) => {
+    socket.on('request_session_pairing_code', async (payload: { sessionId?: unknown; phoneNumber?: unknown; forceRefresh?: boolean } = {}) => {
       if (!isValidSessionId(payload.sessionId)) {
         socket.emit('session_pairing_error', { sessionId: '', message: 'ID sesi tidak valid.' });
         return;
       }
-      await handleSessionPairingRequest(socket, payload.sessionId, payload.phoneNumber);
+      await handleSessionPairingRequest(socket, payload.sessionId, payload.phoneNumber, Boolean(payload.forceRefresh));
     });
 
     socket.on('logout_session', async (payload: { sessionId?: unknown } = {}) => {
@@ -5020,6 +5420,9 @@ async function startServer() {
         rt.qrCodeUrl = null;
         rt.pairingCode = null;
         rt.pairingPhone = null;
+        rt.pairingRequestedAt = 0;
+        rt.pairingPending = false;
+        rt.pairingWatchdogRepairing = false;
         rt.status = 'disconnected';
         rt.profilePicCache.clear();
         rt.messageAckMetaMap.clear();
@@ -5069,6 +5472,9 @@ async function startServer() {
         rt.qrCodeUrl = null;
         rt.pairingCode = null;
         rt.pairingPhone = null;
+        rt.pairingRequestedAt = 0;
+        rt.pairingPending = false;
+        rt.pairingWatchdogRepairing = false;
         rt.status = engineAvailable ? 'idle' : 'disconnected';
         rt.consecutiveInitFailures = 0;
         rt.lastFailedAt = 0;
@@ -5138,9 +5544,9 @@ async function startServer() {
       }
     });
 
-    socket.on('request_pairing_code', async (payload: { phoneNumber?: unknown; sessionId?: unknown } = {}) => {
+    socket.on('request_pairing_code', async (payload: { phoneNumber?: unknown; sessionId?: unknown; forceRefresh?: boolean } = {}) => {
       const targetId = isValidSessionId(payload.sessionId) ? payload.sessionId : activeSessionId;
-      await handleSessionPairingRequest(socket, targetId, payload.phoneNumber);
+      await handleSessionPairingRequest(socket, targetId, payload.phoneNumber, Boolean(payload.forceRefresh));
     });
 
     socket.on('pause_scan', () => {
@@ -6730,6 +7136,9 @@ async function startServer() {
           rt.qrCodeUrl = null;
           rt.pairingCode = null;
           rt.pairingPhone = null;
+          rt.pairingRequestedAt = 0;
+          rt.pairingPending = false;
+          rt.pairingWatchdogRepairing = false;
           rt.status = 'disconnected';
           meta.everConnected = false;
           meta.phoneDigits = null;
@@ -6785,6 +7194,9 @@ async function startServer() {
         rt.qrCodeUrl = null;
         rt.pairingCode = null;
         rt.pairingPhone = null;
+        rt.pairingRequestedAt = 0;
+        rt.pairingPending = false;
+        rt.pairingWatchdogRepairing = false;
         rt.status = 'disconnected';
         rt.consecutiveInitFailures = 0;
         meta.everConnected = false;
@@ -6956,6 +7368,28 @@ async function startServer() {
             continue;
           }
 
+          // Watchdog tautan kode nomor HP >5 menit (300 detik): perbaiki & minta ulang kode baru otomatis
+          if (
+            !sRt.isReady &&
+            !sRt.hasAuthenticated &&
+            !sRt.pairingWatchdogRepairing &&
+            sRt.pairingPhone &&
+            sRt.pairingRequestedAt > 0 &&
+            (sRt.pairingPending || Boolean(sRt.pairingCode)) &&
+            now - sRt.pairingRequestedAt > 300000
+          ) {
+            sRt.pairingWatchdogRepairing = true;
+            serverStats.watchdogRepairs += 1;
+            console.warn(
+              `[WATCHDOG] Tautan kode nomor HP ${sid} melewati >5 menit (${Math.round((now - sRt.pairingRequestedAt) / 1000)}d). Memperbaiki & menyegarkan otomatis...`,
+            );
+            cleanStaleBrowserLocks(sid);
+            void requestPairingCodeForSession(sid, sRt.pairingPhone, { forceRefresh: true }).finally(() => {
+              sRt.pairingWatchdogRepairing = false;
+            });
+            continue;
+          }
+
           // Reconnect otomatis untuk sesi aktif atau sesi tersimpan (status idle maupun disconnected)
           if (
             !sRt.isReady &&
@@ -7038,17 +7472,27 @@ async function startServer() {
         console.error('Error inisialisasi awal WhatsApp:', msg);
         scheduleSessionReconnect(activeSessionId, 3000);
       });
-      // Pulihkan juga seluruh sesi lain yang pernah tertaut di disk secara otomatis tanpa menunggu diklik
-      for (const sid of SESSION_IDS) {
-        if (sid === activeSessionId) continue;
+      // Pulihkan juga seluruh sesi lain yang pernah tertaut setelah sesi aktif mendapat giliran awal (hindari rebutan bandwidth di jaringan lambat)
+      const savedSecondary = SESSION_IDS.filter((sid) => {
+        if (sid === activeSessionId) return false;
         const sMeta = sessionMetaMap.get(sid);
-        if (sMeta && (sMeta.everConnected || hasSavedAuthDir(sid)) && hasSavedAuthDir(sid)) {
-          console.log(`[BOOT] Memulihkan otomatis sesi tertaut: ${sid} (${sMeta.label})`);
-          initializeSessionClient(sid, { priority: false }).catch((err: unknown) => {
-            const msg = err instanceof Error ? err.message : String(err);
-            console.warn(`[BOOT][${sid}] Gagal memulihkan sesi tertaut:`, msg);
-          });
-        }
+        return Boolean(sMeta && (sMeta.everConnected || hasSavedAuthDir(sid)) && hasSavedAuthDir(sid));
+      });
+      if (savedSecondary.length > 0) {
+        const secondaryTimer = setTimeout(() => {
+          for (const sid of savedSecondary) {
+            const sMeta = sessionMetaMap.get(sid);
+            const sRt = sessionRuntimes.get(sid);
+            if (sMeta && sRt && !sRt.isReady && !sRt.isInitializing) {
+              console.log(`[BOOT] Memulihkan otomatis sesi tertaut: ${sid} (${sMeta.label})`);
+              initializeSessionClient(sid, { priority: false }).catch((err: unknown) => {
+                const msg = err instanceof Error ? err.message : String(err);
+                console.warn(`[BOOT][${sid}] Gagal memulihkan sesi tertaut:`, msg);
+              });
+            }
+          }
+        }, 2500);
+        if (typeof secondaryTimer.unref === 'function') secondaryTimer.unref();
       }
     } else {
       console.log(

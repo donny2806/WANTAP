@@ -109,6 +109,8 @@ interface SessionSnapshot {
   qrCodeUrl: string | null;
   pairingCode: string | null;
   pairingPhone: string | null;
+  pairingRequestedAt?: number | null;
+  pairingLoading?: boolean;
   latencyMs?: number | null;
   pingCheckedAt?: number | null;
 }
@@ -438,6 +440,8 @@ export default function App() {
   const [pairingCode, setPairingCode] = useState<string | null>(null);
   const [pairingLoading, setPairingLoading] = useState(false);
   const [pairingError, setPairingError] = useState('');
+  const [pairingRequestedAt, setPairingRequestedAt] = useState<number | null>(null);
+  const [pairingClockNow, setPairingClockNow] = useState<number>(() => Date.now());
   const [statusMessage, setStatusMessage] = useState('Menghubungkan ke server Socket.IO...');
 
   // Global scan state
@@ -1008,12 +1012,17 @@ export default function App() {
       );
     });
 
-    socket.on('pairing_code', (data: { code?: string; phoneNumber?: string }) => {
+    socket.on('pairing_code', (data: { code?: string; phoneNumber?: string; pairingRequestedAt?: number | null }) => {
       setPairingLoading(false);
       setPairingError('');
       const cleanCode = String(data?.code || '').trim();
       if (cleanCode) {
         setPairingCode(cleanCode);
+        setPairingRequestedAt(
+          typeof data?.pairingRequestedAt === 'number' && data.pairingRequestedAt > 0
+            ? data.pairingRequestedAt
+            : Date.now(),
+        );
         setLinkMethod('phone');
       }
     });
@@ -1026,6 +1035,10 @@ export default function App() {
     socket.on(
       'sessions_update',
       (data: { activeSessionId?: string; sessions?: SessionSnapshot[] }) => {
+        const nextActiveId =
+          typeof data?.activeSessionId === 'string' && data.activeSessionId
+            ? data.activeSessionId
+            : activeSessionId;
         if (typeof data?.activeSessionId === 'string' && data.activeSessionId) {
           setActiveSessionId(data.activeSessionId);
         }
@@ -1036,6 +1049,14 @@ export default function App() {
               qrCodeUrl: getSafeQrSrc(s?.qrCodeUrl),
             })),
           );
+          const activeSnap = data.sessions.find((s) => s.id === nextActiveId);
+          if (activeSnap) {
+            if (typeof activeSnap.pairingRequestedAt === 'number' && activeSnap.pairingRequestedAt > 0) {
+              setPairingRequestedAt(activeSnap.pairingRequestedAt);
+            } else if (activeSnap.isReady) {
+              setPairingRequestedAt(null);
+            }
+          }
         }
         setPingRefreshing(false);
       },
@@ -1095,17 +1116,26 @@ export default function App() {
 
     socket.on(
       'session_pairing_code',
-      (data: { sessionId?: string; code?: string; phoneNumber?: string }) => {
+      (data: { sessionId?: string; code?: string; phoneNumber?: string; pairingRequestedAt?: number | null }) => {
         const sid = String(data?.sessionId || '');
         if (!sid) return;
         const cleanCode = String(data?.code || '').trim();
+        const reqTs =
+          typeof data?.pairingRequestedAt === 'number' && data.pairingRequestedAt > 0
+            ? data.pairingRequestedAt
+            : Date.now();
         setSessionPairLoading((prev) => ({ ...prev, [sid]: false }));
         setSessionPairError((prev) => ({ ...prev, [sid]: '' }));
         if (cleanCode) {
           setSessions((prev) =>
             prev.map((s) =>
               s.id === sid
-                ? { ...s, pairingCode: cleanCode, pairingPhone: data?.phoneNumber || s.pairingPhone }
+                ? {
+                    ...s,
+                    pairingCode: cleanCode,
+                    pairingPhone: data?.phoneNumber || s.pairingPhone,
+                    pairingRequestedAt: reqTs,
+                  }
                 : s,
             ),
           );
@@ -1142,6 +1172,7 @@ export default function App() {
       setIsWhatsAppReady(true);
       setQrCodeUrl(null);
       setPairingCode(null);
+      setPairingRequestedAt(null);
       setPairingLoading(false);
       setPairingError('');
       setConnectionLabel('Terhubung');
@@ -1153,6 +1184,7 @@ export default function App() {
       setIsWhatsAppReady(false);
       setQrCodeUrl(null);
       setPairingCode(null);
+      setPairingRequestedAt(null);
       setPairingLoading(false);
       setPairingError('');
       setIsScanActive(false);
@@ -1167,6 +1199,7 @@ export default function App() {
     socket.on('auth_failure', (data: { message?: string }) => {
       setIsWhatsAppReady(false);
       setPairingCode(null);
+      setPairingRequestedAt(null);
       setPairingLoading(false);
       setIsScanActive(false);
       setActiveScanType(null);
@@ -2195,8 +2228,25 @@ export default function App() {
     setSessionLabelDraft('');
   };
 
-  const handleRequestSessionPairing = (sessionId: string) => {
-    const raw = (sessionPairPhones[sessionId] || '').trim();
+  const hasAnyActivePairingClock =
+    pairingLoading ||
+    Boolean(pairingCode) ||
+    Boolean(pairingRequestedAt) ||
+    Object.values(sessionPairLoading).some(Boolean) ||
+    sessions.some((s) => !s.isReady && Boolean(s.pairingCode || s.pairingRequestedAt || s.pairingLoading));
+
+  useEffect(() => {
+    if (!hasAnyActivePairingClock) return;
+    setPairingClockNow(Date.now());
+    const id = window.setInterval(() => {
+      setPairingClockNow(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [hasAnyActivePairingClock]);
+
+  const handleRequestSessionPairing = (sessionId: string, forceRefresh = false) => {
+    const sess = sessions.find((s) => s.id === sessionId);
+    const raw = (sessionPairPhones[sessionId] || sess?.pairingPhone || '').trim();
     const cleaned = cleanAndFormatNumber(raw);
     if (!cleaned || !/^[1-9][0-9]{6,16}$/.test(cleaned)) {
       setSessionPairError((prev) => ({ ...prev, [sessionId]: t.pairingInvalidPhone }));
@@ -2208,6 +2258,7 @@ export default function App() {
     socketRef.current.emit('request_session_pairing_code', {
       sessionId,
       phoneNumber: raw,
+      forceRefresh,
     });
   };
 
@@ -2333,6 +2384,8 @@ export default function App() {
             qrCodeUrl: null,
             pairingCode: null,
             pairingPhone: null,
+            pairingRequestedAt: null,
+            pairingLoading: false,
             latencyMs: null,
             pingCheckedAt: null,
           }));
@@ -3494,6 +3547,7 @@ export default function App() {
                             }
                             setPairingError('');
                             setPairingLoading(true);
+                            setPairingRequestedAt(Date.now());
                             socketRef.current?.emit('request_pairing_code', { phoneNumber: pairingPhone.trim() });
                           }}
                           className="shrink-0 whitespace-nowrap rounded-lg bg-[#00ff66] px-3 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:cursor-not-allowed disabled:opacity-45"
@@ -3501,6 +3555,63 @@ export default function App() {
                           {pairingLoading ? t.pairingGettingCode : t.pairingGetCode}
                         </button>
                       </div>
+
+                      {(() => {
+                        const activePairPhone = (pairingPhone || activeSessionObj?.pairingPhone || '').trim();
+                        const hasPairPhone = activePairPhone.replace(/[^0-9]/g, '').length >= 7;
+                        const pairElapsedSec = pairingRequestedAt
+                          ? Math.max(0, Math.floor((pairingClockNow - pairingRequestedAt) / 1000))
+                          : 0;
+                        const isOver5Min = Boolean(pairingRequestedAt && pairElapsedSec >= 300);
+                        return (
+                          <>
+                            {(hasPairPhone || Boolean(pairingCode)) && (
+                              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                                <button
+                                  type="button"
+                                  disabled={!isSocketConnected || engineAvailable === false || pairingLoading || !hasPairPhone}
+                                  onClick={() => {
+                                    const digits = activePairPhone.replace(/[^0-9]/g, '');
+                                    if (digits.length < 7 || digits.length > 16) {
+                                      setPairingError(t.pairingInvalidPhone);
+                                      return;
+                                    }
+                                    setPairingError('');
+                                    setPairingLoading(true);
+                                    setPairingRequestedAt(Date.now());
+                                    socketRef.current?.emit('request_pairing_code', {
+                                      phoneNumber: activePairPhone,
+                                      forceRefresh: true,
+                                    });
+                                  }}
+                                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                                    isOver5Min
+                                      ? 'border-amber-400 bg-amber-950/70 text-amber-200 hover:bg-amber-900/70'
+                                      : 'border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66] hover:text-[#ecfdf5]'
+                                  }`}
+                                >
+                                  <RefreshCw className={`h-3 w-3 ${pairingLoading ? 'animate-spin' : ''}`} />
+                                  {pairingLoading ? t.pairingRefreshingCode : t.pairingRefreshCode}
+                                </button>
+                                {pairingRequestedAt && (
+                                  <span
+                                    className={`text-[10.5px] font-mono tabular-nums ${
+                                      isOver5Min ? 'text-amber-300 font-semibold' : 'text-[#6ee7a0]/75'
+                                    }`}
+                                  >
+                                    {t.pairingTimerLabel(pairElapsedSec)}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {isOver5Min && (
+                              <p className="mt-1.5 rounded-md border border-amber-500/40 bg-amber-950/45 px-2.5 py-1.5 text-[10.5px] leading-snug text-amber-200">
+                                {t.pairingOver5MinHint}
+                              </p>
+                            )}
+                          </>
+                        );
+                      })()}
 
                       {engineAvailable === false && (
                         <p className="mt-2 text-[11px] text-amber-300/90">{t.pairingNeedLocalHint}</p>
@@ -6482,7 +6593,7 @@ export default function App() {
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {(sessions.length > 0
                   ? sessions
-                  : [1, 2, 3, 4, 5, 6].map((n) => ({
+                  : ([1, 2, 3, 4, 5, 6].map((n): SessionSnapshot => ({
                       id: `session-${n}`,
                       slot: n,
                       label: t.sessionSlotLabel(n),
@@ -6500,7 +6611,11 @@ export default function App() {
                       qrCodeUrl: null,
                       pairingCode: null,
                       pairingPhone: null,
-                    }))
+                      pairingRequestedAt: null,
+                      pairingLoading: false,
+                      latencyMs: null,
+                      pingCheckedAt: null,
+                    })))
                 ).map((s) => {
                   const statusInfo = getSessionStatusInfo(s);
                   const pingInfo = getPingBadgeInfo(s);
@@ -6667,27 +6782,56 @@ export default function App() {
                                 placeholder={t.pairingPhonePlaceholder}
                                 className="matrix-input w-full rounded-md px-2.5 py-2 text-xs tabular-nums"
                               />
-                              <button
-                                type="button"
-                                disabled={!isSocketConnected || pairLoadingVal || engineAvailable === false}
-                                onClick={() => handleRequestSessionPairing(s.id)}
-                                className="w-full inline-flex items-center justify-center gap-1.5 rounded-md bg-[#00ff66] px-3 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:opacity-40"
-                              >
-                                {pairLoadingVal ? (
-                                  <>
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                    {t.pairingGettingCode}
-                                  </>
-                                ) : (
-                                  t.pairingGetCode
+                              <div className="flex flex-wrap gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={!isSocketConnected || pairLoadingVal || engineAvailable === false}
+                                  onClick={() => handleRequestSessionPairing(s.id, false)}
+                                  className="flex-1 min-w-[125px] inline-flex items-center justify-center gap-1.5 rounded-md bg-[#00ff66] px-2.5 py-2 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:opacity-40"
+                                >
+                                  {pairLoadingVal ? (
+                                    <>
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                      {t.pairingGettingCode}
+                                    </>
+                                  ) : (
+                                    t.pairingGetCode
+                                  )}
+                                </button>
+                                {(pairPhoneVal.replace(/[^0-9]/g, '').length >= 7 || Boolean(s.pairingCode)) && (
+                                  <button
+                                    type="button"
+                                    disabled={!isSocketConnected || pairLoadingVal || engineAvailable === false}
+                                    onClick={() => handleRequestSessionPairing(s.id, true)}
+                                    className={`inline-flex items-center justify-center gap-1 rounded-md border px-2.5 py-2 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
+                                      s.pairingRequestedAt && pairingClockNow - s.pairingRequestedAt >= 300000
+                                        ? 'border-amber-400 bg-amber-950/70 text-amber-200 hover:bg-amber-900/70'
+                                        : 'border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]'
+                                    }`}
+                                  >
+                                    <RefreshCw className={`h-3 w-3 ${pairLoadingVal ? 'animate-spin' : ''}`} />
+                                    {pairLoadingVal ? t.pairingRefreshingCode : t.pairingRefreshCode}
+                                  </button>
                                 )}
-                              </button>
+                              </div>
+                              {s.pairingRequestedAt && pairingClockNow - s.pairingRequestedAt >= 300000 && (
+                                <p className="rounded border border-amber-500/40 bg-amber-950/45 px-2 py-1 text-[10.5px] leading-snug text-amber-200">
+                                  {t.pairingOver5MinHint}
+                                </p>
+                              )}
                               {pairErrVal && (
                                 <p className="text-[11px] text-red-400">{pairErrVal}</p>
                               )}
                               {s.pairingCode && (
                                 <div className="rounded-md border border-[#00ff66]/50 bg-[#07180b] p-2.5 text-center space-y-1">
-                                  <div className="text-[10px] text-[#a7f3d0]">{t.pairingCodeLabel}</div>
+                                  <div className="flex items-center justify-between gap-2 text-[10px] text-[#a7f3d0]">
+                                    <span>{t.pairingCodeLabel}</span>
+                                    {s.pairingRequestedAt && (
+                                      <span className="font-mono tabular-nums text-[#6ee7a0]/80">
+                                        {t.pairingTimerLabel(Math.max(0, Math.floor((pairingClockNow - s.pairingRequestedAt) / 1000)))}
+                                      </span>
+                                    )}
+                                  </div>
                                   <button
                                     type="button"
                                     onClick={() => copyText(`pair-${s.id}`, s.pairingCode || '')}

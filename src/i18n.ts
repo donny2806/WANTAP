@@ -33,6 +33,10 @@ export interface TranslationDict {
   pairingPhonePlaceholder: string;
   pairingGetCode: string;
   pairingGettingCode: string;
+  pairingRefreshCode: string;
+  pairingRefreshingCode: string;
+  pairingOver5MinHint: string;
+  pairingTimerLabel: (sec: number) => string;
   pairingCodeLabel: string;
   pairingStepsHint: string;
   pairingInvalidPhone: string;
@@ -403,6 +407,14 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     pairingPhonePlaceholder: 'Contoh: +6281234567890 atau 081234567890',
     pairingGetCode: 'Dapatkan Kode WhatsApp',
     pairingGettingCode: 'Meminta kode...',
+    pairingRefreshCode: 'Segarkan Kode Nomor HP',
+    pairingRefreshingCode: 'Menyegarkan...',
+    pairingOver5MinHint: 'Sudah >5 menit — klik Segarkan Kode Nomor HP atau tunggu watchdog memperbaiki otomatis.',
+    pairingTimerLabel: (sec) => {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `Aktif ${m}:${String(s).padStart(2, '0')}`;
+    },
     pairingCodeLabel: 'Kode Tautan Manual WhatsApp (masukkan di HP Anda)',
     pairingStepsHint: 'Buka WhatsApp di HP > Perangkat Tertaut > Tautkan Perangkat > Tautkan dengan nomor telepon saja > ketik kode 8 karakter di atas secara manual.',
     pairingInvalidPhone: 'Masukkan nomor WhatsApp yang valid (contoh: +6281234567890).',
@@ -773,6 +785,14 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     pairingPhonePlaceholder: 'Example: +6281234567890 or 081234567890',
     pairingGetCode: 'Get WhatsApp Code',
     pairingGettingCode: 'Requesting code...',
+    pairingRefreshCode: 'Refresh Phone Code',
+    pairingRefreshingCode: 'Refreshing...',
+    pairingOver5MinHint: 'Over 5 min — click Refresh Phone Code or wait for automatic watchdog recovery.',
+    pairingTimerLabel: (sec) => {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `Elapsed ${m}:${String(s).padStart(2, '0')}`;
+    },
     pairingCodeLabel: 'Manual WhatsApp Pairing Code (enter on your phone)',
     pairingStepsHint: 'Open WhatsApp on your phone > Linked Devices > Link a Device > Link with phone number instead > enter the 8-character code above manually.',
     pairingInvalidPhone: 'Enter a valid WhatsApp phone number (example: +6281234567890).',

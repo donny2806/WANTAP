@@ -429,7 +429,11 @@
               />
             </div>
             <button type="submit" class="wa-btn-primary" id="getPairBtn">Lanjut</button>
+            <button type="button" class="wa-btn-secondary hidden" id="refreshPairBtn" style="margin-top: 8px;">
+              Segarkan Kode Nomor HP
+            </button>
             <div class="wa-err" id="pairError"></div>
+            <div class="wa-status-line" id="pairStatusNote" style="margin-top: 6px; text-align: left;"></div>
           </form>
 
           <div id="pairCodeSection" class="hidden">
@@ -492,7 +496,9 @@
         const countryCode = document.getElementById('countryCode');
         const phoneInput = document.getElementById('phoneInput');
         const getPairBtn = document.getElementById('getPairBtn');
+        const refreshPairBtn = document.getElementById('refreshPairBtn');
         const pairError = document.getElementById('pairError');
+        const pairStatusNote = document.getElementById('pairStatusNote');
         const pairCodeSection = document.getElementById('pairCodeSection');
         const pairCodeBoxes = document.getElementById('pairCodeBoxes');
         const copyCodeBtn = document.getElementById('copyCodeBtn');
@@ -500,6 +506,9 @@
         const closeWindowBtn = document.getElementById('closeWindowBtn');
 
         let latestCode = '';
+        let lastPairDigits = '';
+        let pairRequestedAt = 0;
+        let pairAutoRepairTimer = null;
         let currentLabel = targetSessionId.replace('session-', 'Sesi ');
         let hasRequestedStart = false;
         let isCompleted = false;
@@ -511,6 +520,59 @@
             clearTimeout(autoRepairTimer);
             autoRepairTimer = null;
           }
+        }
+
+        function clearPairAutoRepairTimer() {
+          if (pairAutoRepairTimer) {
+            clearTimeout(pairAutoRepairTimer);
+            pairAutoRepairTimer = null;
+          }
+        }
+
+        function getNormalizedPhoneFromInputs() {
+          const cc = String(countryCode.value || '').replace(/[^0-9]/g, '');
+          let rawNum = String(phoneInput.value || '').replace(/[^0-9]/g, '');
+          if (!rawNum) return '';
+          if (cc) {
+            if (rawNum.startsWith('0')) rawNum = rawNum.slice(1);
+            if (!rawNum.startsWith(cc)) rawNum = cc + rawNum;
+          }
+          return rawNum;
+        }
+
+        function requestPairingCode(forceRefresh) {
+          pairError.textContent = '';
+          const rawNum = getNormalizedPhoneFromInputs() || lastPairDigits;
+          if (!rawNum || rawNum.length < 7) {
+            pairError.textContent = 'Masukkan nomor telepon yang valid.';
+            return;
+          }
+          lastPairDigits = rawNum;
+          pairRequestedAt = Date.now();
+          getPairBtn.disabled = true;
+          getPairBtn.textContent = 'Meminta kode...';
+          refreshPairBtn.classList.remove('hidden');
+          refreshPairBtn.disabled = true;
+          refreshPairBtn.textContent = 'Menyegarkan...';
+          pairStatusNote.style.color = '#667781';
+          pairStatusNote.textContent = forceRefresh
+            ? 'Menyegarkan kode tautan nomor HP...'
+            : 'Meminta kode tautan WhatsApp...';
+          if (forceRefresh) {
+            pairCodeSection.classList.add('hidden');
+          }
+          socket.emit('request_session_pairing_code', {
+            sessionId: targetSessionId,
+            phoneNumber: rawNum,
+            forceRefresh: Boolean(forceRefresh),
+          });
+          clearPairAutoRepairTimer();
+          pairAutoRepairTimer = setTimeout(function () {
+            if (isCompleted || !lastPairDigits) return;
+            pairStatusNote.style.color = '#b45309';
+            pairStatusNote.textContent = 'Melewati 5 menit — menyegarkan kode nomor HP secara otomatis...';
+            requestPairingCode(true);
+          }, 300000);
         }
 
         function scheduleAutoRepair() {
@@ -552,7 +614,7 @@
           qrLoadingText.textContent = text || 'Menyiapkan kode QR...';
         }
 
-        function renderPairCode(code) {
+        function renderPairCode(code, requestedAtTs) {
           const clean = String(code || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
           if (!clean) return;
           latestCode = clean.length === 8 ? clean.slice(0, 4) + '-' + clean.slice(4) : clean;
@@ -569,16 +631,41 @@
             box.textContent = clean[i];
             pairCodeBoxes.appendChild(box);
           }
+          if (typeof requestedAtTs === 'number' && requestedAtTs > 0) {
+            pairRequestedAt = requestedAtTs;
+          } else if (!pairRequestedAt) {
+            pairRequestedAt = Date.now();
+          }
           pairCodeSection.classList.remove('hidden');
+          refreshPairBtn.classList.remove('hidden');
+          refreshPairBtn.disabled = false;
+          refreshPairBtn.textContent = 'Segarkan Kode Nomor HP';
           getPairBtn.disabled = false;
           getPairBtn.textContent = 'Minta Kode Baru';
           pairError.textContent = '';
+          pairStatusNote.style.color = '#667781';
+          pairStatusNote.textContent = 'Kode siap. Jika lewat 5 menit atau kedaluwarsa, klik Segarkan Kode Nomor HP.';
         }
+
+        setInterval(function () {
+          if (isCompleted || !pairRequestedAt) return;
+          const elapsed = Math.floor((Date.now() - pairRequestedAt) / 1000);
+          if (elapsed >= 300) {
+            pairStatusNote.style.color = '#b45309';
+            pairStatusNote.textContent =
+              'Sudah >5 menit (' +
+              Math.floor(elapsed / 60) +
+              'm ' +
+              (elapsed % 60) +
+              'd) — klik Segarkan Kode Nomor HP atau tunggu perbaikan otomatis.';
+          }
+        }, 1000);
 
         function showSuccess(phoneDigits, label) {
           if (isCompleted) return;
           isCompleted = true;
           clearAutoRepairTimer();
+          clearPairAutoRepairTimer();
           qrView.classList.add('hidden');
           phoneView.style.display = 'none';
           successView.style.display = 'block';
@@ -655,24 +742,12 @@
 
         pairForm.addEventListener('submit', function (e) {
           e.preventDefault();
-          pairError.textContent = '';
-          const cc = String(countryCode.value || '').replace(/[^0-9]/g, '');
-          let rawNum = String(phoneInput.value || '').replace(/[^0-9]/g, '');
-          if (!rawNum || rawNum.length < 7) {
-            pairError.textContent = 'Masukkan nomor telepon yang valid.';
-            return;
-          }
-          if (cc) {
-            if (rawNum.startsWith('0')) rawNum = rawNum.slice(1);
-            if (!rawNum.startsWith(cc)) rawNum = cc + rawNum;
-          }
-          getPairBtn.disabled = true;
-          getPairBtn.textContent = 'Meminta kode...';
           pairCodeSection.classList.add('hidden');
-          socket.emit('request_session_pairing_code', {
-            sessionId: targetSessionId,
-            phoneNumber: rawNum,
-          });
+          requestPairingCode(false);
+        });
+
+        refreshPairBtn.addEventListener('click', function () {
+          requestPairingCode(true);
         });
 
         socket.on('connect', function () {
@@ -699,10 +774,12 @@
 
           if (data.engineAvailable === false) {
             clearAutoRepairTimer();
+            clearPairAutoRepairTimer();
             showQrLoading('Engine whatsapp-web.js belum terpasang di server ini.');
             statusLine.textContent = 'Jalankan server lokal dengan `npm run setup && npm start`.';
             refreshQrBtn.disabled = true;
             getPairBtn.disabled = true;
+            refreshPairBtn.disabled = true;
             return;
           }
 
@@ -724,8 +801,12 @@
             scheduleAutoRepair();
           }
 
+          if (target.pairingPhone && !lastPairDigits) {
+            lastPairDigits = target.pairingPhone;
+            refreshPairBtn.classList.remove('hidden');
+          }
           if (target.pairingCode) {
-            renderPairCode(target.pairingCode);
+            renderPairCode(target.pairingCode, target.pairingRequestedAt);
           }
         });
 
@@ -737,7 +818,7 @@
 
         socket.on('session_pairing_code', function (payload) {
           if (payload && payload.sessionId === targetSessionId && payload.code) {
-            renderPairCode(payload.code);
+            renderPairCode(payload.code, payload.pairingRequestedAt);
           }
         });
 
@@ -745,6 +826,9 @@
           if (!payload || (payload.sessionId && payload.sessionId !== targetSessionId)) return;
           getPairBtn.disabled = false;
           getPairBtn.textContent = 'Lanjut';
+          refreshPairBtn.classList.remove('hidden');
+          refreshPairBtn.disabled = false;
+          refreshPairBtn.textContent = 'Segarkan Kode Nomor HP';
           pairError.textContent = payload.message || 'Gagal meminta kode tautan.';
         });
 
