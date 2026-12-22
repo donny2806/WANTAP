@@ -2487,7 +2487,7 @@ async function initializeSessionClient(sessionId, { forceRestart = false, priori
 
   if (rt.isInitializing && !forceRestart) {
     const elapsed = rt.initStartedAt > 0 ? Date.now() - rt.initStartedAt : 0;
-    if (elapsed < 20000) {
+    if (elapsed < 300000) {
       console.log(`[${sessionId}] Inisialisasi klien sudah berjalan, mengabaikan duplikat.`);
       return;
     }
@@ -2604,8 +2604,8 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
   const executablePath = findLocalBrowserExecutableCached();
   const puppeteerOptions = {
     headless: true,
-    timeout: 60000,
-    protocolTimeout: 120000,
+    timeout: 120000,
+    protocolTimeout: 300000,
     defaultViewport: { width: 1024, height: 720 },
     args: launchArgs,
   };
@@ -2622,7 +2622,7 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
       clientId: authClientId,
       dataPath: SESSION_DIR,
     }),
-    authTimeoutMs: 120000,
+    authTimeoutMs: 300000,
     webVersionCache: {
       type: 'none',
     },
@@ -4122,7 +4122,7 @@ io.on('connection', (socket) => {
       !(rt && rt.qrCodeUrl) &&
       !isQueuedForInit(targetId) &&
       ((rt && rt.initStartedAt) || 0) > 0 &&
-      Date.now() - ((rt && rt.initStartedAt) || 0) > 18000;
+      Date.now() - ((rt && rt.initStartedAt) || 0) > 300000;
     await initializeSessionClient(targetId, {
       forceRestart: Boolean(payload.forceRestart || stuckInitializing),
       priority: payload.priority !== false,
@@ -4165,7 +4165,7 @@ io.on('connection', (socket) => {
       !(rt && rt.qrCodeUrl) &&
       !isQueuedForInit(sid) &&
       ((rt && rt.initStartedAt) || 0) > 0 &&
-      Date.now() - ((rt && rt.initStartedAt) || 0) > 15000;
+      Date.now() - ((rt && rt.initStartedAt) || 0) > 300000;
     if (!rt || !rt.isInitializing || stuckWithoutQr || payload.force) {
       if (stuckWithoutQr || payload.force) {
         cleanStaleBrowserLocks(sid);
@@ -5593,7 +5593,8 @@ const watchdogInterval = setInterval(() => {
       const sMeta = sessionMetaMap.get(sid);
       if (!sRt || !sMeta || sRt.intentionalLogout) continue;
 
-      const sStuckTimeoutMs = sRt.hasAuthenticated ? 180000 : 26000;
+      // Beri kesempatan inisialisasi minimal 5 menit (300 detik) sebelum watchdog menganggap macet
+      const sStuckTimeoutMs = 300000;
       if (
         sRt.isInitializing &&
         sRt.initStartedAt > 0 &&

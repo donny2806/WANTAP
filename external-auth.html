@@ -520,14 +520,14 @@
             if (isCompleted || qrImage.style.display === 'block') return;
             autoRepairAttempts += 1;
             showQrLoading('Memperbaiki otomatis & menyiapkan QR (' + autoRepairAttempts + ')...');
-            statusLine.textContent = 'QR lambat merespons — memulai ulang koneksi secara otomatis...';
+            statusLine.textContent = 'Inisialisasi melewati 5 menit — memulai ulang koneksi secara otomatis...';
             socket.emit('start_session', {
               sessionId: targetSessionId,
               forceRestart: true,
               priority: true,
             });
             scheduleAutoRepair();
-          }, 18000);
+          }, 300000);
         }
 
         sessionMetaText.textContent = currentLabel;

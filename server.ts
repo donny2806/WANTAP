@@ -3090,7 +3090,7 @@ async function startServer() {
 
     if (rt.isInitializing && !forceRestart) {
       const elapsed = rt.initStartedAt > 0 ? Date.now() - rt.initStartedAt : 0;
-      if (elapsed < 20000) {
+      if (elapsed < 300000) {
         console.log(`[${sessionId}] Inisialisasi sudah berjalan, mengabaikan permintaan duplikat.`);
         return;
       }
@@ -3220,8 +3220,8 @@ async function startServer() {
     const executablePath = findLocalBrowserExecutable();
     const puppeteerOptions: Record<string, unknown> = {
       headless: true,
-      timeout: 60000,
-      protocolTimeout: 120000,
+      timeout: 120000,
+      protocolTimeout: 300000,
       defaultViewport: { width: 1024, height: 720 },
       args: launchArgs,
     };
@@ -3234,7 +3234,7 @@ async function startServer() {
         clientId: getSessionAuthClientId(sessionId),
         dataPath: SESSION_DIR,
       }),
-      authTimeoutMs: 120000,
+      authTimeoutMs: 300000,
       webVersionCache: {
         type: 'none',
       },
@@ -4981,7 +4981,7 @@ async function startServer() {
         !rt.qrCodeUrl &&
         !isQueuedForInit(targetId) &&
         rt.initStartedAt > 0 &&
-        Date.now() - rt.initStartedAt > 18000;
+        Date.now() - rt.initStartedAt > 300000;
       await initializeSessionClient(targetId, {
         forceRestart: Boolean(payload.forceRestart || stuckInitializing),
         priority: payload.priority !== false,
@@ -5145,7 +5145,7 @@ async function startServer() {
         !rt?.hasAuthenticated &&
         !rt?.qrCodeUrl &&
         !isQueuedForInit(activeSessionId) &&
-        ((rt?.initStartedAt || 0) > 0 && Date.now() - (rt?.initStartedAt || 0) > 15000);
+        ((rt?.initStartedAt || 0) > 0 && Date.now() - (rt?.initStartedAt || 0) > 300000);
       if (!rt?.isInitializing || stuckWithoutQr || payload?.force) {
         if (stuckWithoutQr || payload?.force) {
           cleanStaleBrowserLocks(activeSessionId);
@@ -6947,8 +6947,8 @@ async function startServer() {
           const sMeta = sessionMetaMap.get(sid);
           if (!sRt || !sMeta || sRt.intentionalLogout) continue;
 
-          // Deteksi macet: 26 detik sebelum QR muncul (selama tidak sedang mengantre di initQueue), atau 180 detik pasca-scan
-          const sStuckTimeoutMs = sRt.hasAuthenticated ? 180000 : 26000;
+          // Deteksi macet: beri kesempatan inisialisasi penuh minimal 5 menit (300 detik) sebelum dianggap macet
+          const sStuckTimeoutMs = 300000;
           if (
             sRt.isInitializing &&
             sRt.initStartedAt > 0 &&
