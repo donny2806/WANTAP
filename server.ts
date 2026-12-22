@@ -185,6 +185,9 @@ interface WhatsAppPupPage {
     <T>(fn: () => T | Promise<T>): Promise<T>;
     <T, A>(fn: (arg: A) => T | Promise<T>, arg: A): Promise<T>;
   };
+  isClosed?: () => boolean;
+  mainFrame?: () => { isDetached?: () => boolean } | null;
+  on?: (event: string, listener: (...args: unknown[]) => void) => void;
 }
 
 interface WhatsAppClientInstance {
@@ -566,11 +569,60 @@ async function startServer() {
 
   let consecutiveInitFailures = 0;
 
+  const attachedPupPages = new WeakSet<object>();
+
   function isTransientPuppeteerError(err: unknown): boolean {
     const msg = err instanceof Error ? err.message : String(err ?? '');
-    return /detached Frame|Execution context was destroyed|Target closed|Session closed|Protocol error|browser has disconnected|page has been closed|frame was detached|Page crashed|Most likely the page has been closed|Evaluation failed|Runtime\.callFunctionOn|Cannot read properties of undefined \(reading 'evaluate'\)|WebSocket is not open|ERR_NETWORK|ERR_INTERNET_DISCONNECTED|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED/i.test(
+    return /detached\s*frame|frame.*detached|Attempted to use detached|Execution context was destroyed|Target closed|Session closed|Protocol error|browser has disconnected|page has been closed|Page crashed|Most likely the page has been closed|Evaluation failed|Runtime\.callFunctionOn|Cannot read properties of undefined \(reading 'evaluate'\)|WebSocket is not open|ERR_NETWORK|ERR_INTERNET_DISCONNECTED|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED/i.test(
       msg,
     );
+  }
+
+  function isPupPageDetached(inst: WhatsAppClientInstance | null | undefined): boolean {
+    if (!inst) return false;
+    try {
+      const browser = inst.pupBrowser;
+      if (browser && typeof browser.isConnected === 'function' && !browser.isConnected()) {
+        return true;
+      }
+      const page = inst.pupPage;
+      if (!page) return false;
+      if (typeof page.isClosed === 'function' && page.isClosed()) {
+        return true;
+      }
+      if (typeof page.mainFrame === 'function') {
+        const mainFrame = page.mainFrame();
+        if (!mainFrame) return true;
+        if (typeof mainFrame.isDetached === 'function' && mainFrame.isDetached()) {
+          return true;
+        }
+      }
+    } catch {
+      return true;
+    }
+    return false;
+  }
+
+  function attachPupPageHealthListeners(sessionId: SessionId, inst: WhatsAppClientInstance) {
+    const page = inst.pupPage;
+    if (!page || typeof page.on !== 'function' || attachedPupPages.has(page)) return;
+    attachedPupPages.add(page);
+
+    const onDeadPage = (reason: string) => {
+      const rt = sessionRuntimes.get(sessionId);
+      if (!rt || rt.instance !== inst || rt.intentionalLogout || !rt.isReady) return;
+      if (sessionId === activeSessionId && !isRecoveringFromCrash) {
+        console.warn(`[${sessionId}] Halaman Chromium (${reason}) saat sesi terhubung. Memulai pemulihan otomatis...`);
+        handleTransientPuppeteerCrash(`pupPage.${reason}`, new Error(`Attempted to use detached Frame (${reason})`));
+      }
+    };
+
+    try {
+      page.on('close', () => onDeadPage('close'));
+      page.on('crash', () => onDeadPage('crash'));
+    } catch {
+      // Abaikan jika event listener gagal dipasang
+    }
   }
 
   function isWhatsAppInjectionError(err: unknown): boolean {
@@ -680,6 +732,7 @@ async function startServer() {
     rt.profilePicCache.clear();
     rt.isReady = false;
     rt.isInitializing = false;
+    rt.hasAuthenticated = false;
     rt.initStartedAt = 0;
     rt.qrCodeUrl = null;
     rt.pairingCode = null;
@@ -1532,6 +1585,16 @@ async function startServer() {
       };
     }
 
+    if (isPupPageDetached(client)) {
+      return {
+        isRegistered: false,
+        resolvedJid: fallbackJid,
+        errorMessage: 'Attempted to use detached Frame (browser page closed or detached)',
+        method: 'failed',
+        diag: 'page:detached',
+      };
+    }
+
     const diagParts: string[] = [];
     let firstError: string | null = null;
 
@@ -1554,6 +1617,15 @@ async function startServer() {
         } catch (err: unknown) {
           firstError = err instanceof Error ? err.message : String(err);
           diagParts.push(`getNumberId:err(${firstError.slice(0, 40)})`);
+          if (isTransientPuppeteerError(firstError)) {
+            return {
+              isRegistered: false,
+              resolvedJid: fallbackJid,
+              errorMessage: firstError,
+              method: 'failed',
+              diag: diagParts.join(' | '),
+            };
+          }
           break;
         }
       }
@@ -2579,6 +2651,7 @@ async function startServer() {
       if (phoneRaw.length >= 5) meta.phoneDigits = phoneRaw;
       if (pushnameRaw) meta.pushname = pushnameRaw;
       saveSessionsMetadata();
+      attachPupPageHealthListeners(sessionId, instance);
       console.log(`[${sessionId}] ${meta.label} siap digunakan${meta.phoneDigits ? ` (+${meta.phoneDigits})` : ''}.`);
       if (sessionId === activeSessionId) {
         syncActiveSessionPointers();
@@ -2990,11 +3063,13 @@ async function startServer() {
     let profilePicUrl: string | null = null;
     let debugInfo = 'OK';
     let isError = false;
+    let rawError: string | null = null;
 
     const resolved = await resolveWhatsAppJid(formattedNumber);
     if (resolved.errorMessage) {
       isRegistered = false;
       isError = true;
+      rawError = resolved.errorMessage;
       debugInfo = resolved.errorMessage.includes('Invalid number format')
         ? 'Error: Format nomor tidak valid untuk WhatsApp.'
         : `Error API: ${resolved.errorMessage.slice(0, 100)}`;
@@ -3025,6 +3100,7 @@ async function startServer() {
       profilePicUrl,
       debugInfo,
       isError,
+      rawError,
     };
   }
 
@@ -3111,6 +3187,17 @@ async function startServer() {
     }
 
     const originalNumber = String(currentScan.numbers[currentScan.index] ?? '').trim();
+    if (client && isClientReady && isPupPageDetached(client)) {
+      if (currentScan.retryCount < 3 && !currentScan.cancelRequested) {
+        currentScan.retryCount += 1;
+        pauseScanForFailover(
+          `Tab browser WhatsApp terputus (detached frame) sebelum memeriksa ${originalNumber}. Memulihkan sesi & melanjutkan otomatis (${currentScan.retryCount}/3)...`,
+        );
+        handleTransientPuppeteerCrash('runScanStep.precheckDetached', new Error('Attempted to use detached Frame (pre-check)'));
+        return;
+      }
+    }
+
     let lookup: Awaited<ReturnType<typeof lookupWhatsAppNumber>>;
     try {
       lookup = await lookupWhatsAppNumber(originalNumber);
@@ -3121,17 +3208,17 @@ async function startServer() {
         isWhatsAppInjectionError(lookupErr) ||
         /belum siap|not ready|disconnected|terputus/i.test(errMsg)
       ) {
-        if (currentScan.retryCount < 2) {
+        if (currentScan.retryCount < 3) {
           currentScan.retryCount += 1;
           if (isWhatsAppInjectionError(lookupErr)) {
-            pauseScanForFailover(`Modul WhatsApp Web belum siap/hilang saat memeriksa ${originalNumber}. Memulihkan & mengulang (${currentScan.retryCount}/2)...`);
+            pauseScanForFailover(`Modul WhatsApp Web belum siap/hilang saat memeriksa ${originalNumber}. Memulihkan & mengulang (${currentScan.retryCount}/3)...`);
             const hydrated = await waitForPageInjection(5000);
             if (hydrated) {
               resumeScanAfterFailover(800, `Modul WhatsApp Web pulih! Mengulang nomor ${originalNumber}...`);
               return;
             }
           } else {
-            pauseScanForFailover(`Koneksi terganggu pada ${originalNumber}. Memulihkan & mencoba ulang (${currentScan.retryCount}/2)...`);
+            pauseScanForFailover(`Koneksi/frame browser terganggu pada ${originalNumber}. Memulihkan sesi & mencoba ulang (${currentScan.retryCount}/3)...`);
           }
           handleTransientPuppeteerCrash('runScanStep.lookup', lookupErr);
           return;
@@ -3144,23 +3231,33 @@ async function startServer() {
         profilePicUrl: null,
         debugInfo: `Error pemeriksaan: ${errMsg}`,
         isError: true,
+        rawError: errMsg,
       };
     }
 
-    // Jika sesi terputus atau injeksi WA Web rusak (window.require / createWid hilang), perbaiki otomatis & retry nomor yang sama
+    const effectiveErrorText = lookup.rawError || lookup.debugInfo;
+    // Jika sesi terputus, frame Puppeteer detached, atau injeksi WA Web rusak (window.require / createWid hilang), perbaiki otomatis & retry nomor yang sama
+    const isDetachedOrTransient = lookup.isError && isTransientPuppeteerError(effectiveErrorText);
+    const isInjectionBroken = lookup.isError && isWhatsAppInjectionError(effectiveErrorText);
     const isBrokenLookupError =
       lookup.isError &&
-      (isTransientPuppeteerError(lookup.debugInfo) ||
-        isWhatsAppInjectionError(lookup.debugInfo) ||
-        /belum siap|not ready|disconnected|terputus/i.test(lookup.debugInfo));
+      (isDetachedOrTransient ||
+        isInjectionBroken ||
+        /belum siap|not ready|disconnected|terputus/i.test(effectiveErrorText));
 
-    if (isBrokenLookupError && currentScan.retryCount < 2 && !currentScan.cancelRequested) {
+    if (isBrokenLookupError && currentScan.retryCount < 3 && !currentScan.cancelRequested) {
       currentScan.retryCount += 1;
-      const isInjectionBroken = isWhatsAppInjectionError(lookup.debugInfo);
+      if (isDetachedOrTransient) {
+        pauseScanForFailover(
+          `Frame browser WhatsApp terputus (detached frame) saat memeriksa ${originalNumber}. Memulai ulang/beralih sesi & mengulang otomatis (${currentScan.retryCount}/3)...`,
+        );
+        handleTransientPuppeteerCrash('runScanStep.detachedFrame', new Error(effectiveErrorText));
+        return;
+      }
       pauseScanForFailover(
         isInjectionBroken
-          ? `Modul WhatsApp Web bermasalah saat memeriksa ${originalNumber} (window.require/createWid). Memperbaiki otomatis & mengulang (${currentScan.retryCount}/2)...`
-          : `Koneksi berubah saat memeriksa ${originalNumber}. Menunggu sesi siap lalu mengulang otomatis (${currentScan.retryCount}/2)...`,
+          ? `Modul WhatsApp Web bermasalah saat memeriksa ${originalNumber} (window.require/createWid). Memperbaiki otomatis & mengulang (${currentScan.retryCount}/3)...`
+          : `Koneksi berubah saat memeriksa ${originalNumber}. Menunggu sesi siap lalu mengulang otomatis (${currentScan.retryCount}/3)...`,
       );
       if (isInjectionBroken) {
         const hydrated = await waitForPageInjection(5000);
@@ -3168,7 +3265,7 @@ async function startServer() {
           resumeScanAfterFailover(800, `Modul WhatsApp Web pulih! Mengulang nomor ${originalNumber}...`);
           return;
         }
-        handleTransientPuppeteerCrash('runScanStep.injectionBroken', new Error(lookup.debugInfo));
+        handleTransientPuppeteerCrash('runScanStep.injectionBroken', new Error(effectiveErrorText));
         return;
       }
       if (!client || !isClientReady) {
@@ -5585,16 +5682,13 @@ async function startServer() {
         const meta = sessionMetaMap.get(activeSessionId);
         if (!rt || !meta || rt.intentionalLogout || isRecoveringFromCrash) return;
 
-        // 2. Deteksi proses Chromium mati diam-diam atau injeksi WA Web hilang saat status masih 'ready'
+        // 2. Deteksi proses Chromium mati diam-diam, detached frame, atau injeksi WA Web hilang saat status masih 'ready'
         if (rt.isReady && rt.instance && !currentScan.isActive && !currentSend.isActive) {
-          const browser = rt.instance.pupBrowser;
-          if (browser && typeof (browser as { isConnected?: () => boolean }).isConnected === 'function') {
-            if (!(browser as { isConnected: () => boolean }).isConnected()) {
-              serverStats.watchdogRepairs += 1;
-              console.warn(`[WATCHDOG] Browser ${activeSessionId} mati diam-diam. Memulai pemulihan otomatis...`);
-              handleTransientPuppeteerCrash('watchdog.browserDisconnected', new Error('Browser disconnected silently'));
-              return;
-            }
+          if (isPupPageDetached(rt.instance)) {
+            serverStats.watchdogRepairs += 1;
+            console.warn(`[WATCHDOG] Frame/browser ${activeSessionId} detached atau mati diam-diam. Memulai pemulihan otomatis...`);
+            handleTransientPuppeteerCrash('watchdog.pageDetached', new Error('Attempted to use detached Frame (watchdog)'));
+            return;
           }
           if (rt.instance.pupPage) {
             void rt.instance.pupPage
