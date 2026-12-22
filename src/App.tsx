@@ -3220,7 +3220,7 @@ export default function App() {
                           <button
                             type="button"
                             disabled={!isSocketConnected}
-                            onClick={() => socketRef.current?.emit('request_new_qr')}
+                            onClick={() => socketRef.current?.emit('request_new_qr', { force: true })}
                             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-3 py-1.5 text-xs font-medium text-[#86efac] hover:border-[#00ff66] disabled:cursor-not-allowed disabled:opacity-45"
                           >
                             <RefreshCw className="h-3.5 w-3.5" />

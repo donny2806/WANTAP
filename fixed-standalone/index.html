@@ -2207,7 +2207,7 @@
       }
     });
 
-    byId('refreshQrButton').addEventListener('click', () => socket.emit('request_new_qr'));
+    byId('refreshQrButton').addEventListener('click', () => socket.emit('request_new_qr', { force: true }));
     byId('pauseScanButton').addEventListener('click', () => socket.emit('pause_scan'));
     byId('resumeScanButton').addEventListener('click', () => socket.emit('resume_scan'));
     byId('cancelScanButton').addEventListener('click', () => socket.emit('cancel_scan'));

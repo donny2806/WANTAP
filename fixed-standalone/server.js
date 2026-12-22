@@ -87,6 +87,7 @@ function createSessionRuntime() {
     isReady: false,
     isInitializing: false,
     initStartedAt: 0,
+    hasAuthenticated: false,
     qrCodeUrl: null,
     pairingCode: null,
     pairingPhone: null,
@@ -1737,12 +1738,12 @@ async function safeDestroyInstance(instance) {
         console.warn('Peringatan saat menghancurkan klien WhatsApp:', err.message);
       }
     });
-  await Promise.race([destroyTask, new Promise((resolve) => setTimeout(resolve, 6000))]);
+  await Promise.race([destroyTask, new Promise((resolve) => setTimeout(resolve, 3500))]);
   try {
     if (browser && typeof browser.close === 'function') {
       await Promise.race([
         browser.close().catch(() => {}),
-        new Promise((resolve) => setTimeout(resolve, 2500)),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
       ]);
     }
   } catch {
@@ -1792,6 +1793,7 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
   rt.intentionalLogout = false;
   rt.isInitializing = true;
   rt.initStartedAt = Date.now();
+  rt.hasAuthenticated = false;
   rt.isReady = false;
   rt.qrCodeUrl = null;
   rt.pairingCode = null;
@@ -1911,23 +1913,38 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     '--disable-setuid-sandbox',
     '--disable-dev-shm-usage',
     '--disable-extensions',
+    '--disable-gpu',
+    '--disable-software-rasterizer',
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-sync',
     '--disable-default-apps',
+    '--disable-component-update',
+    '--disable-domain-reliability',
+    '--disable-breakpad',
+    '--disable-crash-reporter',
+    '--disable-client-side-phishing-detection',
+    '--disable-hang-monitor',
+    '--disable-ipc-flooding-protection',
+    '--disable-popup-blocking',
+    '--disable-prompt-on-repost',
+    '--metrics-recording-only',
+    '--mute-audio',
+    '--password-store=basic',
+    '--use-mock-keychain',
+    '--disable-features=TranslateUI,BlinkGenPropertyTrees,AudioServiceOutOfProcess,OptimizationHints,MediaRouter,CalculateNativeWinOcclusion',
     '--disable-background-timer-throttling',
     '--disable-backgrounding-occluded-windows',
     '--disable-renderer-backgrounding',
+    '--js-flags=--max-old-space-size=512',
   ];
-  if (process.platform === 'linux') {
-    launchArgs.push('--disable-gpu');
-  }
 
   const executablePath = findLocalBrowserExecutable();
   const puppeteerOptions = {
     headless: true,
-    timeout: 90000,
-    protocolTimeout: 180000,
+    timeout: 60000,
+    protocolTimeout: 120000,
+    defaultViewport: { width: 1024, height: 720 },
     args: launchArgs,
   };
   if (executablePath) {
@@ -1943,10 +1960,9 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
       clientId: authClientId,
       dataPath: SESSION_DIR,
     }),
-    authTimeoutMs: 180000,
+    authTimeoutMs: 120000,
     webVersionCache: {
-      type: 'local',
-      path: CACHE_DIR,
+      type: 'none',
     },
     puppeteer: puppeteerOptions,
   });
@@ -1958,6 +1974,7 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     if (rt.instance !== instance) return;
     rt.consecutiveInitFailures = 0;
     rt.isInitializing = false;
+    rt.hasAuthenticated = false;
     rt.isReady = false;
     rt.status = 'qr';
     if (sessionId === activeSessionId) {
@@ -1967,8 +1984,9 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
 
     try {
       rt.qrCodeUrl = await QRCode.toDataURL(qr, {
-        width: 384,
+        width: 320,
         margin: 2,
+        errorCorrectionLevel: 'M',
       });
       if (sessionId === activeSessionId) {
         syncActiveSessionPointers();
@@ -2003,6 +2021,7 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     const pct = Math.min(100, Math.max(0, Number(rawPercent || 0)));
     const labelMsg = String(rawMsg || 'Menyinkronkan WhatsApp Web...');
     rt.initStartedAt = Date.now();
+    rt.hasAuthenticated = true;
     rt.status = 'initializing';
     rt.isInitializing = true;
     if (sessionId === activeSessionId) {
@@ -2023,6 +2042,7 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     rt.pairingCode = null;
     rt.pairingPhone = null;
     rt.isInitializing = true;
+    rt.hasAuthenticated = true;
     rt.initStartedAt = Date.now();
     rt.status = 'initializing';
     if (sessionId === activeSessionId) {
@@ -2043,6 +2063,7 @@ async function initializeSessionClient(sessionId, { forceRestart = false } = {})
     rt.consecutiveInitFailures = 0;
     rt.isReady = true;
     rt.isInitializing = false;
+    rt.hasAuthenticated = false;
     rt.initStartedAt = 0;
     rt.qrCodeUrl = null;
     rt.pairingCode = null;
@@ -2959,19 +2980,29 @@ io.on('connection', (socket) => {
     await handleSessionPairingRequest(socket, payload.sessionId, payload.phoneNumber);
   });
 
-  socket.on('request_new_qr', async () => {
+  socket.on('request_new_qr', async (payload = {}) => {
     const sid = activeSessionId;
     const rt = sessionRuntimes.get(sid);
     if (rt && rt.isReady) {
       socket.emit('whatsapp_ready', { message: 'Klien WhatsApp terhubung dan siap!' });
       return;
     }
-    if (rt && rt.status === 'qr' && rt.qrCodeUrl) {
-      socket.emit('qr_code', { qrCodeUrl: rt.qrCodeUrl });
+    if (!payload.force && rt && rt.status === 'qr' && rt.qrCodeUrl) {
+      socket.emit('qr_code', { qrCodeUrl: rt.qrCodeUrl, sessionId: sid });
       return;
     }
-    if (!rt || !rt.isInitializing) {
-      await initializeSessionClient(sid);
+    const stuckWithoutQr =
+      Boolean(rt && rt.isInitializing) &&
+      !(rt && rt.hasAuthenticated) &&
+      !(rt && rt.qrCodeUrl) &&
+      ((rt && rt.initStartedAt) || 0) > 0 &&
+      Date.now() - ((rt && rt.initStartedAt) || 0) > 15000;
+    if (!rt || !rt.isInitializing || stuckWithoutQr || payload.force) {
+      if (stuckWithoutQr || payload.force) {
+        await removeDirSafely(CACHE_DIR);
+        cleanStaleBrowserLocks(sid);
+      }
+      await initializeSessionClient(sid, { forceRestart: Boolean(stuckWithoutQr || payload.force) });
     }
   });
 
@@ -4379,18 +4410,23 @@ const watchdogInterval = setInterval(() => {
       }
     }
 
-    if (rt.isInitializing && rt.initStartedAt > 0 && now - rt.initStartedAt > 180000) {
+    const stuckTimeoutMs = rt.hasAuthenticated ? 180000 : 60000;
+    if (rt.isInitializing && rt.initStartedAt > 0 && !rt.qrCodeUrl && now - rt.initStartedAt > stuckTimeoutMs) {
       serverStats.watchdogRepairs += 1;
-      console.warn(`[WATCHDOG] ${activeSessionId} macet inisialisasi >180d. Membersihkan lock & memulai ulang...`);
+      console.warn(
+        `[WATCHDOG] ${activeSessionId} macet inisialisasi >${Math.round(stuckTimeoutMs / 1000)}d (auth=${rt.hasAuthenticated}). Membersihkan cache/lock & memulai ulang...`,
+      );
       cleanStaleBrowserLocks(activeSessionId);
       rt.isInitializing = false;
+      rt.hasAuthenticated = false;
       rt.initStartedAt = 0;
       const staleInst = rt.instance;
       rt.instance = null;
       safeDestroyInstance(staleInst)
+        .then(() => removeDirSafely(CACHE_DIR))
         .catch(() => {})
         .finally(() => {
-          scheduleSessionReconnect(activeSessionId, 2500);
+          scheduleSessionReconnect(activeSessionId, 1500);
         });
       return;
     }
