@@ -199,6 +199,16 @@ export interface TranslationDict {
   toastDefaultTitleInfo: string;
   toastDefaultTitleWarning: string;
   toastDefaultTitleError: string;
+  notifLogBtnLabel: string;
+  notifLogTitle: string;
+  notifLogSubtitle: string;
+  notifLogTabAll: string;
+  notifLogTabError: string;
+  notifLogTabWarning: string;
+  notifLogTabInfo: string;
+  notifLogMarkRead: string;
+  notifLogClearAll: string;
+  notifLogEmpty: string;
   inboxLoadingTitle: string;
   inboxLoadingDefault: string;
   inboxChatUnit: string;
@@ -594,6 +604,16 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     toastDefaultTitleInfo: 'Pemberitahuan',
     toastDefaultTitleWarning: 'Perbaikan Otomatis',
     toastDefaultTitleError: 'Terjadi Kesalahan',
+    notifLogBtnLabel: 'Notifikasi',
+    notifLogTitle: 'Log Notifikasi & Error',
+    notifLogSubtitle: 'Riwayat semua pemberitahuan sistem, perbaikan otomatis, dan error.',
+    notifLogTabAll: 'Semua',
+    notifLogTabError: 'Error',
+    notifLogTabWarning: 'Peringatan',
+    notifLogTabInfo: 'Info',
+    notifLogMarkRead: 'Tandai Dibaca',
+    notifLogClearAll: 'Hapus Semua',
+    notifLogEmpty: 'Belum ada notifikasi atau error tercatat.',
     inboxLoadingTitle: 'WhatsApp Web',
     inboxLoadingDefault: 'Menghubungkan dan memuat data percakapan...',
     inboxChatUnit: 'chat',
@@ -987,6 +1007,16 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     toastDefaultTitleInfo: 'Notification',
     toastDefaultTitleWarning: 'Auto Recovery',
     toastDefaultTitleError: 'Error',
+    notifLogBtnLabel: 'Notifications',
+    notifLogTitle: 'Notification & Error Log',
+    notifLogSubtitle: 'History of all system alerts, auto-recovery actions, and errors.',
+    notifLogTabAll: 'All',
+    notifLogTabError: 'Errors',
+    notifLogTabWarning: 'Warnings',
+    notifLogTabInfo: 'Info',
+    notifLogMarkRead: 'Mark Read',
+    notifLogClearAll: 'Clear All',
+    notifLogEmpty: 'No notifications or errors logged yet.',
     inboxLoadingTitle: 'WhatsApp Web',
     inboxLoadingDefault: 'Connecting and loading conversations...',
     inboxChatUnit: 'chats',

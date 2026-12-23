@@ -1450,11 +1450,26 @@ async function startServer() {
     const now = Date.now();
     const fromMeta = sessionMetaMap.get(disconnectedId)!;
 
-    // Prioritas 1: sesi lain yang saat ini sudah aktif & siap digunakan (ready)
+    // Prioritas 1: sesi lain yang saat ini sudah aktif, siap, & frame browser-nya sehat (bukan detached frame)
     const readyCandidates = SESSION_IDS.filter((id) => {
       if (id === disconnectedId) return false;
       const rt = sessionRuntimes.get(id)!;
-      return rt.isReady && rt.instance !== null;
+      if (!rt.isReady || rt.instance === null) return false;
+      if (isPupPageDetached(rt.instance)) {
+        rt.isReady = false;
+        rt.status = 'disconnected';
+        rt.lastFailedAt = now;
+        setSessionAuthProgress(
+          id,
+          'reconnecting',
+          'Frame browser terputus di latar belakang — menjadwalkan pemulihan otomatis...',
+          null,
+          { broadcast: false },
+        );
+        scheduleSessionReconnect(id, 2500);
+        return false;
+      }
+      return true;
     }).sort((a, b) => {
       return (sessionMetaMap.get(b)!.lastConnectedAt || 0) - (sessionMetaMap.get(a)!.lastConnectedAt || 0);
     });
@@ -6287,6 +6302,20 @@ async function startServer() {
         });
         return;
       }
+      if (isPupPageDetached(client)) {
+        io.emit('self_heal_notice', {
+          type: 'warning',
+          title: 'Perbaikan Otomatis',
+          message: 'Frame browser terputus saat memuat daftar chat. Memulihkan sesi & beralih otomatis...',
+        });
+        handleTransientPuppeteerCrash('inbox_get_chats.precheck', new Error('Attempted to use detached Frame (inbox_get_chats)'));
+        socket.emit('inbox_chats', {
+          chats: [],
+          recovering: true,
+          error: 'Sesi browser terputus sementara. Sistem sedang memulihkan otomatis...',
+        });
+        return;
+      }
       try {
         socket.emit('inbox_loading_progress', {
           stage: 'fetching',
@@ -6369,6 +6398,21 @@ async function startServer() {
         socket.emit('inbox_chats', { chats: serialized });
       } catch (err: unknown) {
         const rawMsg = err instanceof Error ? err.message : String(err);
+        if (isTransientPuppeteerError(err) || isWhatsAppInjectionError(err)) {
+          console.warn('[INBOX] Gangguan frame/injeksi saat memuat daftar chat (self-healing):', rawMsg);
+          io.emit('self_heal_notice', {
+            type: 'warning',
+            title: 'Perbaikan Otomatis',
+            message: 'Sesi terputus (detached frame) saat memuat daftar chat. Memulihkan & menyambungkan ulang otomatis...',
+          });
+          handleTransientPuppeteerCrash('inbox_get_chats.catch', err);
+          socket.emit('inbox_chats', {
+            chats: [],
+            recovering: true,
+            error: 'Sesi browser terputus sementara. Sistem sedang memulihkan otomatis...',
+          });
+          return;
+        }
         const msg = isWWebJSNotReadyError(err)
           ? 'WhatsApp Web masih menyinkronkan data chat. Tunggu beberapa detik lalu klik Segarkan.'
           : rawMsg;
@@ -6591,6 +6635,23 @@ async function startServer() {
         });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
+        if (isTransientPuppeteerError(err) || isWhatsAppInjectionError(err)) {
+          io.emit('self_heal_notice', {
+            type: 'warning',
+            title: 'Perbaikan Otomatis',
+            message: 'Frame browser terputus saat membuka chat. Memulihkan sesi otomatis...',
+          });
+          handleTransientPuppeteerCrash('inbox_get_messages.catch', err);
+          socket.emit('inbox_messages', {
+            chatId,
+            messages: [],
+            limit,
+            hasMore: false,
+            recovering: true,
+            error: 'Sesi browser terputus sementara. Sistem sedang memulihkan otomatis...',
+          });
+          return;
+        }
         socket.emit('inbox_messages', {
           chatId,
           messages: [],
@@ -6878,6 +6939,20 @@ async function startServer() {
         socket.emit('inbox_calls', { calls: finalList });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
+        if (isTransientPuppeteerError(err) || isWhatsAppInjectionError(err)) {
+          io.emit('self_heal_notice', {
+            type: 'warning',
+            title: 'Perbaikan Otomatis',
+            message: 'Frame browser terputus saat memuat panggilan. Memulihkan sesi otomatis...',
+          });
+          handleTransientPuppeteerCrash('inbox_get_calls.catch', err);
+          socket.emit('inbox_calls', {
+            calls: recentCallLogs,
+            recovering: true,
+            error: 'Sesi browser terputus sementara. Sistem sedang memulihkan otomatis...',
+          });
+          return;
+        }
         socket.emit('inbox_calls', {
           calls: recentCallLogs,
           error: `Gagal memuat log panggilan: ${msg}`,

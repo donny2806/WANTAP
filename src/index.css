@@ -237,6 +237,8 @@ html.theme-light .hover\:border-\[\#00ff66\]\/60:hover { border-color: #047857 !
 /* Text Colors */
 html.theme-light .text-\[\#ecfdf5\],
 html.theme-light .text-\[\#d1fae5\] { color: #0b2416 !important; }
+html.theme-light .text-\[\#bbf7d0\],
+html.theme-light .text-\[\#bbf7d0\]\/90,
 html.theme-light .text-\[\#a7f3d0\],
 html.theme-light .text-\[\#a7f3d0\]\/80,
 html.theme-light .text-\[\#a7f3d0\]\/85,

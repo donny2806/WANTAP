@@ -259,6 +259,13 @@
     html.theme-light .wantap-toast-msg { color: #374151 !important; }
     html.theme-light .wantap-toast-close { color: #6b7280 !important; }
     html.theme-light .wantap-toast-close:hover { background-color: #f3f4f6 !important; color: #111827 !important; }
+    html.theme-light #notifLogPanel { background-color: #f0f8f3 !important; border-color: #c1decb !important; }
+    html.theme-light #notifLogPanel .notif-log-item { background-color: #ffffff !important; border-color: #c1decb !important; }
+    html.theme-light #notifLogPanel .notif-log-title,
+    html.theme-light #notifLogTitle { color: #0b2416 !important; }
+    html.theme-light #notifLogPanel .notif-log-msg { color: #165b36 !important; }
+    html.theme-light #notifLogSubtitle,
+    html.theme-light #notifLogPanel .notif-log-time { color: #266b46 !important; }
   </style>
 </head>
 <body class="min-h-screen relative overflow-x-hidden">
@@ -285,6 +292,12 @@
           <span id="mobileMenuChevron" class="text-[10px]">▾</span>
         </button>
         <div class="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          <button id="notifLogBtn" type="button" aria-expanded="false" aria-controls="notifLogModal" title="Log Notifikasi"
+            class="relative inline-flex items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-[#07150a] px-2.5 py-1.5 text-[11px] font-bold text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66] transition-colors">
+            <span aria-hidden="true">🔔</span>
+            <span id="notifLogBtnLabel" class="hidden sm:inline">Notifikasi</span>
+            <span id="notifLogBadge" class="hidden absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full bg-red-500 px-1 py-0.5 text-center text-[10px] font-extrabold leading-none text-white shadow tabular-nums">0</span>
+          </button>
           <button id="themeToggleBtn" type="button" aria-pressed="false" title="Aktifkan mode terang"
             class="inline-flex items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-[#07150a] px-2.5 py-1.5 text-[11px] font-bold text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66] transition-colors">
             <span id="themeToggleIcon" aria-hidden="true">☀</span>
@@ -315,13 +328,11 @@
     </header>
 
     <main class="max-w-[1440px] w-full mx-auto p-4 sm:p-6 space-y-6 flex-1">
-      <!-- Banner Auto-Failover -->
-      <div id="failoverNoticeBanner" class="hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-amber-500/50 bg-amber-950/50 px-4 py-3 text-xs text-amber-100">
-        <div class="space-y-0.5">
-          <div id="failoverNoticeTitle" class="font-bold text-amber-200">Pengalihan Sesi Otomatis</div>
-          <div id="failoverNoticeText" class="text-amber-100/90 leading-relaxed"></div>
-        </div>
-        <button id="failoverNoticeCloseBtn" type="button" class="self-end sm:self-center rounded-lg border border-amber-400/40 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-900/50">Tutup</button>
+      <!-- Banner Auto-Failover dinonaktifkan; semua notifikasi dialihkan ke Toast & Log Notifikasi header -->
+      <div id="failoverNoticeBanner" class="hidden" aria-hidden="true">
+        <div id="failoverNoticeTitle"></div>
+        <div id="failoverNoticeText"></div>
+        <button id="failoverNoticeCloseBtn" type="button" class="hidden"></button>
       </div>
 
       <!-- Bar Pilih Sesi WhatsApp (Semua Alat, Kirim Pesan, & Pesan Masuk) -->
@@ -810,7 +821,7 @@
 
       <!-- Tab: Pesan Masuk (Autentik WhatsApp Web Dark Mode) -->
       <section id="inboxSection" class="hidden space-y-2.5">
-        <div id="inboxErrorBox" class="hidden rounded-lg border border-red-500/40 bg-[#2c1518] px-4 py-2.5 text-xs text-red-200"></div>
+        <div id="inboxErrorBox" class="hidden" aria-hidden="true"></div>
         <div class="wa-web-shell relative rounded-xl overflow-hidden border border-[#222e35] shadow-2xl h-[calc(100vh-10.5rem)] min-h-[520px] max-h-[780px] lg:h-[calc(100vh-9.5rem)] lg:min-h-[560px]">
           <div id="inboxLoadingOverlay" class="hidden absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#111b21] px-6 text-center">
             <div class="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-[#202c33] text-[#00a884] text-2xl font-bold">WA</div>
@@ -1084,6 +1095,32 @@
     </div>
   </div>
 
+  <!-- Modal / Drawer Log Notifikasi & Error -->
+  <div id="notifLogModal" class="hidden fixed inset-0 z-[9990] flex items-start justify-end bg-black/55 p-3 pt-16 backdrop-blur-[2px] sm:p-5 sm:pt-20" role="dialog" aria-modal="true" aria-labelledby="notifLogTitle">
+    <div id="notifLogPanel" class="flex max-h-[82vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#1e5c31] bg-[#061409] shadow-2xl">
+      <div class="flex items-start justify-between gap-3 border-b border-[#184a27] px-4 py-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span aria-hidden="true" class="text-sm">🔔</span>
+            <h2 id="notifLogTitle" class="truncate text-sm font-bold text-[#ecfdf5]">Log Notifikasi & Error</h2>
+          </div>
+          <p id="notifLogSubtitle" class="mt-0.5 text-[11px] text-[#6ee7a0]/75">Riwayat lengkap notifikasi, perbaikan otomatis, dan error.</p>
+        </div>
+        <button id="notifLogCloseBtn" type="button" aria-label="Tutup" class="rounded-lg px-2 py-1 text-base font-bold text-[#6ee7a0]/80 hover:bg-[#0d2814] hover:text-[#ecfdf5]">×</button>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#143d20] px-4 py-2.5">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="notifFilterAllBtn" type="button" class="rounded-md px-2 py-1 text-[10.5px] font-semibold bg-[#00ff66] text-[#031207]">Semua (0)</button>
+          <button id="notifFilterErrorBtn" type="button" class="rounded-md px-2 py-1 text-[10.5px] font-semibold border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]">Error (0)</button>
+          <button id="notifFilterWarningBtn" type="button" class="rounded-md px-2 py-1 text-[10.5px] font-semibold border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]">Peringatan (0)</button>
+          <button id="notifFilterInfoBtn" type="button" class="rounded-md px-2 py-1 text-[10.5px] font-semibold border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]">Info (0)</button>
+        </div>
+        <button id="notifLogClearBtn" type="button" class="hidden rounded-md border border-red-500/40 bg-red-950/40 px-2 py-1 text-[10.5px] font-semibold text-red-300 hover:bg-red-900/50">Hapus Semua</button>
+      </div>
+      <div id="notifLogList" class="flex-1 space-y-2 overflow-y-auto p-3"></div>
+    </div>
+  </div>
+
   <script>
     const MAX_GENERATE = 50000;
     const provinces = [
@@ -1155,6 +1192,133 @@
       }
     }
 
+    const NOTIF_LOG_STORAGE_KEY = 'wantap_notif_log_v1';
+    let notifLogEntries = [];
+    try {
+      const savedLog = JSON.parse(localStorage.getItem(NOTIF_LOG_STORAGE_KEY) || '[]');
+      if (Array.isArray(savedLog)) notifLogEntries = savedLog.slice(0, 150);
+    } catch { notifLogEntries = []; }
+    let notifFilterMode = 'all';
+    let isNotifPanelOpen = false;
+
+    function saveNotifLog() {
+      try { localStorage.setItem(NOTIF_LOG_STORAGE_KEY, JSON.stringify(notifLogEntries.slice(0, 150))); } catch {}
+    }
+
+    function updateNotifBadge() {
+      const badge = byId('notifLogBadge');
+      if (!badge) return;
+      const unread = notifLogEntries.filter((item) => !item.read).length;
+      if (unread > 0) {
+        badge.textContent = unread > 99 ? '99+' : String(unread);
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    function renderNotifLog() {
+      const list = byId('notifLogList');
+      const clearBtn = byId('notifLogClearBtn');
+      const en = isEn();
+      if (!list) return;
+      const errCount = notifLogEntries.filter((e) => e.type === 'error').length;
+      const warnCount = notifLogEntries.filter((e) => e.type === 'warning').length;
+      const infoCount = notifLogEntries.filter((e) => e.type === 'info' || e.type === 'success').length;
+      const activeCls = 'rounded-md px-2 py-1 text-[10.5px] font-semibold bg-[#00ff66] text-[#031207]';
+      const idleCls = 'rounded-md px-2 py-1 text-[10.5px] font-semibold border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]';
+      const setTab = (id, key, label) => {
+        const el = byId(id);
+        if (!el) return;
+        el.textContent = label;
+        el.className = notifFilterMode === key ? activeCls : idleCls;
+      };
+      setTab('notifFilterAllBtn', 'all', `${en ? 'All' : 'Semua'} (${notifLogEntries.length})`);
+      setTab('notifFilterErrorBtn', 'error', `${en ? 'Error' : 'Error'} (${errCount})`);
+      setTab('notifFilterWarningBtn', 'warning', `${en ? 'Warning' : 'Peringatan'} (${warnCount})`);
+      setTab('notifFilterInfoBtn', 'info', `${en ? 'Info' : 'Info'} (${infoCount})`);
+      if (clearBtn) {
+        clearBtn.textContent = en ? 'Clear All' : 'Hapus Semua';
+        clearBtn.classList.toggle('hidden', notifLogEntries.length === 0);
+      }
+
+      const filtered = notifLogEntries.filter((entry) => {
+        if (notifFilterMode === 'error') return entry.type === 'error';
+        if (notifFilterMode === 'warning') return entry.type === 'warning';
+        if (notifFilterMode === 'info') return entry.type === 'info' || entry.type === 'success';
+        return true;
+      });
+      list.textContent = '';
+      if (filtered.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'flex flex-col items-center justify-center gap-2 py-12 text-center text-xs text-[#6ee7a0]/65';
+        const icon = document.createElement('span');
+        icon.className = 'text-2xl opacity-40';
+        icon.textContent = '🔔';
+        const text = document.createElement('span');
+        text.textContent = en ? 'No notifications or errors recorded yet.' : 'Belum ada catatan notifikasi atau error.';
+        empty.appendChild(icon);
+        empty.appendChild(text);
+        list.appendChild(empty);
+        return;
+      }
+      filtered.forEach((entry) => {
+        const card = document.createElement('div');
+        card.className = 'notif-log-item rounded-xl border border-[#184a27] bg-[#040c06] p-3';
+        const row = document.createElement('div');
+        row.className = 'flex items-start gap-2.5';
+        const badge = document.createElement('div');
+        const badgeCls =
+          entry.type === 'success' ? 'bg-emerald-500 text-white' :
+          entry.type === 'warning' ? 'bg-amber-500 text-white' :
+          entry.type === 'error' ? 'bg-red-500 text-white' : 'bg-sky-500 text-white';
+        badge.className = `mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${badgeCls}`;
+        badge.textContent = entry.type === 'success' ? '✓' : entry.type === 'warning' ? '!' : entry.type === 'error' ? '×' : 'i';
+        const body = document.createElement('div');
+        body.className = 'min-w-0 flex-1';
+        const head = document.createElement('div');
+        head.className = 'flex items-center justify-between gap-2';
+        const titleEl = document.createElement('span');
+        titleEl.className = 'notif-log-title truncate text-[11.5px] font-bold text-[#ecfdf5]';
+        titleEl.textContent = entry.title || 'Notifikasi';
+        const timeEl = document.createElement('span');
+        timeEl.className = 'notif-log-time shrink-0 font-mono text-[10px] text-[#6ee7a0]/70 tabular-nums';
+        timeEl.textContent = new Date(entry.timestamp || Date.now()).toLocaleTimeString(en ? 'en-US' : 'id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        const msgEl = document.createElement('p');
+        msgEl.className = 'notif-log-msg mt-1 select-text break-words text-[11px] leading-relaxed text-[#bbf7d0]/90';
+        msgEl.textContent = entry.message || '';
+        head.appendChild(titleEl);
+        head.appendChild(timeEl);
+        body.appendChild(head);
+        body.appendChild(msgEl);
+        row.appendChild(badge);
+        row.appendChild(body);
+        card.appendChild(row);
+        list.appendChild(card);
+      });
+    }
+
+    function openNotifPanel() {
+      const modal = byId('notifLogModal');
+      const btn = byId('notifLogBtn');
+      if (!modal) return;
+      isNotifPanelOpen = true;
+      notifLogEntries = notifLogEntries.map((item) => ({ ...item, read: true }));
+      saveNotifLog();
+      updateNotifBadge();
+      renderNotifLog();
+      modal.classList.remove('hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'true');
+    }
+
+    function closeNotifPanel() {
+      const modal = byId('notifLogModal');
+      const btn = byId('notifLogBtn');
+      isNotifPanelOpen = false;
+      if (modal) modal.classList.add('hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
     let lastToastDedupKey = '';
     let lastToastDedupAt = 0;
 
@@ -1167,6 +1331,28 @@
       if (lastToastDedupKey === dedupKey && now - lastToastDedupAt < 2500) return;
       lastToastDedupKey = dedupKey;
       lastToastDedupAt = now;
+
+      const defaultTitles = {
+        success: isEn() ? 'Success' : 'Berhasil',
+        info: isEn() ? 'Notification' : 'Pemberitahuan',
+        warning: isEn() ? 'Auto Recovery' : 'Perbaikan Otomatis',
+        error: isEn() ? 'Error' : 'Terjadi Kesalahan',
+      };
+      const resolvedTitle = (title && String(title).trim()) || defaultTitles[safeType];
+
+      // Simpan permanen ke Log Notifikasi & Error (header)
+      notifLogEntries.unshift({
+        id: `${now}-${Math.random().toString(36).slice(2, 7)}`,
+        type: safeType,
+        title: resolvedTitle,
+        message: cleanMsg,
+        timestamp: now,
+        read: isNotifPanelOpen,
+      });
+      if (notifLogEntries.length > 150) notifLogEntries.length = 150;
+      saveNotifLog();
+      updateNotifBadge();
+      if (isNotifPanelOpen) renderNotifLog();
 
       let container = byId('wantapToastStack');
       if (!container) {
@@ -1181,12 +1367,6 @@
         container.removeChild(container.firstChild);
       }
 
-      const defaultTitles = {
-        success: isEn() ? 'Success' : 'Berhasil',
-        info: isEn() ? 'Notification' : 'Pemberitahuan',
-        warning: isEn() ? 'Auto Recovery' : 'Perbaikan Otomatis',
-        error: isEn() ? 'Error' : 'Terjadi Kesalahan',
-      };
       const badgeCls =
         safeType === 'success' ? 'bg-emerald-500 text-white' :
         safeType === 'warning' ? 'bg-amber-500 text-white' :
@@ -1204,7 +1384,8 @@
 
       const card = document.createElement('div');
       card.setAttribute('role', 'status');
-      card.className = 'wantap-toast pointer-events-auto relative overflow-hidden rounded-xl border border-[#1e5c31] bg-[#07150b]/95 p-3 shadow-[0_14px_34px_rgba(0,0,0,0.52)] backdrop-blur-md';
+      card.className = 'wantap-toast pointer-events-auto relative cursor-pointer overflow-hidden rounded-xl border border-[#1e5c31] bg-[#07150b]/95 p-3 shadow-[0_14px_34px_rgba(0,0,0,0.52)] backdrop-blur-md transition hover:border-[#00ff66]/60';
+      card.addEventListener('click', () => openNotifPanel());
 
       const row = document.createElement('div');
       row.className = 'flex items-start gap-3';
@@ -1217,7 +1398,7 @@
       textCol.className = 'min-w-0 flex-1 pr-1';
       const titleEl = document.createElement('p');
       titleEl.className = 'wantap-toast-title text-[12.5px] font-bold leading-tight text-[#ecfdf5]';
-      titleEl.textContent = (title && String(title).trim()) || defaultTitles[safeType];
+      titleEl.textContent = resolvedTitle;
       const msgEl = document.createElement('p');
       msgEl.className = 'wantap-toast-msg mt-0.5 break-words text-[11.5px] leading-snug text-[#bbf7d0]/90';
       msgEl.textContent = cleanMsg;
@@ -1250,7 +1431,8 @@
         if (card.parentNode) card.parentNode.removeChild(card);
       };
       const timerId = window.setTimeout(removeCard, 5000);
-      closeBtn.addEventListener('click', () => {
+      closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
         window.clearTimeout(timerId);
         removeCard();
       });
@@ -2681,18 +2863,10 @@
     socket.on('session_failover', (data) => {
       if (!data || !data.toSessionId) return;
       activeSessionIdState = String(data.toSessionId);
-      const banner = byId('failoverNoticeBanner');
-      const title = byId('failoverNoticeTitle');
-      const text = byId('failoverNoticeText');
       const phoneStr = data.toPhone ? ` (+${data.toPhone})` : '';
       const failoverMsg = isEn()
         ? `"${data.fromLabel || 'Previous session'}" disconnected (${data.reason || 'Unexpected'}). Switched to "${data.toLabel || data.toSessionId}"${phoneStr}.`
         : `"${data.fromLabel || 'Sesi sebelumnya'}" terputus (${data.reason || 'Mendadak'}). Otomatis berpindah ke "${data.toLabel || data.toSessionId}"${phoneStr}.`;
-      if (banner && title && text) {
-        title.textContent = isEn() ? 'Automatic Session Failover' : 'Pengalihan Sesi Otomatis';
-        text.textContent = failoverMsg;
-        banner.classList.remove('hidden');
-      }
       pushToast('warning', failoverMsg, isEn() ? 'Auto Session Failover' : 'Auto-Failover Sesi');
       renderSessionsManager();
     });
@@ -2708,6 +2882,11 @@
       setConnectionDisplay('Terhubung', 'text-[#00ff66]', null, 'WhatsApp Terhubung', readyMsg);
       pushToast('success', readyMsg, isEn() ? 'WhatsApp Connected' : 'WhatsApp Terhubung');
       updateButtonStates();
+      if (activeTab === 'inbox' && isSocketConnected) {
+        window.setTimeout(() => {
+          if (activeTab === 'inbox' && isSocketConnected) socket.emit('inbox_get_chats');
+        }, 1200);
+      }
     });
     socket.on('whatsapp_disconnected', (data) => {
       isWhatsAppReady = false; isScanActive = false; isScanningPaused = false; activeScanType = null; isBulkSending = false;
@@ -3444,8 +3623,11 @@
 
     function setInboxError(text) {
       const box = byId('inboxErrorBox');
-      if (!text) { box.classList.add('hidden'); box.textContent = ''; }
-      else { box.textContent = text; box.classList.remove('hidden'); }
+      if (box) { box.classList.add('hidden'); box.textContent = ''; }
+      if (!text) return;
+      const msg = String(text);
+      const isRecovering = /memulihkan|sementara|recover|detached/i.test(msg);
+      pushToast(isRecovering ? 'warning' : 'error', msg, isRecovering ? (isEn() ? 'Auto Recovery' : 'Pemulihan Otomatis') : (isEn() ? 'Inbox Error' : 'Error Pesan Masuk'));
     }
 
     function fmtUnixTime(sec) {
@@ -5592,19 +5774,53 @@
       }
       if (iconEl) iconEl.textContent = currentTheme === 'light' ? '☾' : '☀';
       if (lblEl) lblEl.textContent = currentTheme === 'light' ? (en ? 'Dark' : 'Gelap') : (en ? 'Light' : 'Terang');
+      if (byId('notifLogBtnLabel')) byId('notifLogBtnLabel').textContent = en ? 'Alerts' : 'Notifikasi';
+      if (byId('notifLogBtn')) byId('notifLogBtn').title = en ? 'Notification & Error Log' : 'Log Notifikasi & Error';
+      if (byId('notifLogTitle')) byId('notifLogTitle').textContent = en ? 'Notification & Error Log' : 'Log Notifikasi & Error';
+      if (byId('notifLogSubtitle')) {
+        byId('notifLogSubtitle').textContent = en
+          ? 'Full history of notifications, auto-recovery events, and errors.'
+          : 'Riwayat lengkap notifikasi, perbaikan otomatis, dan error.';
+      }
     }
     if (byId('themeToggleBtn')) {
       byId('themeToggleBtn').addEventListener('click', () => {
         applyStandaloneTheme(currentTheme === 'light' ? 'dark' : 'light');
       });
     }
+    if (byId('notifLogBtn')) {
+      byId('notifLogBtn').addEventListener('click', () => {
+        if (isNotifPanelOpen) closeNotifPanel();
+        else openNotifPanel();
+      });
+    }
+    if (byId('notifLogCloseBtn')) byId('notifLogCloseBtn').addEventListener('click', closeNotifPanel);
+    if (byId('notifLogModal')) {
+      byId('notifLogModal').addEventListener('click', (e) => {
+        if (e.target === byId('notifLogModal')) closeNotifPanel();
+      });
+    }
+    if (byId('notifFilterAllBtn')) byId('notifFilterAllBtn').addEventListener('click', () => { notifFilterMode = 'all'; renderNotifLog(); });
+    if (byId('notifFilterErrorBtn')) byId('notifFilterErrorBtn').addEventListener('click', () => { notifFilterMode = 'error'; renderNotifLog(); });
+    if (byId('notifFilterWarningBtn')) byId('notifFilterWarningBtn').addEventListener('click', () => { notifFilterMode = 'warning'; renderNotifLog(); });
+    if (byId('notifFilterInfoBtn')) byId('notifFilterInfoBtn').addEventListener('click', () => { notifFilterMode = 'info'; renderNotifLog(); });
+    if (byId('notifLogClearBtn')) {
+      byId('notifLogClearBtn').addEventListener('click', () => {
+        notifLogEntries = [];
+        saveNotifLog();
+        updateNotifBadge();
+        renderNotifLog();
+      });
+    }
 
-    byId('langIdBtn').addEventListener('click', () => { applyStandaloneLang('id'); applyStandaloneTheme(currentTheme); });
-    byId('langEnBtn').addEventListener('click', () => { applyStandaloneLang('en'); applyStandaloneTheme(currentTheme); });
-    byId('mLangIdBtn').addEventListener('click', () => { applyStandaloneLang('id'); applyStandaloneTheme(currentTheme); });
-    byId('mLangEnBtn').addEventListener('click', () => { applyStandaloneLang('en'); applyStandaloneTheme(currentTheme); });
+    byId('langIdBtn').addEventListener('click', () => { applyStandaloneLang('id'); applyStandaloneTheme(currentTheme); renderNotifLog(); });
+    byId('langEnBtn').addEventListener('click', () => { applyStandaloneLang('en'); applyStandaloneTheme(currentTheme); renderNotifLog(); });
+    byId('mLangIdBtn').addEventListener('click', () => { applyStandaloneLang('id'); applyStandaloneTheme(currentTheme); renderNotifLog(); });
+    byId('mLangEnBtn').addEventListener('click', () => { applyStandaloneLang('en'); applyStandaloneTheme(currentTheme); renderNotifLog(); });
     applyStandaloneLang(currentLang);
     applyStandaloneTheme(currentTheme);
+    updateNotifBadge();
+    renderNotifLog();
 
     renderProvinceBars();
     renderCountryBars();

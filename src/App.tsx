@@ -13,6 +13,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
+  Bell,
   Check,
   CheckCheck,
   ChevronDown,
@@ -189,6 +190,15 @@ interface FloatingToast {
   type: 'info' | 'success' | 'warning' | 'error';
   title: string;
   message: string;
+}
+
+interface NotifLogEntry {
+  id: number;
+  type: 'info' | 'success' | 'warning' | 'error';
+  title: string;
+  message: string;
+  timestamp: number;
+  read: boolean;
 }
 
 interface PhotoPreviewItem {
@@ -475,9 +485,39 @@ export default function App() {
   const [activeScanType, setActiveScanType] = useState<ScanType>(null);
   const [generalNotice, setGeneralNotice] = useState<Notice | null>(null);
 
-  // Floating Facebook-style toast notifications (auto-dismiss after 5s)
+  // Floating Facebook-style toast notifications (auto-dismiss after 5s) + persistent Header Notification & Error Log
+  const NOTIF_LOG_STORAGE_KEY = 'wantap_notif_log_v1';
   const [toasts, setToasts] = useState<FloatingToast[]>([]);
-  const toastSeqRef = useRef(0);
+  const [notifLog, setNotifLog] = useState<NotifLogEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem(NOTIF_LOG_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((x) => x && typeof x.message === 'string' && typeof x.title === 'string')
+        .slice(0, 150)
+        .map((x, idx) => ({
+          id: typeof x.id === 'number' ? x.id : Date.now() - idx,
+          type:
+            x.type === 'success' || x.type === 'warning' || x.type === 'error'
+              ? x.type
+              : 'info',
+          title: String(x.title).slice(0, 80),
+          message: String(x.message).slice(0, 600),
+          timestamp: typeof x.timestamp === 'number' ? x.timestamp : Date.now(),
+          read: Boolean(x.read),
+        }));
+    } catch {
+      return [];
+    }
+  });
+  const [notifPanelOpen, setNotifPanelOpen] = useState(false);
+  const [notifFilter, setNotifFilter] = useState<'all' | 'error' | 'warning' | 'info'>('all');
+  const notifPanelOpenRef = useRef(false);
+  notifPanelOpenRef.current = notifPanelOpen;
+
+  const toastSeqRef = useRef(Date.now());
   const toastTimersRef = useRef<Map<number, number>>(new Map());
   const lastToastDedupRef = useRef<{ key: string; at: number }>({ key: '', at: 0 });
   const toastDefaultTitlesRef = useRef({
@@ -492,6 +532,14 @@ export default function App() {
     warning: t.toastDefaultTitleWarning,
     error: t.toastDefaultTitleError,
   };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(NOTIF_LOG_STORAGE_KEY, JSON.stringify(notifLog.slice(0, 150)));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [notifLog]);
 
   const dismissToast = useCallback((id: number) => {
     const timer = toastTimersRef.current.get(id);
@@ -515,6 +563,19 @@ export default function App() {
       toastSeqRef.current += 1;
       const id = toastSeqRef.current;
       const resolvedTitle = title?.trim() || toastDefaultTitlesRef.current[type];
+
+      setNotifLog((prev) => [
+        {
+          id,
+          type,
+          title: resolvedTitle,
+          message: cleanMsg,
+          timestamp: now,
+          read: notifPanelOpenRef.current,
+        },
+        ...prev,
+      ].slice(0, 150));
+
       setToasts((prev) => {
         const next = [...prev, { id, type, title: resolvedTitle, message: cleanMsg }];
         if (next.length > 5) {
@@ -538,6 +599,25 @@ export default function App() {
     },
     [],
   );
+
+  const unreadNotifCount = useMemo(() => notifLog.filter((n) => !n.read).length, [notifLog]);
+  const errorNotifCount = useMemo(() => notifLog.filter((n) => n.type === 'error').length, [notifLog]);
+  const warningNotifCount = useMemo(() => notifLog.filter((n) => n.type === 'warning').length, [notifLog]);
+  const infoNotifCount = useMemo(
+    () => notifLog.filter((n) => n.type === 'info' || n.type === 'success').length,
+    [notifLog],
+  );
+  const filteredNotifLog = useMemo(() => {
+    if (notifFilter === 'error') return notifLog.filter((n) => n.type === 'error');
+    if (notifFilter === 'warning') return notifLog.filter((n) => n.type === 'warning');
+    if (notifFilter === 'info') return notifLog.filter((n) => n.type === 'info' || n.type === 'success');
+    return notifLog;
+  }, [notifLog, notifFilter]);
+
+  const openNotifPanel = useCallback(() => {
+    setNotifPanelOpen(true);
+    setNotifLog((prev) => (prev.some((n) => !n.read) ? prev.map((n) => ({ ...n, read: true })) : prev));
+  }, []);
 
   useEffect(() => {
     const timers = toastTimersRef.current;
@@ -640,7 +720,6 @@ export default function App() {
   // Multi-session state (up to 5 WhatsApp sessions)
   const [sessions, setSessions] = useState<SessionSnapshot[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string>('session-1');
-  const [failoverNotice, setFailoverNotice] = useState<FailoverNotice | null>(null);
   const [sessionLinkTab, setSessionLinkTab] = useState<Record<string, 'qr' | 'phone'>>({});
   const [sessionPairPhones, setSessionPairPhones] = useState<Record<string, string>>({});
   const [sessionPairLoading, setSessionPairLoading] = useState<Record<string, boolean>>({});
@@ -715,6 +794,15 @@ export default function App() {
   }>({ percent: 0, message: 'Menyiapkan WhatsApp Web...', current: 0, total: 0 });
   const [showInboxNewChatBar, setShowInboxNewChatBar] = useState(false);
   const [inboxError, setInboxError] = useState('');
+  useEffect(() => {
+    if (inboxError) {
+      pushToast(
+        /memulihkan otomatis|sementara/i.test(inboxError) ? 'warning' : 'error',
+        inboxError,
+        'Pesan Masuk',
+      );
+    }
+  }, [inboxError, pushToast]);
   const [inboxSearchQuery, setInboxSearchQuery] = useState('');
   const [inboxFilter, setInboxFilter] = useState<'all' | 'unread' | 'groups' | 'calls'>('all');
   const [inboxCalls, setInboxCalls] = useState<InboxCallLogEntry[]>([]);
@@ -1290,12 +1378,11 @@ export default function App() {
         reason: String(data.reason || 'Terputus mendadak'),
         timestamp: Date.now(),
       };
-      setFailoverNotice(noticeObj);
       setActiveSessionId(String(data.toSessionId));
       pushToast(
         'warning',
-        `${noticeObj.fromLabel} terputus (${noticeObj.reason}). Beralih otomatis ke ${noticeObj.toLabel}.`,
-        'Auto-Failover Sesi',
+        `${noticeObj.fromLabel} terputus (${noticeObj.reason}). Beralih otomatis ke ${noticeObj.toLabel}${noticeObj.toPhone ? ` (+${noticeObj.toPhone})` : ''}.`,
+        t.sessionFailoverTitle,
       );
     });
 
@@ -1318,6 +1405,14 @@ export default function App() {
       const readyMsg = data?.message || 'Sesi WhatsApp aktif dan siap memeriksa nomor.';
       setStatusMessage(readyMsg);
       pushToast('success', readyMsg, 'WhatsApp Terhubung');
+      if (activePageRef.current === 'inbox') {
+        window.setTimeout(() => {
+          if (socket.connected) {
+            setInboxLoadingChats(true);
+            socket.emit('inbox_get_chats');
+          }
+        }, 1200);
+      }
     });
 
     socket.on('whatsapp_disconnected', (data: { reason?: string }) => {
@@ -3532,8 +3627,28 @@ export default function App() {
               )}
             </div>
 
-            {/* Right Utilities (Theme Toggle + Desktop full + Language selector) */}
+            {/* Right Utilities (Notifications + Theme Toggle + Desktop full + Language selector) */}
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+              <button
+                type="button"
+                onClick={() => (notifPanelOpen ? setNotifPanelOpen(false) : openNotifPanel())}
+                aria-expanded={notifPanelOpen}
+                aria-label={t.notifLogBtnLabel}
+                title={t.notifLogTitle}
+                className={`relative inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                  notifPanelOpen
+                    ? 'border-[#00ff66] bg-[#00ff66] text-[#031207]'
+                    : 'border-[#1e5c31] bg-[#07150a] text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66]'
+                }`}
+              >
+                <Bell className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">{t.notifLogBtnLabel}</span>
+                {unreadNotifCount > 0 && (
+                  <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[9.5px] font-extrabold leading-none text-white shadow tabular-nums">
+                    {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                  </span>
+                )}
+              </button>
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -3606,29 +3721,6 @@ export default function App() {
         </header>
 
         <main className="mx-auto w-full max-w-[1440px] flex-1 p-3 sm:p-6">
-          {failoverNotice && (
-            <div className="mb-4 flex flex-col gap-2 rounded-xl border border-amber-500/50 bg-amber-950/50 px-4 py-3 text-xs text-amber-100 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-2.5">
-                <RefreshCw className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-                <div className="space-y-0.5">
-                  <div className="font-bold text-amber-200">{t.sessionFailoverTitle}</div>
-                  <div className="leading-relaxed text-amber-100/90">
-                    {lang === 'en'
-                      ? `"${failoverNotice.fromLabel}" disconnected (${failoverNotice.reason}). Switched automatically to "${failoverNotice.toLabel}"${failoverNotice.toPhone ? ` (+${failoverNotice.toPhone})` : ''}.`
-                      : `"${failoverNotice.fromLabel}" terputus (${failoverNotice.reason}). Sistem otomatis berpindah ke "${failoverNotice.toLabel}"${failoverNotice.toPhone ? ` (+${failoverNotice.toPhone})` : ''}.`}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setFailoverNotice(null)}
-                aria-label={t.sessionFailoverDismiss}
-                className="self-end rounded-lg border border-amber-400/40 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-900/50 sm:self-center"
-              >
-                {t.close}
-              </button>
-            </div>
-          )}
 
           {activePage === 'tools' ? (
             <div className="space-y-6">
@@ -5300,11 +5392,6 @@ export default function App() {
             <div className="space-y-2.5">
               {/* Bar Pilih Sesi WhatsApp (Pesan Masuk) */}
               {renderSessionSelectorBar('inbox-session-select')}
-              {inboxError && (
-                <div className="rounded-lg border border-red-500/40 bg-[#2c1518] px-4 py-2.5 text-xs text-red-200">
-                  {inboxError}
-                </div>
-              )}
 
               <div className="wa-web-shell relative h-[calc(100vh-10.5rem)] min-h-[500px] max-h-[calc(100vh-9.5rem)] overflow-hidden rounded-xl border border-[#222e35] shadow-2xl lg:h-[calc(100vh-9.5rem)] lg:min-h-[560px] lg:max-h-[calc(100vh-9.5rem)]">
                 {/* Full WhatsApp Web Loading Screen sampai semua data selesai diproses */}
@@ -7836,6 +7923,131 @@ export default function App() {
         </div>
       )}
 
+      {/* Panel Drawer / Modal Log Notifikasi & Error */}
+      {notifPanelOpen && (
+        <div
+          className="fixed inset-0 z-[9990] flex items-start justify-end bg-black/55 p-3 pt-16 backdrop-blur-[2px] sm:p-5 sm:pt-20"
+          onClick={() => setNotifPanelOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.notifLogTitle}
+        >
+          <div
+            className="flex max-h-[82vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#1e5c31] bg-[#061409] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[#184a27] px-4 py-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Bell className="h-4 w-4 shrink-0 text-[#00ff66]" />
+                  <h2 className="truncate text-sm font-bold text-[#ecfdf5]">{t.notifLogTitle}</h2>
+                </div>
+                <p className="mt-0.5 text-[11px] text-[#6ee7a0]/75">{t.notifLogSubtitle}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNotifPanelOpen(false)}
+                aria-label={t.close}
+                className="rounded-lg p-1.5 text-[#6ee7a0]/80 hover:bg-[#0d2814] hover:text-[#ecfdf5]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#143d20] px-4 py-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {([
+                  { key: 'all', label: `${t.notifLogTabAll} (${notifLog.length})` },
+                  { key: 'error', label: `${t.notifLogTabError} (${errorNotifCount})` },
+                  { key: 'warning', label: `${t.notifLogTabWarning} (${warningNotifCount})` },
+                  { key: 'info', label: `${t.notifLogTabInfo} (${infoNotifCount})` },
+                ] as const).map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setNotifFilter(tab.key)}
+                    className={`rounded-md px-2 py-1 text-[10.5px] font-semibold transition-colors ${
+                      notifFilter === tab.key
+                        ? 'bg-[#00ff66] text-[#031207]'
+                        : 'border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              {notifLog.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setNotifLog([])}
+                  className="inline-flex items-center gap-1 rounded-md border border-red-500/40 bg-red-950/40 px-2 py-1 text-[10.5px] font-semibold text-red-300 hover:bg-red-900/50"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  {t.notifLogClearAll}
+                </button>
+              )}
+            </div>
+
+            <div className="flex-1 space-y-2 overflow-y-auto p-3">
+              {filteredNotifLog.length === 0 ? (
+                <div className="flex flex-col items-center justify-center gap-2 py-12 text-center text-xs text-[#6ee7a0]/65">
+                  <Bell className="h-7 w-7 opacity-40" />
+                  <span>{t.notifLogEmpty}</span>
+                </div>
+              ) : (
+                filteredNotifLog.map((entry) => {
+                  const badgeStyle =
+                    entry.type === 'success'
+                      ? 'bg-emerald-500 text-white'
+                      : entry.type === 'warning'
+                        ? 'bg-amber-500 text-white'
+                        : entry.type === 'error'
+                          ? 'bg-red-500 text-white'
+                          : 'bg-sky-500 text-white';
+                  const timeStr = new Date(entry.timestamp).toLocaleTimeString(
+                    lang === 'en' ? 'en-US' : 'id-ID',
+                    { hour: '2-digit', minute: '2-digit', second: '2-digit' },
+                  );
+                  return (
+                    <div
+                      key={entry.id}
+                      className="rounded-xl border border-[#184a27] bg-[#040c06] p-3 transition-colors hover:border-[#00ff66]/45"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <div className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${badgeStyle}`}>
+                          {entry.type === 'success' ? (
+                            <Check className="h-3.5 w-3.5" />
+                          ) : entry.type === 'warning' ? (
+                            <AlertTriangle className="h-3.5 w-3.5" />
+                          ) : entry.type === 'error' ? (
+                            <AlertCircle className="h-3.5 w-3.5" />
+                          ) : (
+                            <Info className="h-3.5 w-3.5" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-[11.5px] font-bold text-[#ecfdf5]">
+                              {entry.title}
+                            </span>
+                            <span className="shrink-0 font-mono text-[10px] text-[#6ee7a0]/70 tabular-nums">
+                              {timeStr}
+                            </span>
+                          </div>
+                          <p className="mt-1 select-text break-words text-[11px] leading-relaxed text-[#bbf7d0]/90">
+                            {entry.message}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Floating Facebook-style Toast Notifications (5 detik otomatis hilang) */}
       {toasts.length > 0 && (
         <div
@@ -7864,7 +8076,9 @@ export default function App() {
               <div
                 key={toast.id}
                 role="status"
-                className="wantap-toast pointer-events-auto relative overflow-hidden rounded-xl border border-[#1e5c31] bg-[#07150b]/95 p-3 shadow-[0_14px_34px_rgba(0,0,0,0.52)] backdrop-blur-md"
+                onClick={openNotifPanel}
+                title={t.notifLogTitle}
+                className="wantap-toast pointer-events-auto relative cursor-pointer overflow-hidden rounded-xl border border-[#1e5c31] bg-[#07150b]/95 p-3 shadow-[0_14px_34px_rgba(0,0,0,0.52)] backdrop-blur-md transition hover:border-[#00ff66]/60"
               >
                 <div className="flex items-start gap-3">
                   <div className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm ${badgeStyle}`}>
@@ -7888,7 +8102,10 @@ export default function App() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => dismissToast(toast.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      dismissToast(toast.id);
+                    }}
                     aria-label="Tutup notifikasi"
                     className="wantap-toast-close -mr-1 -mt-0.5 shrink-0 rounded-full p-1 text-[#6ee7a0]/70 transition hover:bg-[#0d2814] hover:text-[#ecfdf5]"
                   >
