@@ -3686,44 +3686,82 @@ export default function App() {
     return d.toLocaleDateString(lang === 'en' ? 'en-US' : 'id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
   };
 
+  const getValidDisplayPhoneDigits = (
+    chatId?: string | null,
+    phoneDigits?: string | null,
+  ): string => {
+    const clean = String(phoneDigits || '').replace(/[^0-9]/g, '');
+    if (clean.length < 6 || clean.length > 15) return '';
+    const cid = String(chatId || '').trim();
+    if (cid.endsWith('@lid')) {
+      const lidUser = String(cid.split('@')[0] || '').replace(/[^0-9]/g, '');
+      if (lidUser && clean === lidUser) return '';
+    }
+    return clean;
+  };
+
+  const getSafeChatDisplayName = (
+    chatId?: string | null,
+    name?: string | null,
+    phoneDigits?: string | null,
+  ): string => {
+    const rawName = String(name || '').trim();
+    const cid = String(chatId || '').trim();
+    const validDigits = getValidDisplayPhoneDigits(cid, phoneDigits);
+    if (cid.endsWith('@lid')) {
+      const lidUser = String(cid.split('@')[0] || '').replace(/[^0-9]/g, '');
+      if (lidUser && (!rawName || rawName.replace(/[^0-9]/g, '') === lidUser)) {
+        return validDigits ? `+${validDigits}` : lang === 'en' ? 'WhatsApp Contact' : 'Kontak WhatsApp';
+      }
+    }
+    return rawName || (validDigits ? `+${validDigits}` : lang === 'en' ? 'WhatsApp Contact' : 'Kontak WhatsApp');
+  };
+
   const filteredInboxChats = useMemo(() => {
     const q = inboxSearchQuery.trim().toLowerCase();
     return inboxChats.filter((c) => {
       if (inboxFilter === 'unread' && !(c.unreadCount > 0)) return false;
       if (inboxFilter === 'groups' && !c.isGroup) return false;
       if (!q) return true;
+      const validPhone = getValidDisplayPhoneDigits(c.id, c.phoneDigits);
+      const safeName = getSafeChatDisplayName(c.id, c.name, validPhone);
       return (
-        c.name.toLowerCase().includes(q) ||
-        c.phoneDigits.includes(q) ||
+        safeName.toLowerCase().includes(q) ||
+        validPhone.includes(q) ||
         c.lastMessagePreview.toLowerCase().includes(q)
       );
     });
-  }, [inboxChats, inboxSearchQuery, inboxFilter]);
+  }, [inboxChats, inboxSearchQuery, inboxFilter, lang]);
 
   const filteredInboxCalls = useMemo(() => {
     const q = inboxSearchQuery.trim().toLowerCase();
     return inboxCalls.filter((c) => {
       if (!q) return true;
-      return c.name.toLowerCase().includes(q) || c.phoneDigits.includes(q);
+      const validPhone = getValidDisplayPhoneDigits(c.chatId, c.phoneDigits);
+      const safeName = getSafeChatDisplayName(c.chatId, c.name, validPhone);
+      return safeName.toLowerCase().includes(q) || validPhone.includes(q);
     });
-  }, [inboxCalls, inboxSearchQuery]);
+  }, [inboxCalls, inboxSearchQuery, lang]);
 
   const activeChatPhotoGallery = useMemo<PhotoPreviewItem[]>(() => {
+    const activeValidDigits = getValidDisplayPhoneDigits(activeChatInfo?.id, activeChatInfo?.phoneDigits);
+    const activeSafeName = getSafeChatDisplayName(activeChatInfo?.id, activeChatInfo?.name, activeValidDigits);
     return inboxMessages
       .filter((m) => m.hasMedia && (m.type === 'image' || m.type === 'sticker'))
       .map((m) => {
         const media = inboxMediaMap[m.id];
         if (!media?.dataUrl) return null;
+        const senderValidDigits = getValidDisplayPhoneDigits(m.chatId, m.senderPhone) || activeValidDigits;
         return {
           url: media.dataUrl,
-          label: m.fromMe ? t.inboxYou : m.senderName || activeChatInfo?.name || t.inboxChatPhoto,
+          label: m.fromMe ? t.inboxYou : m.senderName || activeSafeName || t.inboxChatPhoto,
           subtitle: m.body || formatMessageTime(m.timestamp),
-          waLinkDigits: m.senderPhone || activeChatInfo?.phoneDigits || undefined,
+          waLinkDigits: senderValidDigits || undefined,
           allowDataImage: true,
         } as PhotoPreviewItem;
       })
       .filter((item): item is PhotoPreviewItem => item !== null);
-  }, [inboxMessages, inboxMediaMap, activeChatInfo, t.inboxYou, t.inboxChatPhoto]);
+  }, [inboxMessages, inboxMediaMap, activeChatInfo, t.inboxYou, t.inboxChatPhoto, lang]);
 
   // Kelompokkan gambar berurutan dari pengirim yang sama (dalam 2 menit) menjadi satu album dengan indikator jumlah
   const groupedInboxItems = useMemo(() => {
@@ -6598,6 +6636,7 @@ export default function App() {
                         ) : (
                           filteredInboxCalls.map((call) => {
                             const avatarBroken = brokenAvatarMap[call.chatId];
+                            const safeCallName = getSafeChatDisplayName(call.chatId, call.name, call.phoneDigits);
                             const callLabel = call.isMissed
                               ? call.isVideo
                                 ? t.inboxCallMissedVideo
@@ -6622,7 +6661,7 @@ export default function App() {
                                 {call.profilePicUrl && !avatarBroken ? (
                                   <img
                                     src={call.profilePicUrl}
-                                    alt={call.name}
+                                    alt={safeCallName}
                                     referrerPolicy="no-referrer"
                                     onError={() =>
                                       setBrokenAvatarMap((prev) => ({ ...prev, [call.chatId]: true }))
@@ -6631,7 +6670,7 @@ export default function App() {
                                   />
                                 ) : (
                                   <div className="flex h-[49px] w-[49px] shrink-0 items-center justify-center rounded-full bg-[#6a7175]/35 text-[15px] font-medium text-[#d1d7db]">
-                                    {getAvatarInitials(call.name)}
+                                    {getAvatarInitials(safeCallName)}
                                   </div>
                                 )}
                                 <div className="flex h-full min-w-0 flex-1 flex-col justify-center border-b border-[#222e35] pr-1">
@@ -6641,7 +6680,7 @@ export default function App() {
                                         call.isMissed ? 'text-[#f15c6d]' : 'text-[#e9edef]'
                                       }`}
                                     >
-                                      {call.name}
+                                      {safeCallName}
                                     </span>
                                     <span className="shrink-0 text-[11px] text-[#8696a0] tabular-nums">
                                       {formatMessageTime(call.timestamp)}
@@ -6680,6 +6719,7 @@ export default function App() {
                         filteredInboxChats.map((chat) => {
                           const isActive = chat.id === activeChatId;
                           const avatarBroken = brokenAvatarMap[chat.id];
+                          const safeChatName = getSafeChatDisplayName(chat.id, chat.name, chat.phoneDigits);
                           return (
                             <button
                               key={chat.id}
@@ -6692,7 +6732,7 @@ export default function App() {
                               {chat.profilePicUrl && !avatarBroken ? (
                                 <img
                                   src={chat.profilePicUrl}
-                                  alt={chat.name}
+                                  alt={safeChatName}
                                   referrerPolicy="no-referrer"
                                   onError={() =>
                                     setBrokenAvatarMap((prev) => ({ ...prev, [chat.id]: true }))
@@ -6701,13 +6741,13 @@ export default function App() {
                                 />
                               ) : (
                                 <div className="flex h-[49px] w-[49px] shrink-0 items-center justify-center rounded-full bg-[#6a7175]/35 text-[15px] font-medium text-[#d1d7db]">
-                                  {getAvatarInitials(chat.name)}
+                                  {getAvatarInitials(safeChatName)}
                                 </div>
                               )}
                               <div className="flex h-full min-w-0 flex-1 flex-col justify-center border-b border-[#222e35] pr-1">
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="truncate text-[15px] font-normal text-[#e9edef]">
-                                    {chat.name}
+                                    {safeChatName}
                                   </span>
                                   <span
                                     className={`shrink-0 text-[11px] tabular-nums ${
@@ -6866,64 +6906,69 @@ export default function App() {
                             >
                               <ChevronLeft className="h-5 w-5" />
                             </button>
-                            {activeChatInfo.profilePicUrl && !brokenAvatarMap[activeChatInfo.id] ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openPhotoPreview(
-                                    [
-                                      {
-                                        url: activeChatInfo.profilePicUrl as string,
-                                        label: activeChatInfo.name,
-                                        subtitle: activeChatInfo.phoneDigits
-                                          ? `+${activeChatInfo.phoneDigits}`
-                                          : activeChatInfo.isGroup
-                                            ? t.inboxGroup
-                                            : t.inboxContact,
-                                        waLinkDigits: activeChatInfo.phoneDigits || undefined,
-                                      },
-                                    ],
-                                    0,
-                                  )
-                                }
-                                title={t.viewPhoto}
-                                className="shrink-0 cursor-zoom-in rounded-full focus:outline-none focus:ring-2 focus:ring-[#00a884]"
-                              >
-                                <img
-                                  src={activeChatInfo.profilePicUrl}
-                                  alt={activeChatInfo.name}
-                                  referrerPolicy="no-referrer"
-                                  onError={() =>
-                                    setBrokenAvatarMap((prev) => ({
-                                      ...prev,
-                                      [activeChatInfo.id]: true,
-                                    }))
-                                  }
-                                  className="h-10 w-10 rounded-full object-cover"
-                                />
-                              </button>
-                            ) : (
-                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#6a7175]/35 text-sm font-medium text-[#d1d7db]">
-                                {getAvatarInitials(activeChatInfo.name)}
-                              </div>
-                            )}
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                <h3 className="truncate text-[15px] font-medium text-[#e9edef]">
-                                  {activeChatInfo.name}
-                                </h3>
-                                {activeChatInfo.phoneDigits && (
-                                  <a
-                                    href={`https://wa.me/${activeChatInfo.phoneDigits}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-0.5 text-[11px] text-[#8696a0] hover:text-[#00a884] hover:underline tabular-nums"
-                                  >
-                                    +{activeChatInfo.phoneDigits}
-                                    <ExternalLink className="h-2.5 w-2.5" />
-                                  </a>
-                                )}
-                              </div>
+                            {(() => {
+                              const headerValidDigits = getValidDisplayPhoneDigits(activeChatInfo.id, activeChatInfo.phoneDigits);
+                              const headerSafeName = getSafeChatDisplayName(activeChatInfo.id, activeChatInfo.name, headerValidDigits);
+                              return (
+                                <>
+                                  {activeChatInfo.profilePicUrl && !brokenAvatarMap[activeChatInfo.id] ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openPhotoPreview(
+                                          [
+                                            {
+                                              url: activeChatInfo.profilePicUrl as string,
+                                              label: headerSafeName,
+                                              subtitle: headerValidDigits
+                                                ? `+${headerValidDigits}`
+                                                : activeChatInfo.isGroup
+                                                  ? t.inboxGroup
+                                                  : t.inboxContact,
+                                              waLinkDigits: headerValidDigits || undefined,
+                                            },
+                                          ],
+                                          0,
+                                        )
+                                      }
+                                      title={t.viewPhoto}
+                                      className="shrink-0 cursor-zoom-in rounded-full focus:outline-none focus:ring-2 focus:ring-[#00a884]"
+                                    >
+                                      <img
+                                        src={activeChatInfo.profilePicUrl}
+                                        alt={headerSafeName}
+                                        referrerPolicy="no-referrer"
+                                        onError={() =>
+                                          setBrokenAvatarMap((prev) => ({
+                                            ...prev,
+                                            [activeChatInfo.id]: true,
+                                          }))
+                                        }
+                                        className="h-10 w-10 rounded-full object-cover"
+                                      />
+                                    </button>
+                                  ) : (
+                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#6a7175]/35 text-sm font-medium text-[#d1d7db]">
+                                      {getAvatarInitials(headerSafeName)}
+                                    </div>
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                      <h3 className="truncate text-[15px] font-medium text-[#e9edef]">
+                                        {headerSafeName}
+                                      </h3>
+                                      {headerValidDigits && (
+                                        <a
+                                          href={`https://wa.me/${headerValidDigits}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-0.5 text-[11px] text-[#8696a0] hover:text-[#00a884] hover:underline tabular-nums"
+                                        >
+                                          +{headerValidDigits}
+                                          <ExternalLink className="h-2.5 w-2.5" />
+                                        </a>
+                                      )}
+                                    </div>
                               {(() => {
                                 const livePresence = chatPresenceMap[activeChatInfo.id];
                                 const presenceStr = activeChatInfo.isGroup
@@ -6955,6 +7000,9 @@ export default function App() {
                                 );
                               })()}
                             </div>
+                                </>
+                              );
+                            })()}
                           </div>
 
                           <div className="flex items-center gap-1">
@@ -7028,7 +7076,9 @@ export default function App() {
                                           : am.senderName || activeChatInfo.name,
                                         subtitle: am.body || formatMessageTime(am.timestamp),
                                         waLinkDigits:
-                                          am.senderPhone || activeChatInfo.phoneDigits || undefined,
+                                          getValidDisplayPhoneDigits(am.chatId, am.senderPhone) ||
+                                          getValidDisplayPhoneDigits(activeChatInfo.id, activeChatInfo.phoneDigits) ||
+                                          undefined,
                                         allowDataImage: true,
                                       } as PhotoPreviewItem;
                                     })
@@ -7316,8 +7366,8 @@ export default function App() {
                                                             msg.body ||
                                                             (isSticker ? t.inboxSticker : formatMessageTime(msg.timestamp)),
                                                           waLinkDigits:
-                                                            msg.senderPhone ||
-                                                            activeChatInfo.phoneDigits ||
+                                                            getValidDisplayPhoneDigits(msg.chatId, msg.senderPhone) ||
+                                                            getValidDisplayPhoneDigits(activeChatInfo.id, activeChatInfo.phoneDigits) ||
                                                             undefined,
                                                           allowDataImage: true,
                                                         },

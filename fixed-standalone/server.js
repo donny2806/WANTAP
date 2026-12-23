@@ -146,6 +146,7 @@ function createSessionRuntime() {
     intentionalLogout: false,
     lastFailedAt: 0,
     profilePicCache: new Map(),
+    lidPhoneCache: new Map(),
     messageAckMetaMap: new Map(),
     recentCallLogs: [],
   };
@@ -617,12 +618,27 @@ async function fetchSavedPhoneContacts(targetSessionId) {
     try {
       const contacts = await withTimeout(inst.getContacts(), 15000, 'getContacts');
       if (Array.isArray(contacts)) {
+        const extractStrJid = (v) => {
+          if (!v) return '';
+          if (typeof v === 'string') return v.trim();
+          if (typeof v === 'object') {
+            if (typeof v._serialized === 'string') return v._serialized.trim();
+            if (v.user && v.server) return `${v.user}@${v.server}`;
+          }
+          return '';
+        };
         for (const c of contacts) {
           const jid = String((c && c.id && c.id._serialized) || '');
-          const rawNum = String((c && (c.number || (c.id && c.id.user))) || jid.split('@')[0] || '');
+          const isLid = jid.endsWith('@lid') || (c && c.id && c.id.server === 'lid');
+          const pnJid = extractStrJid(c && (c.phoneNumber || c.pn));
+          const pnDigits = pnJid && !pnJid.endsWith('@lid') ? pnJid.split('@')[0].replace(/[^0-9]/g, '') : '';
+          let rawNum = pnDigits;
+          if (!rawNum && !isLid) {
+            rawNum = String((c && (c.number || (c.id && c.id.user))) || jid.split('@')[0] || '');
+          }
           const name = String((c && (c.name || c.shortName || c.pushname)) || '').trim();
           rawList.push({
-            jid,
+            jid: pnJid && !pnJid.endsWith('@lid') ? pnJid : jid,
             number: rawNum,
             name,
             isMyContact: Boolean(c && c.isMyContact),
@@ -639,7 +655,7 @@ async function fetchSavedPhoneContacts(targetSessionId) {
   if (rawList.length === 0 && inst.pupPage && !isPupPageDetached(inst)) {
     try {
       const pageContacts = await withTimeout(
-        inst.pupPage.evaluate(() => {
+        inst.pupPage.evaluate(async () => {
           let storeContact = window.Store && window.Store.Contact;
           if (!storeContact && typeof window.require === 'function') {
             try {
@@ -670,26 +686,62 @@ async function fetchSavedPhoneContacts(targetSessionId) {
               // ignore
             }
           }
+          const safeReq = (m) => {
+            try {
+              return typeof window.require === 'function' ? window.require(m) : null;
+            } catch {
+              return null;
+            }
+          };
+          const lidUtils = (window.Store && window.Store.LidUtils) || safeReq('WAWebLidUtils') || null;
+          const pickStr = (v) => {
+            if (!v) return '';
+            if (typeof v === 'string') return v.trim();
+            if (typeof v === 'object') {
+              if (typeof v._serialized === 'string') return v._serialized.trim();
+              if (v.user && v.server) return `${v.user}@${v.server}`;
+            }
+            return '';
+          };
           const arr =
             storeContact && typeof storeContact.getModelsArray === 'function'
               ? storeContact.getModelsArray()
               : storeContact && Array.isArray(storeContact.models)
                 ? storeContact.models
                 : [];
-          return arr.map((c) => {
+          const out = [];
+          for (const c of arr) {
             const idObj = (c && c.id) || {};
             const jid = String(idObj._serialized || '');
-            const num = String((c && (c.phoneNumber || c.number)) || idObj.user || jid.split('@')[0] || '');
+            const isLid = jid.endsWith('@lid') || idObj.server === 'lid';
+            let pnStr =
+              pickStr(c && c.phoneNumber) ||
+              pickStr(c && c.__x_phoneNumber) ||
+              pickStr(c && c.pn) ||
+              (c && typeof c.userid === 'string' && /^[0-9]{6,15}$/.test(c.userid) ? `${c.userid}@c.us` : '');
+            if (!pnStr && isLid && lidUtils && typeof lidUtils.getPhoneNumber === 'function' && c && c.id) {
+              try {
+                const resolved = await lidUtils.getPhoneNumber(c.id);
+                pnStr = pickStr(resolved);
+              } catch {
+                // ignore
+              }
+            }
+            const pnDigits = pnStr && !pnStr.endsWith('@lid') ? pnStr.split('@')[0].replace(/[^0-9]/g, '') : '';
+            const num =
+              pnDigits ||
+              (!isLid ? String((c && c.number) || idObj.user || jid.split('@')[0] || '') : '');
             const nm = String((c && (c.name || c.shortName || c.pushname || c.verifiedName)) || '').trim();
-            return {
-              jid,
+            out.push({
+              jid: pnStr && !pnStr.endsWith('@lid') ? pnStr : jid,
               number: num,
               name: nm,
               isMyContact: Boolean(c && (c.isMyContact || c.isAddressBookContact)),
               isWAContact: Boolean(c && c.isWAContact),
               isGroup: Boolean(c && c.isGroup) || idObj.server === 'g.us' || jid.endsWith('@g.us'),
-            };
-          });
+            });
+          }
+          return out;
         }),
         12000,
         'storeContacts',
@@ -710,16 +762,14 @@ async function fetchSavedPhoneContacts(targetSessionId) {
         item.jid.endsWith('@g.us') ||
         item.jid.endsWith('@broadcast') ||
         item.jid.endsWith('@newsletter') ||
-        item.jid === 'status@broadcast'
+        item.jid === 'status@broadcast' ||
+        item.jid.endsWith('@lid')
       ) {
-        continue;
-      }
-      if (item.jid.endsWith('@lid') && !/^[0-9]{7,15}$/.test(String(item.number).replace(/[^0-9]/g, ''))) {
         continue;
       }
       if (onlySaved && !item.isMyContact && !item.name) continue;
       const cleaned = cleanAndFormatNumber(item.number);
-      if (!cleaned || cleaned.length < 7 || cleaned.length > 16 || !/^[0-9]+$/.test(cleaned)) continue;
+      if (!cleaned || cleaned.length < 7 || cleaned.length > 15 || !/^[0-9]+$/.test(cleaned)) continue;
       const existingName = seen.get(cleaned);
       if (!existingName || (!existingName && item.name)) {
         seen.set(cleaned, item.name || '');
@@ -1102,6 +1152,7 @@ function handleTransientPuppeteerCrash(source, err) {
   cancelActiveSend('Koneksi browser WhatsApp terputus sementara.');
   if (rt) {
     rt.profilePicCache.clear();
+    rt.lidPhoneCache.clear();
     rt.isReady = false;
     rt.isInitializing = false;
     rt.hasAuthenticated = false;
@@ -1350,8 +1401,11 @@ function cancelActiveSend(reasonMessage = 'Pengiriman pesan dibatalkan.') {
 }
 
 let profilePicCache = new Map();
+let lidPhoneCache = new Map();
 const PROFILE_PIC_TTL_MS = 10 * 60 * 1000;
 const PROFILE_PIC_MISS_TTL_MS = 30 * 1000;
+const LID_PHONE_TTL_MS = 30 * 60 * 1000;
+const LID_PHONE_MISS_TTL_MS = 2 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 300;
 let messageAckMetaMap = new Map();
 const MAX_ACK_META_ENTRIES = 5000;
@@ -1378,6 +1432,7 @@ function syncActiveSessionPointers() {
   reconnectTimer = rt.reconnectTimer;
   consecutiveInitFailures = rt.consecutiveInitFailures;
   profilePicCache = rt.profilePicCache;
+  lidPhoneCache = rt.lidPhoneCache;
   messageAckMetaMap = rt.messageAckMetaMap;
   recentCallLogs = rt.recentCallLogs;
 }
@@ -1793,6 +1848,219 @@ function extractPhoneDigitsFromChatId(chatId, isGroup) {
     return digits.length >= 5 ? digits : '';
   }
   return '';
+}
+
+function isRealPhoneDigitsForJid(jid, candidateDigits) {
+  const clean = String(candidateDigits || '').replace(/[^0-9]/g, '');
+  if (clean.length < 6 || clean.length > 15) return false;
+  if (jid && jid.endsWith('@lid')) {
+    const lidUser = String(jid.split('@')[0] || '').replace(/[^0-9]/g, '');
+    if (clean === lidUser) return false;
+  }
+  return true;
+}
+
+function formatFallbackChatTitle(jid, phoneDigits) {
+  if (phoneDigits) return `+${phoneDigits}`;
+  if (jid && jid.endsWith('@lid')) return 'Kontak WhatsApp';
+  return String(jid || '').split('@')[0] || 'Kontak WhatsApp';
+}
+
+function extractPhoneDigitsFromPnSerialized(pnStr, lidJid) {
+  if (typeof pnStr !== 'string') return '';
+  const trimmed = pnStr.trim();
+  if (!trimmed || trimmed.endsWith('@lid')) return '';
+  if (trimmed.endsWith('@c.us') || trimmed.endsWith('@s.whatsapp.net')) {
+    const digits = String(trimmed.split('@')[0] || '').replace(/[^0-9]/g, '');
+    return isRealPhoneDigitsForJid(lidJid, digits) ? digits : '';
+  }
+  if (/^[+0-9\s()-]{6,22}$/.test(trimmed)) {
+    const digits = trimmed.replace(/[^0-9]/g, '');
+    return isRealPhoneDigitsForJid(lidJid, digits) ? digits : '';
+  }
+  return '';
+}
+
+async function resolveLidPhonesBatch(jids) {
+  const out = new Map();
+  const now = Date.now();
+  const pending = [];
+
+  for (const raw of jids || []) {
+    const jid = typeof raw === 'string' ? raw.trim() : '';
+    if (!jid || !jid.endsWith('@lid')) continue;
+    const cached = lidPhoneCache.get(jid);
+    if (cached && cached.expiresAt > now) {
+      if (cached.digits) out.set(jid, cached.digits);
+      continue;
+    }
+    if (!pending.includes(jid)) pending.push(jid);
+  }
+
+  if (pending.length === 0 || !client || !isClientReady) {
+    return out;
+  }
+
+  const setLidEntry = (lidJid, digits) => {
+    if (lidPhoneCache.size >= MAX_CACHE_ENTRIES * 2) {
+      const firstKey = lidPhoneCache.keys().next().value;
+      if (firstKey) lidPhoneCache.delete(firstKey);
+    }
+    lidPhoneCache.set(lidJid, {
+      digits,
+      expiresAt: now + (digits ? LID_PHONE_TTL_MS : LID_PHONE_MISS_TTL_MS),
+    });
+    if (digits) out.set(lidJid, digits);
+  };
+
+  const unresolved = [];
+  if (typeof client.getContactLidAndPhone === 'function') {
+    for (let i = 0; i < pending.length; i += 40) {
+      const chunk = pending.slice(i, i + 40);
+      try {
+        const pairs = await withTimeout(client.getContactLidAndPhone(chunk), 5000, 'getContactLidAndPhone');
+        const matchedInChunk = new Set();
+        if (Array.isArray(pairs)) {
+          for (const pair of pairs) {
+            const lidId = typeof (pair && pair.lid) === 'string' ? pair.lid.trim() : '';
+            const digits = extractPhoneDigitsFromPnSerialized(pair && pair.pn, lidId);
+            if (lidId && digits) {
+              setLidEntry(lidId, digits);
+              matchedInChunk.add(lidId);
+            }
+          }
+        }
+        for (const jid of chunk) {
+          if (!matchedInChunk.has(jid)) unresolved.push(jid);
+        }
+      } catch {
+        unresolved.push(...chunk);
+      }
+    }
+  } else {
+    unresolved.push(...pending);
+  }
+
+  if (unresolved.length > 0 && client.pupPage) {
+    try {
+      const resolvedMap = await withTimeout(
+        client.pupPage.evaluate(async (lidList) => {
+          const safeReq = (m) => {
+            try {
+              return typeof window.require === 'function' ? window.require(m) : null;
+            } catch {
+              return null;
+            }
+          };
+          const widFactory = safeReq('WAWebWidFactory') || (window.Store && window.Store.WidFactory) || null;
+          const lidUtils = (window.Store && window.Store.LidUtils) || safeReq('WAWebLidUtils') || null;
+          const apiContact = safeReq('WAWebApiContact') || null;
+          const contactStore =
+            (window.Store && window.Store.Contact) ||
+            (safeReq('WAWebContactCollection') && safeReq('WAWebContactCollection').ContactCollection) ||
+            null;
+          const chatStore =
+            (window.Store && window.Store.Chat) ||
+            (safeReq('WAWebChatCollection') && safeReq('WAWebChatCollection').ChatCollection) ||
+            null;
+
+          const makeWid = (s) => {
+            if (widFactory && typeof widFactory.createWid === 'function') {
+              try { return widFactory.createWid(s); } catch { return s; }
+            }
+            return s;
+          };
+          const pickSerialized = (v) => {
+            if (!v) return '';
+            if (typeof v === 'string') return v;
+            if (typeof v === 'object') {
+              if (typeof v._serialized === 'string') return v._serialized;
+              if (typeof v.user === 'string' && typeof v.server === 'string') return `${v.user}@${v.server}`;
+            }
+            return '';
+          };
+
+          const res = {};
+          for (const lidJid of lidList) {
+            const wid = makeWid(lidJid);
+            let pnSerialized = '';
+
+            if (lidUtils && typeof lidUtils.getPhoneNumber === 'function') {
+              try {
+                const pn = await lidUtils.getPhoneNumber(wid);
+                pnSerialized = pickSerialized(pn);
+              } catch {
+                // ignore
+              }
+            }
+            if (!pnSerialized && apiContact && typeof apiContact.getPhoneNumber === 'function') {
+              try {
+                const pn = await apiContact.getPhoneNumber(wid);
+                pnSerialized = pickSerialized(pn);
+              } catch {
+                // ignore
+              }
+            }
+            if (!pnSerialized && contactStore && typeof contactStore.get === 'function') {
+              try {
+                const c = contactStore.get(wid) || contactStore.get(lidJid);
+                if (c) {
+                  pnSerialized =
+                    pickSerialized(c.phoneNumber) ||
+                    pickSerialized(c.__x_phoneNumber) ||
+                    pickSerialized(c.pn) ||
+                    (typeof c.userid === 'string' && /^[0-9]{6,15}$/.test(c.userid) ? `${c.userid}@c.us` : '');
+                }
+              } catch {
+                // ignore
+              }
+            }
+            if (!pnSerialized && chatStore && typeof chatStore.get === 'function') {
+              try {
+                const ch = chatStore.get(wid) || chatStore.get(lidJid);
+                const chContact = ch && ch.contact;
+                if (chContact) {
+                  pnSerialized =
+                    pickSerialized(chContact.phoneNumber) ||
+                    pickSerialized(chContact.__x_phoneNumber) ||
+                    pickSerialized(chContact.pn);
+                }
+              } catch {
+                // ignore
+              }
+            }
+            if (pnSerialized) {
+              res[lidJid] = pnSerialized;
+            }
+          }
+          return res;
+        }, unresolved),
+        6000,
+        'resolveLidPhonesBatch',
+      );
+
+      for (const lidJid of unresolved) {
+        const digits = extractPhoneDigitsFromPnSerialized(resolvedMap && resolvedMap[lidJid], lidJid);
+        setLidEntry(lidJid, digits);
+      }
+    } catch {
+      for (const lidJid of unresolved) {
+        setLidEntry(lidJid, '');
+      }
+    }
+  } else {
+    for (const lidJid of unresolved) {
+      setLidEntry(lidJid, '');
+    }
+  }
+
+  return out;
+}
+
+async function resolveLidPhoneDigits(jid) {
+  if (!jid || !jid.endsWith('@lid')) return '';
+  const map = await resolveLidPhonesBatch([jid]);
+  return map.get(jid) || '';
 }
 
 function withTimeout(promise, ms, label = 'operasi') {
@@ -2412,20 +2680,56 @@ function getMessagePreviewText(msg) {
 async function serializeChat(chat, fetchAvatar = true) {
   const id = String((chat.id && chat.id._serialized) || '');
   const isGroup = Boolean(chat.isGroup || id.endsWith('@g.us'));
+  const isLid = !isGroup && id.endsWith('@lid');
+  const lidUserDigits = isLid ? String(id.split('@')[0] || '').replace(/[^0-9]/g, '') : '';
   let phoneDigits = extractPhoneDigitsFromChatId(id, isGroup);
+
+  if (isLid && !phoneDigits) {
+    phoneDigits = await resolveLidPhoneDigits(id);
+  }
+
   let displayName = typeof chat.name === 'string' ? chat.name.trim() : '';
+  if (isLid && lidUserDigits) {
+    const nameDigitsOnly = displayName.replace(/[^0-9]/g, '');
+    if (nameDigitsOnly === lidUserDigits) {
+      displayName = '';
+    }
+  }
 
   if (!isGroup && (!phoneDigits || !displayName)) {
     try {
       if (typeof chat.getContact === 'function') {
         const contact = await chat.getContact();
         if (contact) {
-          if (!phoneDigits && typeof contact.number === 'string') {
-            const d = contact.number.replace(/[^0-9]/g, '');
-            if (d.length >= 5) phoneDigits = d;
+          const contactIdStr = String((contact.id && contact.id._serialized) || '');
+          const contactIsLid = contactIdStr.endsWith('@lid') || (contact.id && contact.id.server === 'lid');
+          if (!phoneDigits) {
+            const pnDirect =
+              extractPhoneDigitsFromPnSerialized(
+                typeof contact.phoneNumber === 'string'
+                  ? contact.phoneNumber
+                  : contact.phoneNumber && contact.phoneNumber._serialized,
+                id,
+              ) ||
+              extractPhoneDigitsFromPnSerialized(
+                typeof contact.pn === 'string'
+                  ? contact.pn
+                  : contact.pn && contact.pn._serialized,
+                id,
+              );
+            if (pnDirect) {
+              phoneDigits = pnDirect;
+            } else if (!isLid && !contactIsLid && typeof contact.number === 'string') {
+              const numDigits = contact.number.replace(/[^0-9]/g, '');
+              if (isRealPhoneDigitsForJid(id, numDigits)) phoneDigits = numDigits;
+            }
           }
           if (!displayName) {
-            displayName = String(contact.name || contact.pushname || '').trim();
+            const candName = String(contact.name || contact.pushname || contact.verifiedName || '').trim();
+            const candDigits = candName.replace(/[^0-9]/g, '');
+            if (candName && (!isLid || !lidUserDigits || candDigits !== lidUserDigits)) {
+              displayName = candName;
+            }
           }
         }
       }
@@ -2434,7 +2738,7 @@ async function serializeChat(chat, fetchAvatar = true) {
     }
   }
   if (!displayName) {
-    displayName = phoneDigits ? `+${phoneDigits}` : id.split('@')[0] || 'Kontak WhatsApp';
+    displayName = formatFallbackChatTitle(id, phoneDigits);
   }
 
   const profilePicUrl = fetchAvatar && id ? await getCachedProfilePicUrl(id, phoneDigits) : null;
@@ -2575,14 +2879,30 @@ async function serializeMessage(msg, chatId) {
     const authorJid = String(msg.author || msg.from || '');
     if (authorJid.endsWith('@c.us') || authorJid.endsWith('@s.whatsapp.net')) {
       senderPhone = String(authorJid.split('@')[0] || '').replace(/[^0-9]/g, '');
+    } else if (authorJid.endsWith('@lid')) {
+      senderPhone = await resolveLidPhoneDigits(authorJid);
     }
     if (chatId.endsWith('@g.us') && typeof msg.getContact === 'function') {
       try {
         const contact = await msg.getContact();
         if (contact) {
           senderName = String(contact.name || contact.pushname || '').trim();
-          if (!senderPhone && typeof contact.number === 'string') {
-            senderPhone = contact.number.replace(/[^0-9]/g, '');
+          const contactIsLid =
+            String((contact.id && contact.id._serialized) || '').endsWith('@lid') ||
+            (contact.id && contact.id.server === 'lid');
+          if (!senderPhone) {
+            const pnDirect = extractPhoneDigitsFromPnSerialized(
+              typeof contact.phoneNumber === 'string'
+                ? contact.phoneNumber
+                : contact.phoneNumber && contact.phoneNumber._serialized,
+              authorJid,
+            );
+            if (pnDirect) {
+              senderPhone = pnDirect;
+            } else if (!contactIsLid && typeof contact.number === 'string') {
+              const digits = contact.number.replace(/[^0-9]/g, '');
+              if (isRealPhoneDigitsForJid(authorJid, digits)) senderPhone = digits;
+            }
           }
         }
       } catch {
@@ -3559,6 +3879,7 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
       cancelActiveSend('Koneksi WhatsApp terputus.');
     }
     rt.profilePicCache.clear();
+    rt.lidPhoneCache.clear();
     if (isLogout) {
       rt.messageAckMetaMap.clear();
     }
@@ -3614,7 +3935,9 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
       // Hindari membanjiri thread Puppeteer saat pemindaian nomor atau kirim massal aktif
       if (currentScan.isActive || currentSend.isActive) {
         const isGroup = chatId.endsWith('@g.us');
-        const phoneDigits = extractPhoneDigitsFromChatId(chatId, isGroup);
+        const phoneDigits =
+          extractPhoneDigitsFromChatId(chatId, isGroup) ||
+          (chatId.endsWith('@lid') ? (lidPhoneCache.get(chatId) && lidPhoneCache.get(chatId).digits) || '' : '');
         const timestamp = Number(msg.timestamp || Math.floor(Date.now() / 1000));
         const type = String(msg.type || 'chat');
         const cachedEntry = profilePicCache.get(chatId);
@@ -3626,7 +3949,7 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
         io.emit('inbox_incoming_message', {
           chat: {
             id: chatId,
-            name: phoneDigits ? `+${phoneDigits}` : chatId.split('@')[0] || 'Kontak WhatsApp',
+            name: formatFallbackChatTitle(chatId, phoneDigits),
             phoneDigits,
             isGroup,
             participantCount: null,
@@ -3684,24 +4007,28 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
       if (!isInboxChatId(resolvedChatId)) return;
 
       const serializedMsg = await serializeMessage(msg, resolvedChatId);
-      const serializedChat = chatObj
-        ? await serializeChat(chatObj, true)
-        : {
-            id: resolvedChatId,
-            name: extractPhoneDigitsFromChatId(resolvedChatId, resolvedChatId.endsWith('@g.us'))
-              ? `+${extractPhoneDigitsFromChatId(resolvedChatId, false)}`
-              : resolvedChatId.split('@')[0] || 'Kontak WhatsApp',
-            phoneDigits: extractPhoneDigitsFromChatId(resolvedChatId, resolvedChatId.endsWith('@g.us')),
-            isGroup: resolvedChatId.endsWith('@g.us'),
-            participantCount: null,
-            profilePicUrl: await getCachedProfilePicUrl(resolvedChatId),
-            unreadCount: msg.fromMe ? 0 : 1,
-            timestamp: serializedMsg.timestamp,
-            lastMessageId: serializedMsg.id,
-            lastMessagePreview: getMessagePreviewText(msg),
-            lastMessageFromMe: Boolean(msg.fromMe),
-            lastMessageAck: msg.fromMe ? serializedMsg.ack : null,
-          };
+      let serializedChat;
+      if (chatObj) {
+        serializedChat = await serializeChat(chatObj, true);
+      } else {
+        const resolvedFallbackPhone =
+          extractPhoneDigitsFromChatId(resolvedChatId, resolvedChatId.endsWith('@g.us')) ||
+          (resolvedChatId.endsWith('@lid') ? await resolveLidPhoneDigits(resolvedChatId) : '');
+        serializedChat = {
+          id: resolvedChatId,
+          name: formatFallbackChatTitle(resolvedChatId, resolvedFallbackPhone),
+          phoneDigits: resolvedFallbackPhone,
+          isGroup: resolvedChatId.endsWith('@g.us'),
+          participantCount: null,
+          profilePicUrl: await getCachedProfilePicUrl(resolvedChatId, resolvedFallbackPhone),
+          unreadCount: msg.fromMe ? 0 : 1,
+          timestamp: serializedMsg.timestamp,
+          lastMessageId: serializedMsg.id,
+          lastMessagePreview: getMessagePreviewText(msg),
+          lastMessageFromMe: Boolean(msg.fromMe),
+          lastMessageAck: msg.fromMe ? serializedMsg.ack : null,
+        };
+      }
       if (!serializedChat.lastMessagePreview) {
         serializedChat.lastMessageId = serializedMsg.id;
         serializedChat.lastMessagePreview = getMessagePreviewText(msg);
@@ -3767,13 +4094,19 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
       const rawFrom = String(rawCall.from || '');
       if (!isInboxChatId(rawFrom)) return;
       const isGroup = Boolean(rawCall.isGroup || rawFrom.endsWith('@g.us'));
-      const phoneDigits = extractPhoneDigitsFromChatId(rawFrom, isGroup);
+      const phoneDigits =
+        extractPhoneDigitsFromChatId(rawFrom, isGroup) ||
+        (rawFrom.endsWith('@lid')
+          ? (!currentScan.isActive && !currentSend.isActive
+              ? await resolveLidPhoneDigits(rawFrom)
+              : (lidPhoneCache.get(rawFrom) && lidPhoneCache.get(rawFrom).digits) || '')
+          : '');
       const timestamp = Number(rawCall.timestamp || Math.floor(Date.now() / 1000));
       const isVideo = Boolean(rawCall.isVideo);
       const isOutgoing = Boolean(rawCall.fromMe);
       const callId = String(rawCall.id || `call-${rawFrom}-${timestamp}`);
 
-      let displayName = phoneDigits ? `+${phoneDigits}` : rawFrom.split('@')[0] || 'Kontak WhatsApp';
+      let displayName = formatFallbackChatTitle(rawFrom, phoneDigits);
       const cachedPic = profilePicCache.get(rawFrom);
       let profilePicUrl = cachedPic ? cachedPic.url : null;
       if (!currentScan.isActive && !currentSend.isActive) {
@@ -3782,7 +4115,10 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
             const contact = await withTimeout(instance.getContactById(rawFrom), 4000, 'call.contact');
             if (contact) {
               const candidate = String(contact.name || contact.pushname || '').trim();
-              if (candidate) displayName = candidate;
+              const lidUser = rawFrom.endsWith('@lid') ? String(rawFrom.split('@')[0] || '').replace(/[^0-9]/g, '') : '';
+              if (candidate && (!lidUser || candidate.replace(/[^0-9]/g, '') !== lidUser)) {
+                displayName = candidate;
+              }
             }
           }
           if (!profilePicUrl) {
@@ -6850,32 +7186,44 @@ io.on('connection', (socket) => {
         message: total > 0 ? `Memproses ${total} percakapan & foto profil...` : 'Tidak ada percakapan untuk dimuat.',
       });
 
+      await resolveLidPhonesBatch(filtered.map((c) => String((c.id && c.id._serialized) || ''))).catch(() => new Map());
+
       const serialized = [];
       const batchSize = 5;
       for (let i = 0; i < filtered.length; i += batchSize) {
         const batch = filtered.slice(i, i + batchSize);
         const chunk = await Promise.all(
           batch.map((chat, offset) =>
-            withTimeout(serializeChat(chat, i + offset < 30), 8000, 'serializeChat').catch(() => ({
-              id: String((chat.id && chat.id._serialized) || ''),
-              name: String(chat.name || ((chat.id && chat.id._serialized) || '').split('@')[0] || 'Kontak WhatsApp'),
-              phoneDigits: extractPhoneDigitsFromChatId(
-                String((chat.id && chat.id._serialized) || ''),
-                Boolean(chat.isGroup || String((chat.id && chat.id._serialized) || '').endsWith('@g.us')),
-              ),
-              isGroup: Boolean(chat.isGroup || String((chat.id && chat.id._serialized) || '').endsWith('@g.us')),
-              profilePicUrl: null,
-              unreadCount: Number(chat.unreadCount || 0),
-              timestamp: Number((chat.lastMessage && chat.lastMessage.timestamp) || chat.timestamp || 0),
-              lastMessagePreview: getMessagePreviewText(chat.lastMessage || null),
-              lastMessageFromMe: Boolean(chat.lastMessage && chat.lastMessage.fromMe),
-              lastMessageAck:
-                chat.lastMessage && chat.lastMessage.fromMe
-                  ? typeof chat.lastMessage.ack === 'number'
-                    ? chat.lastMessage.ack
-                    : 1
-                  : null,
-            })),
+            withTimeout(serializeChat(chat, i + offset < 30), 8000, 'serializeChat').catch(() => {
+              const cid = String((chat.id && chat.id._serialized) || '');
+              const isGrp = Boolean(chat.isGroup || cid.endsWith('@g.us'));
+              const cachedDigits =
+                extractPhoneDigitsFromChatId(cid, isGrp) ||
+                (cid.endsWith('@lid') ? (lidPhoneCache.get(cid) && lidPhoneCache.get(cid).digits) || '' : '');
+              const rawName = typeof chat.name === 'string' ? chat.name.trim() : '';
+              const lidUser = cid.endsWith('@lid') ? String(cid.split('@')[0] || '').replace(/[^0-9]/g, '') : '';
+              const safeName =
+                rawName && (!lidUser || rawName.replace(/[^0-9]/g, '') !== lidUser)
+                  ? rawName
+                  : formatFallbackChatTitle(cid, cachedDigits);
+              return {
+                id: cid,
+                name: safeName,
+                phoneDigits: cachedDigits,
+                isGroup: isGrp,
+                profilePicUrl: null,
+                unreadCount: Number(chat.unreadCount || 0),
+                timestamp: Number((chat.lastMessage && chat.lastMessage.timestamp) || chat.timestamp || 0),
+                lastMessagePreview: getMessagePreviewText(chat.lastMessage || null),
+                lastMessageFromMe: Boolean(chat.lastMessage && chat.lastMessage.fromMe),
+                lastMessageAck:
+                  chat.lastMessage && chat.lastMessage.fromMe
+                    ? typeof chat.lastMessage.ack === 'number'
+                      ? chat.lastMessage.ack
+                      : 1
+                    : null,
+              };
+            }),
           ),
         );
         serialized.push(...chunk.filter((item) => Boolean(item.id)));
@@ -7173,6 +7521,8 @@ io.on('connection', (socket) => {
         .sort((a, b) => Number((b.lastMessage && b.lastMessage.timestamp) || b.timestamp || 0) - Number((a.lastMessage && a.lastMessage.timestamp) || a.timestamp || 0))
         .slice(0, 30);
 
+      await resolveLidPhonesBatch(activeChats.map((c) => String((c.id && c.id._serialized) || ''))).catch(() => new Map());
+
       const chatMetaMap = new Map();
       const batchSize = 5;
       for (let i = 0; i < activeChats.length; i += batchSize) {
@@ -7182,8 +7532,14 @@ io.on('connection', (socket) => {
             const cid = String((chat.id && chat.id._serialized) || '');
             if (!cid || !isInboxChatId(cid)) return;
             const isGroup = Boolean(chat.isGroup || cid.endsWith('@g.us'));
-            const phoneDigits = extractPhoneDigitsFromChatId(cid, isGroup);
-            const name = (typeof chat.name === 'string' ? chat.name.trim() : '') || (phoneDigits ? `+${phoneDigits}` : cid.split('@')[0] || 'Kontak WhatsApp');
+            const phoneDigits =
+              extractPhoneDigitsFromChatId(cid, isGroup) ||
+              (cid.endsWith('@lid') ? (lidPhoneCache.get(cid) && lidPhoneCache.get(cid).digits) || '' : '');
+            const rawName = typeof chat.name === 'string' ? chat.name.trim() : '';
+            const lidUser = cid.endsWith('@lid') ? String(cid.split('@')[0] || '').replace(/[^0-9]/g, '') : '';
+            const name =
+              (rawName && (!lidUser || rawName.replace(/[^0-9]/g, '') !== lidUser) ? rawName : '') ||
+              formatFallbackChatTitle(cid, phoneDigits);
             const cachedPic = profilePicCache.get(cid);
             const profilePicUrl = cachedPic ? cachedPic.url : null;
             chatMetaMap.set(cid, { name, phoneDigits, profilePicUrl });
@@ -7277,14 +7633,18 @@ io.on('connection', (socket) => {
             5000,
             'pupPage.Store.Call',
           );
+          await resolveLidPhonesBatch(storeCalls.map((s) => s.chatId)).catch(() => new Map());
           for (const sc of storeCalls) {
             if (!sc.chatId || !isInboxChatId(sc.chatId)) continue;
             const meta = chatMetaMap.get(sc.chatId);
-            const digits = (meta && meta.phoneDigits) || extractPhoneDigitsFromChatId(sc.chatId, sc.chatId.endsWith('@g.us'));
+            const digits =
+              (meta && meta.phoneDigits) ||
+              extractPhoneDigitsFromChatId(sc.chatId, sc.chatId.endsWith('@g.us')) ||
+              (sc.chatId.endsWith('@lid') ? (lidPhoneCache.get(sc.chatId) && lidPhoneCache.get(sc.chatId).digits) || '' : '');
             mergeEntry({
               id: sc.id || `store-call-${sc.chatId}-${sc.timestamp}`,
               chatId: sc.chatId,
-              name: (meta && meta.name) || (digits ? `+${digits}` : sc.chatId.split('@')[0] || 'Kontak WhatsApp'),
+              name: (meta && meta.name) || formatFallbackChatTitle(sc.chatId, digits),
               phoneDigits: digits,
               profilePicUrl: meta ? meta.profilePicUrl : null,
               timestamp: sc.timestamp > 1e12 ? Math.floor(sc.timestamp / 1000) : sc.timestamp,
@@ -7659,6 +8019,7 @@ io.on('connection', (socket) => {
       rt.recentCallLogs.length = 0;
       rt.messageAckMetaMap.clear();
       rt.profilePicCache.clear();
+      rt.lidPhoneCache.clear();
       rt.isReady = false;
       rt.isInitializing = false;
       rt.qrCodeUrl = null;
@@ -7709,6 +8070,7 @@ io.on('connection', (socket) => {
     rt.recentCallLogs.length = 0;
     rt.messageAckMetaMap.clear();
     rt.profilePicCache.clear();
+    rt.lidPhoneCache.clear();
     rt.isReady = false;
     rt.isInitializing = false;
     rt.qrCodeUrl = null;

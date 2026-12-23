@@ -4655,6 +4655,30 @@
       if (e.target === byId('msgInfoModal')) closeMessageInfoModal();
     });
 
+    function getValidDisplayPhoneDigits(chatId, phoneDigits) {
+      const clean = String(phoneDigits || '').replace(/[^0-9]/g, '');
+      if (clean.length < 6 || clean.length > 15) return '';
+      const cid = String(chatId || '').trim();
+      if (cid.endsWith('@lid')) {
+        const lidUser = String(cid.split('@')[0] || '').replace(/[^0-9]/g, '');
+        if (lidUser && clean === lidUser) return '';
+      }
+      return clean;
+    }
+
+    function getSafeChatDisplayName(chatId, name, phoneDigits) {
+      const rawName = String(name || '').trim();
+      const cid = String(chatId || '').trim();
+      const validDigits = getValidDisplayPhoneDigits(cid, phoneDigits);
+      if (cid.endsWith('@lid')) {
+        const lidUser = String(cid.split('@')[0] || '').replace(/[^0-9]/g, '');
+        if (lidUser && (!rawName || rawName.replace(/[^0-9]/g, '') === lidUser)) {
+          return validDigits ? `+${validDigits}` : (isEn() ? 'WhatsApp Contact' : 'Kontak WhatsApp');
+        }
+      }
+      return rawName || (validDigits ? `+${validDigits}` : (isEn() ? 'WhatsApp Contact' : 'Kontak WhatsApp'));
+    }
+
     function renderCallLogSidebar(listEl, q) {
       if (inboxLoadingCalls && inboxCalls.length === 0) {
         const p = document.createElement('p');
@@ -4665,7 +4689,9 @@
       }
       const visibleCalls = inboxCalls.filter((c) => {
         if (!q) return true;
-        return (c.name || '').toLowerCase().includes(q) || (c.phoneDigits || '').includes(q);
+        const vp = getValidDisplayPhoneDigits(c.chatId || c.peerId, c.phoneDigits);
+        const sn = getSafeChatDisplayName(c.chatId || c.peerId, c.name, vp);
+        return sn.toLowerCase().includes(q) || vp.includes(q);
       });
       if (visibleCalls.length === 0) {
         const p = document.createElement('p');
@@ -4677,6 +4703,8 @@
         return;
       }
       visibleCalls.forEach((call) => {
+        const safeCallDigits = getValidDisplayPhoneDigits(call.chatId || call.peerId, call.phoneDigits);
+        const safeCallName = getSafeChatDisplayName(call.chatId || call.peerId, call.name, safeCallDigits);
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'w-full flex items-center gap-3 px-3.5 py-3 text-left border-b border-[#222d34] hover:bg-[#202c33] transition-colors';
@@ -4684,13 +4712,13 @@
         if (pic) {
           const img = document.createElement('img');
           img.src = pic;
-          img.alt = call.name || 'Call';
+          img.alt = safeCallName;
           img.referrerPolicy = 'no-referrer';
           img.className = 'w-11 h-11 rounded-full object-cover bg-[#6b7c85]/30 shrink-0';
-          img.onerror = () => img.replaceWith(makeInitialsBadge(call.name));
+          img.onerror = () => img.replaceWith(makeInitialsBadge(safeCallName));
           btn.appendChild(img);
         } else {
-          btn.appendChild(makeInitialsBadge(call.name));
+          btn.appendChild(makeInitialsBadge(safeCallName));
         }
 
         const meta = document.createElement('div');
@@ -4699,7 +4727,7 @@
         top.className = 'flex items-center justify-between gap-2';
         const nm = document.createElement('span');
         nm.className = `text-[14px] font-medium truncate ${call.missed ? 'text-red-400' : 'text-[#e9edef]'}`;
-        nm.textContent = call.name || call.phoneDigits || 'WhatsApp';
+        nm.textContent = safeCallName;
         const tm = document.createElement('span');
         tm.className = 'text-[11px] shrink-0 text-[#8696a0] tabular-nums';
         tm.textContent = call.timestamp ? new Date(call.timestamp * 1000).toLocaleString(isEn() ? 'en-US' : 'id-ID', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
@@ -4731,7 +4759,7 @@
         meta.appendChild(bottom);
         btn.appendChild(meta);
         btn.addEventListener('click', () => {
-          const target = call.phoneDigits || call.peerId;
+          const target = safeCallDigits || call.peerId;
           if (target) openInboxChatByPhone(target);
         });
         listEl.appendChild(btn);
@@ -4763,7 +4791,9 @@
         if (inboxFilter === 'unread' && !(c.unreadCount > 0)) return false;
         if (inboxFilter === 'groups' && !c.isGroup) return false;
         if (!q) return true;
-        return (c.name || '').toLowerCase().includes(q) || (c.phoneDigits || '').includes(q) || (c.lastMessagePreview || '').toLowerCase().includes(q);
+        const vp = getValidDisplayPhoneDigits(c.id, c.phoneDigits);
+        const sn = getSafeChatDisplayName(c.id, c.name, vp);
+        return sn.toLowerCase().includes(q) || vp.includes(q) || (c.lastMessagePreview || '').toLowerCase().includes(q);
       });
 
       if (visible.length === 0) {
@@ -4777,6 +4807,7 @@
       }
 
       visible.forEach((chat) => {
+        const safeChatName = getSafeChatDisplayName(chat.id, chat.name, chat.phoneDigits);
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `w-full flex items-center gap-3 px-3.5 py-3 text-left border-b border-[#222d34] transition-colors ${chat.id === inboxActiveChatId ? 'bg-[#2a3942]' : 'hover:bg-[#202c33]'}`;
@@ -4784,13 +4815,13 @@
         if (pic) {
           const img = document.createElement('img');
           img.src = pic;
-          img.alt = chat.name || 'Chat';
+          img.alt = safeChatName;
           img.referrerPolicy = 'no-referrer';
           img.className = 'w-11 h-11 rounded-full object-cover bg-[#6b7c85]/30 shrink-0';
-          img.onerror = () => img.replaceWith(makeInitialsBadge(chat.name));
+          img.onerror = () => img.replaceWith(makeInitialsBadge(safeChatName));
           btn.appendChild(img);
         } else {
-          btn.appendChild(makeInitialsBadge(chat.name));
+          btn.appendChild(makeInitialsBadge(safeChatName));
         }
 
         const meta = document.createElement('div');
@@ -4799,7 +4830,7 @@
         top.className = 'flex items-center justify-between gap-2';
         const nm = document.createElement('span');
         nm.className = 'text-[14px] font-medium text-[#e9edef] truncate';
-        nm.textContent = chat.name || (isEn() ? 'Contact' : 'Kontak');
+        nm.textContent = safeChatName;
         const tm = document.createElement('span');
         tm.className = `text-[11px] shrink-0 tabular-nums ${chat.unreadCount > 0 ? 'text-[#00a884] font-medium' : 'text-[#8696a0]'}`;
         tm.textContent = chat.timestamp ? new Date(chat.timestamp * 1000).toLocaleTimeString(isEn() ? 'en-US' : 'id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -4840,7 +4871,9 @@
       const header = byId('inboxChatHeader');
       header.classList.remove('hidden');
       byId('inboxReplyForm').classList.remove('hidden');
-      byId('inboxHeaderName').textContent = chat.name || (isEn() ? 'WhatsApp Contact' : 'Kontak WhatsApp');
+      const safePhone = getValidDisplayPhoneDigits(chat.id, chat.phoneDigits);
+      const safeName = getSafeChatDisplayName(chat.id, chat.name, safePhone);
+      byId('inboxHeaderName').textContent = safeName;
       const picEl = byId('inboxHeaderPic');
       const initEl = byId('inboxHeaderInitials');
       const pic = safeUrl(chat.profilePicUrl, false);
@@ -4848,10 +4881,10 @@
         picEl.src = pic;
         picEl.classList.remove('hidden');
         initEl.classList.add('hidden');
-        picEl.onclick = () => openPhotoGallery([{ url: pic, label: chat.name || 'Kontak', waLinkDigits: chat.phoneDigits || '' }], 0);
+        picEl.onclick = () => openPhotoGallery([{ url: pic, label: safeName, waLinkDigits: safePhone }], 0);
       } else {
         picEl.classList.add('hidden');
-        initEl.textContent = String(chat.name || 'WA').replace(/^\+/, '').trim().slice(0, 2).toUpperCase() || 'WA';
+        initEl.textContent = String(safeName || 'WA').replace(/^\+/, '').trim().slice(0, 2).toUpperCase() || 'WA';
         initEl.classList.remove('hidden');
       }
       const presEl = byId('inboxHeaderPresence');
@@ -4866,9 +4899,9 @@
         if (dotEl) dotEl.classList.add('hidden');
       }
       const waLink = byId('inboxHeaderWaLink');
-      if (chat.phoneDigits && /^[0-9]+$/.test(chat.phoneDigits)) {
-        waLink.href = `https://wa.me/${chat.phoneDigits}`;
-        waLink.textContent = `+${chat.phoneDigits} ↗`;
+      if (safePhone && /^[0-9]+$/.test(safePhone)) {
+        waLink.href = `https://wa.me/${safePhone}`;
+        waLink.textContent = `+${safePhone} ↗`;
         waLink.classList.remove('hidden');
       } else {
         waLink.classList.add('hidden');
@@ -5003,7 +5036,7 @@
                 url: inboxMediaCache[m.id].dataUrl,
                 label: m.fromMe ? (isEn() ? 'You' : 'Anda') : (m.senderName || (inboxActiveChat && inboxActiveChat.name) || 'Foto Chat'),
                 subtitle: m.body || fmtUnixTime(m.timestamp),
-                waLinkDigits: m.senderPhone || (inboxActiveChat && inboxActiveChat.phoneDigits) || '',
+                waLinkDigits: getValidDisplayPhoneDigits(m.chatId, m.senderPhone) || getValidDisplayPhoneDigits(inboxActiveChat && inboxActiveChat.id, inboxActiveChat && inboxActiveChat.phoneDigits) || '',
                 allowDataImage: true,
               }));
               if (albumPhotos.length > 0) {
@@ -5097,7 +5130,7 @@
                   url: inboxMediaCache[m.id].dataUrl,
                   label: m.fromMe ? (isEn() ? 'You' : 'Anda') : (m.senderName || (inboxActiveChat && inboxActiveChat.name) || 'Foto Chat'),
                   subtitle: m.body || fmtUnixTime(m.timestamp),
-                  waLinkDigits: m.senderPhone || (inboxActiveChat && inboxActiveChat.phoneDigits) || '',
+                  waLinkDigits: getValidDisplayPhoneDigits(m.chatId, m.senderPhone) || getValidDisplayPhoneDigits(inboxActiveChat && inboxActiveChat.id, inboxActiveChat && inboxActiveChat.phoneDigits) || '',
                   allowDataImage: true,
                 }));
               const startIdx = Math.max(0, allPhotos.findIndex((p) => p.url === cachedMedia.dataUrl));
