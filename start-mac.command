@@ -18,6 +18,12 @@ if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
   exit 1
 fi
 
+if node "$SCRIPT_DIR/scripts/open-browser.mjs" "http://localhost:3000" --check-only >/dev/null 2>&1; then
+  echo "[INFO] Server sudah berjalan di http://localhost:3000. Membuka browser..."
+  sleep 2
+  exit 0
+fi
+
 if [ ! -d "$SCRIPT_DIR/node_modules" ]; then
   echo "[INFO] node_modules belum ditemukan. Menjalankan instalasi otomatis..."
   npm install --force --legacy-peer-deps && npm run setup
@@ -26,6 +32,8 @@ elif [ ! -f "$SCRIPT_DIR/server.js" ]; then
   npm run build
 fi
 
+echo "[INFO] Menyalakan server dan akan membuka http://localhost:3000 di browser secara otomatis..."
+node "$SCRIPT_DIR/scripts/open-browser.mjs" "http://localhost:3000" >/dev/null 2>&1 &
 npm start
 EXIT_CODE=$?
 echo ""
