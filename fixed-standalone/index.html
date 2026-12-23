@@ -239,6 +239,9 @@
     html.theme-light .wa-web-shell .hover\:text-\[\#e9edef\]:hover { color: #111b21 !important; }
     html.theme-light .wa-web-shell .placeholder-\[\#8696a0\]::placeholder { color: #667781 !important; }
     html.theme-light .wa-web-shell .text-\[\#53bdeb\] { color: #0284c7 !important; }
+    html.theme-light .wa-web-shell .text-\[\#005c4b\] { color: #d9fdd3 !important; }
+    html.theme-light .wa-web-shell .text-\[\#202c33\] { color: #f0f2f5 !important; }
+    html.theme-light .wa-web-shell .bg-white\/35 { background-color: rgba(17, 27, 33, 0.25) !important; }
     @keyframes wantapToastIn {
       from { opacity: 0; transform: translateY(14px) scale(0.96); }
       to { opacity: 1; transform: translateY(0) scale(1); }
@@ -3244,24 +3247,154 @@
           const bp = data.businessProfile;
           if (bp && typeof bp === 'object') {
             const bpBox = document.createElement('div');
-            bpBox.className = 'rounded-lg border border-[#184a27] bg-[#061409] p-2.5 space-y-1.5 text-[11px]';
+            bpBox.className = 'rounded-lg border border-[#00a884]/40 bg-[#061409] p-3 space-y-2.5 text-[11px]';
+
+            const computeBizHoursState = (bh) => {
+              if (!bh || !Array.isArray(bh.days)) return null;
+              const dayMap = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+              let nowDate = new Date();
+              let curMin = nowDate.getHours() * 60 + nowDate.getMinutes();
+              let wdIdx = nowDate.getDay();
+              if (bh.timezone) {
+                try {
+                  const parts = new Intl.DateTimeFormat('en-US', { timeZone: bh.timezone, weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(nowDate);
+                  const wd = (parts.find((p) => p.type === 'weekday') || {}).value;
+                  const hh = Number((parts.find((p) => p.type === 'hour') || {}).value || 0);
+                  const mm = Number((parts.find((p) => p.type === 'minute') || {}).value || 0);
+                  if (wd) {
+                    const found = dayMap.indexOf(wd.toLowerCase().slice(0, 3));
+                    if (found >= 0) wdIdx = found;
+                  }
+                  if (Number.isFinite(hh) && Number.isFinite(mm)) curMin = (hh % 24) * 60 + mm;
+                } catch {}
+              }
+              const todayKey = dayMap[wdIdx];
+              const entry = bh.days.find((d) => d.day === todayKey);
+              if (!entry || entry.mode === 'closed') return { todayKey, isOpenNow: false, is24h: false, isAppt: false, summary: '' };
+              if (entry.mode === 'open_24h') return { todayKey, isOpenNow: true, is24h: true, isAppt: false, summary: '00:00 - 24:00' };
+              if (entry.mode === 'appointment_only') return { todayKey, isOpenNow: false, is24h: false, isAppt: true, summary: '' };
+              let isOpen = false;
+              const slots = Array.isArray(entry.slots) ? entry.slots : [];
+              slots.forEach((s) => {
+                const [oh, om] = String(s.open).split(':').map(Number);
+                const [ch, cm] = String(s.close).split(':').map(Number);
+                const oM = oh * 60 + om;
+                const cM = ch * 60 + cm;
+                if (cM >= oM ? (curMin >= oM && curMin < cM) : (curMin >= oM || curMin < cM)) isOpen = true;
+              });
+              return { todayKey, isOpenNow: isOpen, is24h: false, isAppt: false, summary: slots.map((s) => `${s.open}–${s.close}`).join(', ') };
+            };
+
+            const hState = computeBizHoursState(bp.businessHours);
+            const head = document.createElement('div');
+            head.className = 'flex flex-wrap items-center justify-between gap-2 border-b border-[#143d20] pb-2';
+            const headTitle = document.createElement('span');
+            headTitle.className = 'text-[11px] font-bold text-[#00ff66]';
+            headTitle.textContent = data.isEnterprise ? (en ? 'WhatsApp Enterprise' : 'WhatsApp Enterprise') : 'WhatsApp Business';
+            head.appendChild(headTitle);
+            if (hState) {
+              const badge = document.createElement('span');
+              badge.className = `rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                hState.is24h || hState.isOpenNow
+                  ? 'border-[#00ff66]/50 bg-[#0d2814] text-[#00ff66]'
+                  : hState.isAppt
+                    ? 'border-sky-400/50 bg-sky-950/50 text-sky-300'
+                    : 'border-red-400/50 bg-red-950/50 text-red-300'
+              }`;
+              badge.textContent = hState.is24h
+                ? (en ? 'Open 24 Hours' : 'Buka 24 Jam')
+                : hState.isAppt
+                  ? (en ? 'By Appointment' : 'Dengan Janji Temu')
+                  : hState.isOpenNow
+                    ? `${en ? 'Open Now' : 'Buka Sekarang'}${hState.summary ? ` • ${hState.summary}` : ''}`
+                    : (en ? 'Closed Now' : 'Tutup Sekarang');
+              head.appendChild(badge);
+            }
+            bpBox.appendChild(head);
+
+            const labelsArr = Array.isArray(bp.labels) && bp.labels.length > 0
+              ? bp.labels
+              : (bp.category ? String(bp.category).split(',').map((s) => s.trim()).filter(Boolean) : []);
+            if (labelsArr.length > 0) {
+              const lblWrap = document.createElement('div');
+              lblWrap.className = 'space-y-1';
+              const lblHead = document.createElement('div');
+              lblHead.className = 'text-[10px] font-semibold uppercase tracking-wide text-[#6ee7a0]/75';
+              lblHead.textContent = en ? 'Business Labels' : 'Label Bisnis';
+              const chips = document.createElement('div');
+              chips.className = 'flex flex-wrap gap-1.5';
+              labelsArr.forEach((lbl) => {
+                const chip = document.createElement('span');
+                chip.className = 'inline-flex items-center rounded-md border border-[#00a884]/45 bg-[#04231c] px-2 py-0.5 text-[10.5px] font-semibold text-[#6ee7b7]';
+                chip.textContent = String(lbl);
+                chips.appendChild(chip);
+              });
+              lblWrap.appendChild(lblHead);
+              lblWrap.appendChild(chips);
+              bpBox.appendChild(lblWrap);
+            }
+
             const addBpLine = (lbl, val) => {
               if (!val) return;
               const row = document.createElement('div');
-              const s1 = document.createElement('span');
-              s1.className = 'text-[#6ee7a0]/75';
-              s1.textContent = `${lbl}: `;
-              const s2 = document.createElement('span');
-              s2.className = 'text-[#ecfdf5] break-words whitespace-pre-wrap';
+              const s1 = document.createElement('div');
+              s1.className = 'text-[10px] font-semibold uppercase tracking-wide text-[#6ee7a0]/75';
+              s1.textContent = lbl;
+              const s2 = document.createElement('div');
+              s2.className = 'text-[#d1fae5] break-words whitespace-pre-wrap leading-relaxed';
               s2.textContent = val;
               row.appendChild(s1);
               row.appendChild(s2);
               bpBox.appendChild(row);
             };
-            addBpLine(en ? 'Business Category' : 'Kategori Bisnis', bp.category);
-            addBpLine(en ? 'Description' : 'Deskripsi Bisnis', bp.description);
-            addBpLine(en ? 'Email' : 'Email Bisnis', bp.email);
-            addBpLine(en ? 'Address' : 'Alamat Bisnis', bp.address);
+            addBpLine(en ? 'Business Description' : 'Deskripsi Kantor / Bisnis', bp.description);
+
+            const hoursWrap = document.createElement('div');
+            hoursWrap.className = 'space-y-1 rounded-md border border-[#143d20] bg-[#040c06] p-2';
+            const hoursHead = document.createElement('div');
+            hoursHead.className = 'flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-[#6ee7a0]/80';
+            const hoursTitle = document.createElement('span');
+            hoursTitle.textContent = en ? 'Office / Business Hours' : 'Jam Buka Kantor / Bisnis';
+            hoursHead.appendChild(hoursTitle);
+            if (bp.businessHours && bp.businessHours.timezone) {
+              const tzSpan = document.createElement('span');
+              tzSpan.className = 'normal-case font-normal text-[#86efac]/70';
+              tzSpan.textContent = bp.businessHours.timezone;
+              hoursHead.appendChild(tzSpan);
+            }
+            hoursWrap.appendChild(hoursHead);
+            if (bp.businessHours && Array.isArray(bp.businessHours.days)) {
+              const dNames = en
+                ? { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' }
+                : { mon: 'Senin', tue: 'Selasa', wed: 'Rabu', thu: 'Kamis', fri: 'Jumat', sat: 'Sabtu', sun: 'Minggu' };
+              const grid = document.createElement('div');
+              grid.className = 'grid grid-cols-1 gap-0.5 text-[10.5px] tabular-nums mt-1';
+              bp.businessHours.days.forEach((d) => {
+                const row = document.createElement('div');
+                const isToday = hState && hState.todayKey === d.day;
+                row.className = `flex items-center justify-between gap-2 rounded px-1.5 py-0.5 ${isToday ? 'bg-[#0d2814] font-bold text-[#00ff66]' : 'text-[#d1fae5]/85'}`;
+                const dayEl = document.createElement('span');
+                dayEl.textContent = dNames[d.day] || d.day;
+                const valEl = document.createElement('span');
+                if (d.mode === 'open_24h') valEl.textContent = en ? 'Open 24 Hours' : 'Buka 24 Jam';
+                else if (d.mode === 'appointment_only') valEl.textContent = en ? 'By Appointment' : 'Dengan Janji Temu';
+                else if (d.mode === 'specific_hours' && Array.isArray(d.slots) && d.slots.length > 0) valEl.textContent = d.slots.map((s) => `${s.open} - ${s.close}`).join(', ');
+                else { valEl.textContent = en ? 'Closed' : 'Tutup'; valEl.className = 'text-red-300/85'; }
+                row.appendChild(dayEl);
+                row.appendChild(valEl);
+                grid.appendChild(row);
+              });
+              hoursWrap.appendChild(grid);
+            } else {
+              const emptyH = document.createElement('p');
+              emptyH.className = 'text-[10.5px] italic text-[#6ee7a0]/65';
+              emptyH.textContent = en ? 'Opening hours not listed by this business' : 'Jam operasional tidak dicantumkan oleh bisnis ini';
+              hoursWrap.appendChild(emptyH);
+            }
+            bpBox.appendChild(hoursWrap);
+
+            addBpLine(en ? 'Office / Business Address' : 'Alamat Kantor / Bisnis', bp.address);
+            addBpLine(en ? 'Business Email' : 'Email Bisnis', bp.email);
             if (Array.isArray(bp.websites) && bp.websites.length > 0) {
               const wRow = document.createElement('div');
               wRow.className = 'flex flex-wrap items-center gap-1.5';
@@ -4192,42 +4325,112 @@
           bubble.appendChild(card);
         } else if (msg.hasMedia && (msg.type === 'image' || msg.type === 'sticker')) {
           const albumAnyLoading = isImageAlbum && albumMessages.some((am) => inboxMediaCache[am.id] && inboxMediaCache[am.id].loading);
-          if (cachedMedia && cachedMedia.dataUrl) {
+          if (isImageAlbum) {
+            const totalCount = albumMessages.length;
+            const unopenedCount = totalCount > 4 ? totalCount - 3 : 0;
+            const albumWrap = document.createElement('div');
+            albumWrap.className = 'mb-1.5 space-y-1';
+            const grid = document.createElement('div');
+            grid.className = 'grid w-[256px] max-w-full grid-cols-2 gap-[3px] overflow-hidden rounded-md bg-black/25 sm:w-[292px]';
+            const fallbackBlur = (cachedMedia && cachedMedia.dataUrl) || albumMessages.map((am) => safeUrl(am.thumbnailUrl, true)).find(Boolean) || null;
+            const openAlbumAt = (slotIdx) => {
+              albumMessages.forEach((am) => {
+                const cm = inboxMediaCache[am.id];
+                if (!cm || (!cm.dataUrl && !cm.loading)) requestInboxMedia(am);
+              });
+              const loadedMsgs = albumMessages.filter((m) => inboxMediaCache[m.id] && inboxMediaCache[m.id].dataUrl);
+              const albumPhotos = loadedMsgs.map((m) => ({
+                url: inboxMediaCache[m.id].dataUrl,
+                label: m.fromMe ? (isEn() ? 'You' : 'Anda') : (m.senderName || (inboxActiveChat && inboxActiveChat.name) || 'Foto Chat'),
+                subtitle: m.body || fmtUnixTime(m.timestamp),
+                waLinkDigits: m.senderPhone || (inboxActiveChat && inboxActiveChat.phoneDigits) || '',
+                allowDataImage: true,
+              }));
+              if (albumPhotos.length > 0) {
+                const clickedMsg = albumMessages[Math.min(slotIdx, albumMessages.length - 1)];
+                const clickedUrl = clickedMsg && inboxMediaCache[clickedMsg.id] ? inboxMediaCache[clickedMsg.id].dataUrl : null;
+                const sIdx = clickedUrl ? Math.max(0, albumPhotos.findIndex((p) => p.url === clickedUrl)) : 0;
+                openPhotoGallery(albumPhotos, sIdx);
+              }
+            };
+            for (let s = 0; s < 4; s += 1) {
+              const slotMsg = albumMessages[s];
+              const tile = document.createElement('button');
+              tile.type = 'button';
+              if (!slotMsg) {
+                tile.className = 'relative aspect-square w-full overflow-hidden bg-[#182229]';
+                if (fallbackBlur) {
+                  const bgImg = document.createElement('img');
+                  bgImg.src = fallbackBlur;
+                  bgImg.alt = '';
+                  bgImg.className = 'h-full w-full scale-110 object-cover blur-md opacity-55';
+                  tile.appendChild(bgImg);
+                }
+                const frost = document.createElement('span');
+                frost.className = 'absolute inset-0 bg-black/30 backdrop-blur-[6px]';
+                tile.appendChild(frost);
+                tile.addEventListener('click', () => openAlbumAt(0));
+                grid.appendChild(tile);
+                continue;
+              }
+              const sm = inboxMediaCache[slotMsg.id];
+              const sThumb = safeUrl(slotMsg.thumbnailUrl, true);
+              const sSrc = (sm && sm.dataUrl) || sThumb;
+              const showMore = s === 3 && unopenedCount > 0;
+              tile.className = 'relative aspect-square w-full cursor-zoom-in overflow-hidden bg-[#182229]';
+              if (sSrc) {
+                const im = document.createElement('img');
+                im.src = sSrc;
+                im.alt = slotMsg.body || 'Foto';
+                im.className = showMore
+                  ? 'h-full w-full scale-105 object-cover blur-[3px] brightness-75'
+                  : (sm && sm.dataUrl ? 'h-full w-full object-cover' : 'h-full w-full scale-105 object-cover blur-[2px] opacity-85');
+                tile.appendChild(im);
+              } else {
+                const ph = document.createElement('div');
+                ph.className = 'flex h-full w-full items-center justify-center bg-[#182229] text-lg text-[#8696a0]/60';
+                if (sm && sm.loading) ph.appendChild(createCircularSpinner('w-5 h-5'));
+                else ph.textContent = '🖼';
+                tile.appendChild(ph);
+              }
+              if (showMore) {
+                const ov = document.createElement('span');
+                ov.className = 'absolute inset-0 flex flex-col items-center justify-center bg-black/55 px-1.5 text-center backdrop-blur-[2px]';
+                const num = document.createElement('span');
+                num.className = 'text-2xl font-bold leading-none text-white drop-shadow tabular-nums';
+                num.textContent = `+${unopenedCount}`;
+                const sub = document.createElement('span');
+                sub.className = 'mt-1 text-[10.5px] font-medium leading-tight text-white/95 drop-shadow';
+                sub.textContent = isEn() ? `${unopenedCount} more photos unopened` : `${unopenedCount} gambar lagi belum dibuka`;
+                ov.appendChild(num);
+                ov.appendChild(sub);
+                tile.appendChild(ov);
+              }
+              tile.addEventListener('click', () => openAlbumAt(s));
+              grid.appendChild(tile);
+            }
+            const metaRow = document.createElement('div');
+            metaRow.className = 'flex items-center justify-between px-0.5 text-[10.5px] text-[#ffffff99]';
+            const cnt = document.createElement('span');
+            cnt.className = 'tabular-nums';
+            cnt.textContent = isEn()
+              ? `${totalCount} photos${unopenedCount > 0 ? ` • ${unopenedCount} more unopened` : ''}`
+              : `${totalCount} foto${unopenedCount > 0 ? ` • ${unopenedCount} gambar lagi belum dibuka` : ''}`;
+            metaRow.appendChild(cnt);
+            if (albumAnyLoading) metaRow.appendChild(createCircularSpinner('w-3 h-3'));
+            albumWrap.appendChild(grid);
+            albumWrap.appendChild(metaRow);
+            bubble.appendChild(albumWrap);
+          } else if (cachedMedia && cachedMedia.dataUrl) {
             const imgBtn = document.createElement('button');
             imgBtn.type = 'button';
             imgBtn.className = 'relative block mb-1.5 rounded-md overflow-hidden cursor-zoom-in';
             const img = document.createElement('img');
             img.src = cachedMedia.dataUrl;
-            img.alt = isImageAlbum ? `${albumMessages.length} foto` : (isSticker ? 'Sticker' : (msg.body || 'Foto'));
+            img.alt = isSticker ? 'Sticker' : (msg.body || 'Foto');
             img.className = isSticker ? 'w-36 h-36 object-contain drop-shadow-md' : 'max-h-72 max-w-full object-contain';
             imgBtn.appendChild(img);
-            if (isImageAlbum) {
-              const overlay = document.createElement('div');
-              overlay.className = 'pointer-events-none absolute inset-0 flex items-end justify-end bg-gradient-to-t from-black/70 via-black/15 to-transparent p-2.5';
-              const countPill = document.createElement('span');
-              countPill.className = 'inline-flex items-center gap-1 rounded-md bg-black/75 px-2.5 py-1 text-xs font-bold text-white shadow tabular-nums';
-              countPill.textContent = `${albumMessages.length} foto`;
-              overlay.appendChild(countPill);
-              imgBtn.appendChild(overlay);
-            }
             imgBtn.addEventListener('click', () => {
-              if (isImageAlbum) {
-                albumMessages.forEach((am) => {
-                  const cm = inboxMediaCache[am.id];
-                  if (!cm || (!cm.dataUrl && !cm.loading)) requestInboxMedia(am);
-                });
-                const albumPhotos = albumMessages
-                  .filter((m) => inboxMediaCache[m.id] && inboxMediaCache[m.id].dataUrl)
-                  .map((m) => ({
-                    url: inboxMediaCache[m.id].dataUrl,
-                    label: m.fromMe ? (isEn() ? 'You' : 'Anda') : (m.senderName || (inboxActiveChat && inboxActiveChat.name) || 'Foto Chat'),
-                    subtitle: m.body || fmtUnixTime(m.timestamp),
-                    waLinkDigits: m.senderPhone || (inboxActiveChat && inboxActiveChat.phoneDigits) || '',
-                    allowDataImage: true,
-                  }));
-                if (albumPhotos.length > 0) openPhotoGallery(albumPhotos, 0);
-                return;
-              }
               const allPhotos = inboxMessages
                 .filter((m) => (m.type === 'image' || m.type === 'sticker') && inboxMediaCache[m.id] && inboxMediaCache[m.id].dataUrl)
                 .map((m) => ({
@@ -4241,25 +4444,21 @@
               openPhotoGallery(allPhotos, startIdx);
             });
             bubble.appendChild(imgBtn);
-          } else if ((cachedMedia && cachedMedia.loading) || albumAnyLoading) {
+          } else if (cachedMedia && cachedMedia.loading) {
             const loadingBox = document.createElement('div');
             loadingBox.className = 'mb-1.5 inline-flex items-center gap-2 rounded-md border border-white/10 bg-black/30 px-3 py-2 text-[11px] text-[#d1d7db]';
             loadingBox.appendChild(createCircularSpinner('w-4 h-4'));
             const txtSpan = document.createElement('span');
-            txtSpan.textContent = isImageAlbum
-              ? (isEn() ? `Loading ${albumMessages.length} photos...` : `Memuat ${albumMessages.length} foto...`)
-              : isSticker
-                ? (isEn() ? 'Loading sticker...' : 'Memuat stiker...')
-                : (isEn() ? 'Loading photo...' : 'Memuat foto...');
+            txtSpan.textContent = isSticker
+              ? (isEn() ? 'Loading sticker...' : 'Memuat stiker...')
+              : (isEn() ? 'Loading photo...' : 'Memuat foto...');
             loadingBox.appendChild(txtSpan);
             bubble.appendChild(loadingBox);
           } else {
             const loadBtn = document.createElement('button');
             loadBtn.type = 'button';
             loadBtn.className = 'mb-1.5 px-3 py-1.5 rounded-md bg-[#202c33]/90 text-[11px] text-[#e9edef] hover:bg-[#2a3942] border border-white/10';
-            if (isImageAlbum) {
-              loadBtn.textContent = isEn() ? `Load ${albumMessages.length} photos` : `Muat ${albumMessages.length} foto`;
-            } else if (isSticker) {
+            if (isSticker) {
               loadBtn.textContent = cachedMedia && cachedMedia.error
                 ? (isEn() ? 'Reload Sticker' : 'Muat ulang stiker')
                 : (isEn() ? 'Load Sticker' : 'Muat Stiker');
@@ -4268,13 +4467,7 @@
                 ? (isEn() ? 'Reload Photo' : 'Muat ulang foto')
                 : (isEn() ? 'Load Photo' : 'Muat Foto');
             }
-            loadBtn.addEventListener('click', () => {
-              if (isImageAlbum) {
-                albumMessages.forEach((am) => requestInboxMedia(am));
-              } else {
-                requestInboxMedia(msg);
-              }
-            });
+            loadBtn.addEventListener('click', () => requestInboxMedia(msg));
             bubble.appendChild(loadBtn);
           }
         } else if (msg.hasMedia && msg.type === 'video') {
@@ -4335,28 +4528,156 @@
             bubble.appendChild(vidWrap);
           }
         } else if (msg.hasMedia && (msg.type === 'audio' || msg.type === 'ptt')) {
+          const buildBars = (seed, raw, count = 32) => {
+            if (Array.isArray(raw) && raw.length >= 4) {
+              const mx = Math.max(...raw.map(Number).filter(Number.isFinite), 1);
+              const out = [];
+              for (let i = 0; i < count; i += 1) {
+                const idx = Math.min(raw.length - 1, Math.floor((i * raw.length) / count));
+                out.push(Math.max(16, Math.min(100, Math.round((Number(raw[idx] || 0) / mx) * 100))));
+              }
+              return out;
+            }
+            let h = 2166136261;
+            const s = String(seed || 'wa');
+            for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+            const bars = [];
+            for (let i = 0; i < count; i += 1) {
+              h = Math.imul(h ^ (h >>> 15), 2246822507);
+              h = Math.imul(h ^ (h >>> 13), 3266489909);
+              const n = ((h >>> 0) % 1000) / 1000;
+              const env = Math.sin((i / (count - 1)) * Math.PI) * 0.52 + 0.48;
+              bars.push(Math.round(Math.max(18, Math.min(98, (22 + n * 76) * env))));
+            }
+            return bars;
+          };
+          const fmtSec = (sec) => {
+            if (!Number.isFinite(sec) || sec < 0) return '0:00';
+            const t = Math.floor(sec);
+            return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+          };
+
+          const wrapA = document.createElement('div');
+          wrapA.className = 'mb-1.5 min-w-[235px] max-w-[300px] sm:min-w-[265px] select-none';
+          const rowA = document.createElement('div');
+          rowA.className = 'flex items-center gap-2.5 py-0.5';
+
+          const playBtn = document.createElement('button');
+          playBtn.type = 'button';
+          playBtn.className = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-[#e9edef] hover:bg-white/10';
+          if (cachedMedia && cachedMedia.loading) playBtn.appendChild(createCircularSpinner('w-5 h-5'));
+          else playBtn.textContent = '▶';
+
+          const midCol = document.createElement('div');
+          midCol.className = 'min-w-0 flex-1 space-y-1';
+          const track = document.createElement('div');
+          track.className = 'relative flex h-8 cursor-pointer items-center gap-[2px]';
+          const barEls = [];
+          const heights = buildBars(msg.id, msg.waveform, 32);
+          heights.forEach((hp) => {
+            const b = document.createElement('span');
+            b.className = `flex-1 rounded-full ${msg.fromMe ? 'bg-white/35' : 'bg-[#8696a0]/55'}`;
+            b.style.height = `${hp}%`;
+            b.style.minHeight = '4px';
+            barEls.push(b);
+            track.appendChild(b);
+          });
+          const dot = document.createElement('span');
+          dot.className = `pointer-events-none absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full shadow-sm ${msg.fromMe ? 'bg-[#53bdeb]' : 'bg-[#00a884]'}`;
+          dot.style.left = '0%';
+          track.appendChild(dot);
+
+          const footA = document.createElement('div');
+          footA.className = 'flex items-center justify-between gap-2 text-[10.5px] leading-none text-[#ffffff99] tabular-nums';
+          const timeLbl = document.createElement('span');
+          timeLbl.textContent = (cachedMedia && cachedMedia.loading)
+            ? (isEn() ? 'Loading...' : 'Memuat...')
+            : fmtSec(Number(msg.durationSec || 0));
+          footA.appendChild(timeLbl);
+
+          const speeds = [1, 1.5, 2];
+          let speedIdx = 0;
           if (cachedMedia && cachedMedia.dataUrl) {
             const aud = document.createElement('audio');
             aud.src = cachedMedia.dataUrl;
-            aud.controls = true;
-            aud.className = 'mb-1.5 max-w-full';
-            bubble.appendChild(aud);
-          } else if (cachedMedia && cachedMedia.loading) {
-            const loadBox = document.createElement('div');
-            loadBox.className = 'mb-1.5 inline-flex items-center gap-2 rounded-md bg-black/25 px-3 py-1.5 text-[11px] text-[#e9edef] border border-white/10';
-            loadBox.appendChild(createCircularSpinner('w-3.5 h-3.5'));
-            const txtSpan = document.createElement('span');
-            txtSpan.textContent = isEn() ? 'Loading audio...' : 'Memuat audio...';
-            loadBox.appendChild(txtSpan);
-            bubble.appendChild(loadBox);
+            aud.preload = 'metadata';
+            aud.className = 'hidden';
+            wrapA.appendChild(aud);
+
+            const speedBtn = document.createElement('button');
+            speedBtn.type = 'button';
+            speedBtn.className = 'rounded-full bg-black/25 px-1.5 py-0.5 text-[10px] font-bold text-[#e9edef] hover:bg-black/40';
+            speedBtn.textContent = '1x';
+            speedBtn.addEventListener('click', () => {
+              speedIdx = (speedIdx + 1) % speeds.length;
+              aud.playbackRate = speeds[speedIdx];
+              speedBtn.textContent = `${speeds[speedIdx]}x`;
+            });
+            footA.appendChild(speedBtn);
+
+            const paintProgress = () => {
+              const dur = Number.isFinite(aud.duration) && aud.duration > 0 ? aud.duration : Number(msg.durationSec || 0);
+              const pct = dur > 0 ? Math.min(1, Math.max(0, aud.currentTime / dur)) : 0;
+              dot.style.left = `${pct * 100}%`;
+              barEls.forEach((b, i) => {
+                const played = pct > 0 && ((i + 0.5) / barEls.length) <= pct;
+                b.className = `flex-1 rounded-full ${played ? (msg.fromMe ? 'bg-[#53bdeb]' : 'bg-[#00a884]') : (msg.fromMe ? 'bg-white/35' : 'bg-[#8696a0]/55')}`;
+              });
+              timeLbl.textContent = (aud.currentTime > 0 || !aud.paused) ? fmtSec(aud.currentTime) : fmtSec(dur);
+            };
+            aud.addEventListener('loadedmetadata', paintProgress);
+            aud.addEventListener('timeupdate', paintProgress);
+            aud.addEventListener('play', () => { playBtn.textContent = '⏸'; });
+            aud.addEventListener('pause', () => { playBtn.textContent = '▶'; });
+            aud.addEventListener('ended', () => { playBtn.textContent = '▶'; aud.currentTime = 0; paintProgress(); });
+            playBtn.addEventListener('click', () => {
+              if (aud.paused) {
+                if (window.__wantapActiveAud && window.__wantapActiveAud !== aud) window.__wantapActiveAud.pause();
+                window.__wantapActiveAud = aud;
+                aud.play().catch(() => {});
+              } else {
+                aud.pause();
+              }
+            });
+            track.addEventListener('click', (ev) => {
+              const dur = Number.isFinite(aud.duration) && aud.duration > 0 ? aud.duration : Number(msg.durationSec || 0);
+              if (!dur) return;
+              const rect = track.getBoundingClientRect();
+              const ratio = Math.min(1, Math.max(0, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+              aud.currentTime = ratio * dur;
+              paintProgress();
+            });
           } else {
-            const loadBtn = document.createElement('button');
-            loadBtn.type = 'button';
-            loadBtn.className = 'mb-1.5 px-3 py-1.5 rounded-md bg-black/25 text-[11px] text-[#e9edef] border border-white/10 hover:bg-black/35';
-            loadBtn.textContent = isEn() ? 'Play Voice / Audio' : 'Putar Pesan Suara';
-            loadBtn.addEventListener('click', () => requestInboxMedia(msg));
-            bubble.appendChild(loadBtn);
+            const triggerLoad = () => requestInboxMedia(msg);
+            playBtn.addEventListener('click', triggerLoad);
+            track.addEventListener('click', triggerLoad);
           }
+
+          midCol.appendChild(track);
+          midCol.appendChild(footA);
+
+          const avWrap = document.createElement('div');
+          avWrap.className = 'relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#374248]/90 text-sm text-[#e9edef]';
+          const avSrc = !msg.fromMe && inboxActiveChat ? safeUrl(inboxActiveChat.profilePicUrl, false) : null;
+          if (avSrc) {
+            const avImg = document.createElement('img');
+            avImg.src = avSrc;
+            avImg.alt = '';
+            avImg.className = 'h-10 w-10 rounded-full object-cover';
+            avWrap.appendChild(avImg);
+          } else {
+            avWrap.textContent = msg.type === 'ptt' ? '🎤' : '🎵';
+          }
+          const micBadge = document.createElement('span');
+          micBadge.className = 'absolute -bottom-0.5 -left-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#00a884] text-[9px] text-[#0b141a] shadow';
+          micBadge.textContent = msg.type === 'ptt' ? '●' : '♪';
+          avWrap.appendChild(micBadge);
+
+          rowA.appendChild(playBtn);
+          rowA.appendChild(midCol);
+          rowA.appendChild(avWrap);
+          wrapA.appendChild(rowA);
+          bubble.appendChild(wrapA);
         } else if (msg.hasMedia && msg.type === 'document') {
           const docCard = document.createElement('div');
           docCard.className = 'mb-1.5 flex items-center justify-between gap-3 rounded-md bg-black/25 px-3 py-2 border border-white/10';

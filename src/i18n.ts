@@ -399,6 +399,17 @@ export interface TranslationDict {
   profileBizEmail: string;
   profileBizWebsite: string;
   profileBizAddress: string;
+  profileBizLabels: string;
+  profileBizHours: string;
+  profileBizOpenNow: string;
+  profileBizClosedNow: string;
+  profileBizOpen24h: string;
+  profileBizAppointment: string;
+  profileBizClosedDay: string;
+  profileBizHoursEmpty: string;
+  profileNameHidden: string;
+  inboxAlbumMoreUnopened: (n: number) => string;
+  inboxAlbumPhotosCount: (n: number) => string;
   profileJid: string;
   profileBlocked: string;
   yesWord: string;
@@ -803,7 +814,18 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     profileBizDesc: 'Deskripsi Bisnis',
     profileBizEmail: 'Email Bisnis',
     profileBizWebsite: 'Situs Web',
-    profileBizAddress: 'Alamat Bisnis',
+    profileBizAddress: 'Alamat Kantor / Bisnis',
+    profileBizLabels: 'Label Bisnis',
+    profileBizHours: 'Jam Buka Kantor / Bisnis',
+    profileBizOpenNow: 'Buka Sekarang',
+    profileBizClosedNow: 'Tutup Sekarang',
+    profileBizOpen24h: 'Buka 24 Jam',
+    profileBizAppointment: 'Dengan Janji Temu',
+    profileBizClosedDay: 'Tutup',
+    profileBizHoursEmpty: 'Jam operasional tidak dicantumkan oleh bisnis ini',
+    profileNameHidden: 'Nama profil belum tersedia / dibatasi privasi WhatsApp',
+    inboxAlbumMoreUnopened: (n: number) => `${n} gambar lagi belum dibuka`,
+    inboxAlbumPhotosCount: (n: number) => `${n} foto`,
     profileJid: 'WhatsApp JID',
     profileBlocked: 'Diblokir',
     yesWord: 'Ya',
@@ -1206,7 +1228,18 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     profileBizDesc: 'Business Description',
     profileBizEmail: 'Business Email',
     profileBizWebsite: 'Website',
-    profileBizAddress: 'Business Address',
+    profileBizAddress: 'Office / Business Address',
+    profileBizLabels: 'Business Labels',
+    profileBizHours: 'Office / Business Hours',
+    profileBizOpenNow: 'Open Now',
+    profileBizClosedNow: 'Closed Now',
+    profileBizOpen24h: 'Open 24 Hours',
+    profileBizAppointment: 'By Appointment',
+    profileBizClosedDay: 'Closed',
+    profileBizHoursEmpty: 'Opening hours not listed by this business',
+    profileNameHidden: 'Profile name unavailable / restricted by WhatsApp privacy',
+    inboxAlbumMoreUnopened: (n: number) => `${n} more photos unopened`,
+    inboxAlbumPhotosCount: (n: number) => `${n} photos`,
     profileJid: 'WhatsApp JID',
     profileBlocked: 'Blocked',
     yesWord: 'Yes',

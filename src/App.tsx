@@ -62,8 +62,14 @@ import {
   Users,
   Video,
   Wifi,
+  Briefcase,
+  Globe,
+  Mail,
+  MapPin,
+  Tag,
   X,
 } from 'lucide-react';
+import { WhatsAppAudiogramPlayer } from './components/WhatsAppAudiogramPlayer';
 import { EMOJI_CATEGORIES } from './emojiData';
 import {
   BUG_FIXES,
@@ -292,6 +298,103 @@ interface InboxChat {
   lastMessageAck?: number | null;
 }
 
+interface BusinessHourSlot {
+  open: string;
+  close: string;
+}
+
+interface BusinessDaySchedule {
+  day: 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+  mode: 'open_24h' | 'specific_hours' | 'appointment_only' | 'closed';
+  slots: BusinessHourSlot[];
+}
+
+interface ParsedBusinessHours {
+  timezone: string | null;
+  days: BusinessDaySchedule[];
+}
+
+const BIZ_DAY_NAMES: Record<'id' | 'en', Record<BusinessDaySchedule['day'], string>> = {
+  id: { mon: 'Senin', tue: 'Selasa', wed: 'Rabu', thu: 'Kamis', fri: 'Jumat', sat: 'Sabtu', sun: 'Minggu' },
+  en: { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' },
+};
+
+const WA_GROUP_SENDER_COLORS = [
+  'text-[#53bdeb]',
+  'text-[#e542a3]',
+  'text-[#ffa93b]',
+  'text-[#35cd96]',
+  'text-[#a477f5]',
+  'text-[#ff8a65]',
+  'text-[#4dd0e1]',
+  'text-[#d4e157]',
+];
+
+function getWaSenderColor(seed: string): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    h = ((h << 5) - h + seed.charCodeAt(i)) | 0;
+  }
+  return WA_GROUP_SENDER_COLORS[Math.abs(h) % WA_GROUP_SENDER_COLORS.length];
+}
+
+function getBusinessOpenState(hours: ParsedBusinessHours): {
+  todayKey: BusinessDaySchedule['day'];
+  isOpenNow: boolean;
+  is24h: boolean;
+  isAppointment: boolean;
+  todaySummary: string | null;
+} {
+  const dayMap: BusinessDaySchedule['day'][] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  let nowDate = new Date();
+  let currentMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
+  let weekdayIdx = nowDate.getDay();
+  if (hours.timezone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: hours.timezone,
+        weekday: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(nowDate);
+      const wd = parts.find((p) => p.type === 'weekday')?.value.toLowerCase().slice(0, 3);
+      const hh = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+      const mm = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+      const idx = dayMap.indexOf(wd as BusinessDaySchedule['day']);
+      if (idx >= 0) weekdayIdx = idx;
+      if (Number.isFinite(hh) && Number.isFinite(mm)) currentMinutes = (hh % 24) * 60 + mm;
+    } catch {
+      // Gunakan waktu lokal browser jika timezone tidak dikenali
+    }
+  }
+  const todayKey = dayMap[weekdayIdx];
+  const todayEntry = hours.days.find((d) => d.day === todayKey);
+  if (!todayEntry || todayEntry.mode === 'closed') {
+    return { todayKey, isOpenNow: false, is24h: false, isAppointment: false, todaySummary: null };
+  }
+  if (todayEntry.mode === 'open_24h') {
+    return { todayKey, isOpenNow: true, is24h: true, isAppointment: false, todaySummary: '00:00 - 24:00' };
+  }
+  if (todayEntry.mode === 'appointment_only') {
+    return { todayKey, isOpenNow: false, is24h: false, isAppointment: true, todaySummary: null };
+  }
+  let openNow = false;
+  for (const s of todayEntry.slots) {
+    const [oh, om] = s.open.split(':').map(Number);
+    const [ch, cm] = s.close.split(':').map(Number);
+    const openM = oh * 60 + om;
+    const closeM = ch * 60 + cm;
+    if (closeM >= openM) {
+      if (currentMinutes >= openM && currentMinutes < closeM) openNow = true;
+    } else if (currentMinutes >= openM || currentMinutes < closeM) {
+      openNow = true;
+    }
+  }
+  const todaySummary = todayEntry.slots.map((s) => `${s.open}–${s.close}`).join(', ') || null;
+  return { todayKey, isOpenNow: openNow, is24h: false, isAppointment: false, todaySummary };
+}
+
 interface InboxMessage {
   id: string;
   chatId: string;
@@ -308,6 +411,8 @@ interface InboxMessage {
   quotedId: string | null;
   filename: string | null;
   thumbnailUrl?: string | null;
+  durationSec?: number | null;
+  waveform?: number[] | null;
   callInfo?: InboxCallInfo | null;
 }
 
@@ -681,6 +786,8 @@ export default function App() {
     businessProfile: {
       description: string | null;
       category: string | null;
+      labels: string[];
+      businessHours: ParsedBusinessHours | null;
       email: string | null;
       websites: string[];
       address: string | null;
@@ -1682,6 +1789,8 @@ export default function App() {
         businessProfile?: {
           description?: string | null;
           category?: string | null;
+          labels?: string[];
+          businessHours?: ParsedBusinessHours | null;
           email?: string | null;
           websites?: string[];
           address?: string | null;
@@ -1718,6 +1827,21 @@ export default function App() {
             ? {
                 description: typeof bp.description === 'string' && bp.description.trim() ? bp.description.trim() : null,
                 category: typeof bp.category === 'string' && bp.category.trim() ? bp.category.trim() : null,
+                labels: Array.isArray(bp.labels)
+                  ? bp.labels.filter((l): l is string => typeof l === 'string' && l.trim().length > 0)
+                  : [],
+                businessHours:
+                  bp.businessHours &&
+                  typeof bp.businessHours === 'object' &&
+                  Array.isArray(bp.businessHours.days)
+                    ? {
+                        timezone:
+                          typeof bp.businessHours.timezone === 'string'
+                            ? bp.businessHours.timezone
+                            : null,
+                        days: bp.businessHours.days,
+                      }
+                    : null,
                 email: typeof bp.email === 'string' && bp.email.trim() ? bp.email.trim() : null,
                 websites: Array.isArray(bp.websites)
                   ? bp.websites.filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
@@ -4123,11 +4247,15 @@ export default function App() {
                           )}
 
                           <div className="min-w-0 flex-1 space-y-1.5">
-                            {profileResult.displayName && (
+                            {profileResult.displayName ? (
                               <p className="text-sm font-bold text-[#ecfdf5] break-words">
                                 {profileResult.displayName}
                               </p>
-                            )}
+                            ) : profileResult.isRegistered ? (
+                              <p className="text-xs italic text-[#6ee7a0]/70 break-words">
+                                {t.profileNameHidden}
+                              </p>
+                            ) : null}
                             <p className="text-xs font-semibold text-[#a7f3d0] tabular-nums break-all">
                               +{profileResult.formattedNumber}
                             </p>
@@ -4228,59 +4356,164 @@ export default function App() {
                               )}
                             </dl>
 
-                            {/* Profil WhatsApp Business jika tersedia */}
-                            {profileResult.businessProfile && (
-                              <div className="rounded-lg border border-[#184a27] bg-[#061409] p-2.5 space-y-1.5 text-[11px]">
-                                {profileResult.businessProfile.category && (
-                                  <div>
-                                    <span className="text-[#6ee7a0]/75">{t.profileBizCategory}: </span>
-                                    <span className="font-semibold text-[#ecfdf5]">{profileResult.businessProfile.category}</span>
+                            {/* Profil WhatsApp Business lengkap (Label, Deskripsi Kantor, Jam Buka) */}
+                            {profileResult.businessProfile && (() => {
+                              const bp = profileResult.businessProfile;
+                              const labelItems =
+                                bp.labels.length > 0
+                                  ? bp.labels
+                                  : bp.category
+                                    ? bp.category.split(',').map((s) => s.trim()).filter(Boolean)
+                                    : [];
+                              const hoursInfo = bp.businessHours
+                                ? getBusinessOpenState(bp.businessHours)
+                                : null;
+                              const dayNames = BIZ_DAY_NAMES[lang === 'en' ? 'en' : 'id'];
+                              return (
+                                <div className="rounded-lg border border-[#00a884]/40 bg-[#061409] p-3 space-y-2.5 text-[11px]">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#143d20] pb-2">
+                                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#00ff66]">
+                                      <Briefcase className="h-3.5 w-3.5" />
+                                      {profileResult.isEnterprise ? t.profileEnterprise : t.profileBusiness}
+                                    </span>
+                                    {hoursInfo && (
+                                      <span
+                                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                                          hoursInfo.is24h || hoursInfo.isOpenNow
+                                            ? 'border-[#00ff66]/50 bg-[#0d2814] text-[#00ff66]'
+                                            : hoursInfo.isAppointment
+                                              ? 'border-sky-400/50 bg-sky-950/50 text-sky-300'
+                                              : 'border-red-400/50 bg-red-950/50 text-red-300'
+                                        }`}
+                                      >
+                                        <Clock className="h-3 w-3" />
+                                        {hoursInfo.is24h
+                                          ? t.profileBizOpen24h
+                                          : hoursInfo.isAppointment
+                                            ? t.profileBizAppointment
+                                            : hoursInfo.isOpenNow
+                                              ? `${t.profileBizOpenNow}${hoursInfo.todaySummary ? ` • ${hoursInfo.todaySummary}` : ''}`
+                                              : t.profileBizClosedNow}
+                                      </span>
+                                    )}
                                   </div>
-                                )}
-                                {profileResult.businessProfile.description && (
-                                  <div>
-                                    <span className="text-[#6ee7a0]/75">{t.profileBizDesc}: </span>
-                                    <span className="text-[#d1fae5] whitespace-pre-wrap break-words">{profileResult.businessProfile.description}</span>
-                                  </div>
-                                )}
-                                {profileResult.businessProfile.email && (
-                                  <div>
-                                    <span className="text-[#6ee7a0]/75">{t.profileBizEmail}: </span>
-                                    <span className="text-[#a7f3d0] break-all">{profileResult.businessProfile.email}</span>
-                                  </div>
-                                )}
-                                {profileResult.businessProfile.address && (
-                                  <div>
-                                    <span className="text-[#6ee7a0]/75">{t.profileBizAddress}: </span>
-                                    <span className="text-[#d1fae5] break-words">{profileResult.businessProfile.address}</span>
-                                  </div>
-                                )}
-                                {profileResult.businessProfile.websites.length > 0 && (
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="text-[#6ee7a0]/75">{t.profileBizWebsite}:</span>
-                                    {profileResult.businessProfile.websites.map((rawSite, wIdx) => {
-                                      const normalizedSite = /^https?:\/\//i.test(rawSite) ? rawSite : `https://${rawSite}`;
-                                      const safeSite = getSafeExternalUrl(normalizedSite);
-                                      return safeSite ? (
-                                        <a
-                                          key={`${rawSite}-${wIdx}`}
-                                          href={safeSite}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="text-[#00ff66] hover:underline break-all"
-                                        >
-                                          {rawSite}
-                                        </a>
-                                      ) : (
-                                        <span key={`${rawSite}-${wIdx}`} className="text-[#a7f3d0] break-all">
-                                          {rawSite}
+
+                                  {labelItems.length > 0 && (
+                                    <div className="space-y-1">
+                                      <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-[#6ee7a0]/75">
+                                        <Tag className="h-3 w-3" />
+                                        {t.profileBizLabels}
+                                      </div>
+                                      <div className="flex flex-wrap gap-1.5">
+                                        {labelItems.map((lbl, li) => (
+                                          <span
+                                            key={`${lbl}-${li}`}
+                                            className="inline-flex items-center rounded-md border border-[#00a884]/45 bg-[#04231c] px-2 py-0.5 text-[10.5px] font-semibold text-[#6ee7b7]"
+                                          >
+                                            {lbl}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {bp.description && (
+                                    <div className="space-y-0.5">
+                                      <span className="text-[10px] font-semibold uppercase tracking-wide text-[#6ee7a0]/75">
+                                        {t.profileBizDesc}
+                                      </span>
+                                      <p className="text-[#d1fae5] leading-relaxed whitespace-pre-wrap break-words">
+                                        {bp.description}
+                                      </p>
+                                    </div>
+                                  )}
+
+                                  {/* Jam Buka Kantor / Jadwal Mingguan */}
+                                  <div className="space-y-1 rounded-md border border-[#143d20] bg-[#040c06] p-2">
+                                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wide text-[#6ee7a0]/80">
+                                      <span className="inline-flex items-center gap-1">
+                                        <Clock className="h-3 w-3" />
+                                        {t.profileBizHours}
+                                      </span>
+                                      {bp.businessHours?.timezone && (
+                                        <span className="normal-case font-normal text-[#86efac]/70">
+                                          {bp.businessHours.timezone}
                                         </span>
-                                      );
-                                    })}
+                                      )}
+                                    </div>
+                                    {bp.businessHours ? (
+                                      <div className="mt-1 grid grid-cols-1 gap-0.5 text-[10.5px] tabular-nums">
+                                        {bp.businessHours.days.map((d) => {
+                                          const isToday = hoursInfo?.todayKey === d.day;
+                                          const hoursText =
+                                            d.mode === 'open_24h'
+                                              ? t.profileBizOpen24h
+                                              : d.mode === 'appointment_only'
+                                                ? t.profileBizAppointment
+                                                : d.mode === 'specific_hours' && d.slots.length > 0
+                                                  ? d.slots.map((s) => `${s.open} - ${s.close}`).join(', ')
+                                                  : t.profileBizClosedDay;
+                                          return (
+                                            <div
+                                              key={d.day}
+                                              className={`flex items-center justify-between gap-2 rounded px-1.5 py-0.5 ${
+                                                isToday ? 'bg-[#0d2814] font-bold text-[#00ff66]' : 'text-[#d1fae5]/85'
+                                              }`}
+                                            >
+                                              <span>{dayNames[d.day]}</span>
+                                              <span className={d.mode === 'closed' ? 'text-red-300/85' : ''}>
+                                                {hoursText}
+                                              </span>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    ) : (
+                                      <p className="text-[10.5px] italic text-[#6ee7a0]/65">
+                                        {t.profileBizHoursEmpty}
+                                      </p>
+                                    )}
                                   </div>
-                                )}
-                              </div>
-                            )}
+
+                                  {bp.address && (
+                                    <div className="flex items-start gap-1.5">
+                                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#6ee7a0]/80" />
+                                      <span className="text-[#d1fae5] break-words">{bp.address}</span>
+                                    </div>
+                                  )}
+                                  {bp.email && (
+                                    <div className="flex items-start gap-1.5">
+                                      <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#6ee7a0]/80" />
+                                      <span className="text-[#a7f3d0] break-all">{bp.email}</span>
+                                    </div>
+                                  )}
+                                  {bp.websites.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <Globe className="h-3.5 w-3.5 shrink-0 text-[#6ee7a0]/80" />
+                                      {bp.websites.map((rawSite, wIdx) => {
+                                        const normalizedSite = /^https?:\/\//i.test(rawSite) ? rawSite : `https://${rawSite}`;
+                                        const safeSite = getSafeExternalUrl(normalizedSite);
+                                        return safeSite ? (
+                                          <a
+                                            key={`${rawSite}-${wIdx}`}
+                                            href={safeSite}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="text-[#00ff66] hover:underline break-all"
+                                          >
+                                            {rawSite}
+                                          </a>
+                                        ) : (
+                                          <span key={`${rawSite}-${wIdx}`} className="text-[#a7f3d0] break-all">
+                                            {rawSite}
+                                          </span>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </div>
                         )}
                       </div>
@@ -5972,8 +6205,19 @@ export default function App() {
                               };
                               const callDuration = formatCallDuration(callInfo.durationSec);
 
+                              const prevGroup = groupIdx > 0 ? groupedInboxItems[groupIdx - 1] : null;
+                              const isFirstInSenderRun =
+                                !prevGroup ||
+                                showDateDivider ||
+                                prevGroup.msg.fromMe !== msg.fromMe ||
+                                (prevGroup.msg.senderPhone || '') !== (msg.senderPhone || '') ||
+                                (prevGroup.msg.senderName || '') !== (msg.senderName || '');
+                              const senderColorCls = getWaSenderColor(
+                                msg.senderPhone || msg.senderName || msg.chatId,
+                              );
+
                               return (
-                                <div key={group.key} className="space-y-1.5">
+                                <div key={group.key} className={isFirstInSenderRun ? 'pt-1.5' : 'pt-0.5'}>
                                   {showDateDivider && (
                                     <div className="flex justify-center py-2">
                                       <span className="rounded-lg bg-[#182229] px-3 py-1 text-[11px] font-medium uppercase tracking-wide text-[#8696a0] shadow-sm">
@@ -5983,16 +6227,36 @@ export default function App() {
                                   )}
                                   <div className={`flex ${msg.fromMe ? 'justify-end' : 'justify-start'}`}>
                                     <div
-                                      className={`group relative max-w-[85%] rounded-lg px-2.5 py-1.5 text-[13.5px] leading-[19px] sm:max-w-[68%] ${
+                                      className={`group relative max-w-[86%] rounded-lg px-2 py-1.5 text-[13.5px] leading-[19px] sm:max-w-[68%] ${
                                         isSticker && media?.dataUrl
                                           ? 'bg-transparent px-1 py-1 text-[#e9edef]'
                                           : msg.fromMe
-                                            ? 'rounded-tr-none bg-[#005c4b] text-[#e9edef] shadow-sm'
-                                            : 'rounded-tl-none bg-[#202c33] text-[#e9edef] shadow-sm'
+                                            ? `${isFirstInSenderRun ? 'rounded-tr-none' : ''} bg-[#005c4b] text-[#e9edef] shadow-sm`
+                                            : `${isFirstInSenderRun ? 'rounded-tl-none' : ''} bg-[#202c33] text-[#e9edef] shadow-sm`
                                       }`}
                                     >
-                                      {!msg.fromMe && (msg.senderName || msg.senderPhone) && activeChatInfo.isGroup && (
-                                        <p className="mb-0.5 text-[12px] font-semibold text-[#53bdeb]">
+                                      {/* Authentic WhatsApp Web bubble tail on first message of sender group */}
+                                      {!isSticker && isFirstInSenderRun && !isCallLog && (
+                                        <span
+                                          aria-hidden="true"
+                                          className={`pointer-events-none absolute top-0 h-3 w-2.5 ${
+                                            msg.fromMe
+                                              ? '-right-[7px] text-[#005c4b]'
+                                              : '-left-[7px] text-[#202c33]'
+                                          }`}
+                                        >
+                                          <svg viewBox="0 0 8 13" className="h-full w-full fill-current">
+                                            {msg.fromMe ? (
+                                              <path d="M5.188 1H0v11.193l6.467-8.625C7.526 2.156 6.958 1 5.188 1z" />
+                                            ) : (
+                                              <path d="M1.533 3.568L8 12.193V1H2.812C1.042 1 .474 2.156 1.533 3.568z" />
+                                            )}
+                                          </svg>
+                                        </span>
+                                      )}
+
+                                      {!msg.fromMe && (msg.senderName || msg.senderPhone) && activeChatInfo.isGroup && isFirstInSenderRun && (
+                                        <p className={`mb-0.5 text-[12px] font-semibold ${senderColorCls}`}>
                                           {msg.senderName || `+${msg.senderPhone}`}
                                         </p>
                                       )}
@@ -6056,24 +6320,136 @@ export default function App() {
                                         </div>
                                       )}
 
-                                      {/* Foto / Album Multi-Gambar / Stiker */}
+                                      {/* Foto Tunggal / Grid Album 2x2 (4 kotak: <4 blur slot kosong, >4 overlay jumlah belum dibuka) / Stiker */}
                                       {isImageType && (
                                         <div className="mb-1">
-                                          {leadMedia?.dataUrl ? (
+                                          {isImageAlbum ? (() => {
+                                            const totalCount = albumMessages.length;
+                                            const unopenedCount = totalCount > 4 ? totalCount - 3 : 0;
+                                            const slots = [0, 1, 2, 3];
+                                            const fallbackBlurSrc =
+                                              leadMedia?.dataUrl ||
+                                              albumMessages
+                                                .map((am) => getSafePreviewUrl(am.thumbnailUrl, true))
+                                                .find(Boolean) ||
+                                              null;
+                                            const openAlbumAt = (slotIdx: number) => {
+                                              albumMessages.forEach((am) => {
+                                                if (!inboxMediaMap[am.id]?.dataUrl && !inboxMediaMap[am.id]?.loading) {
+                                                  handleRequestMedia(am);
+                                                }
+                                              });
+                                              if (albumLoadedItems.length > 0) {
+                                                const clickedMsg = albumMessages[Math.min(slotIdx, albumMessages.length - 1)];
+                                                const clickedUrl = clickedMsg ? inboxMediaMap[clickedMsg.id]?.dataUrl : undefined;
+                                                const startIdx = clickedUrl
+                                                  ? Math.max(0, albumLoadedItems.findIndex((it) => it.url === clickedUrl))
+                                                  : 0;
+                                                openPhotoPreview(albumLoadedItems, startIdx);
+                                              }
+                                            };
+
+                                            return (
+                                              <div className="space-y-1">
+                                                <div className="grid w-[256px] max-w-full grid-cols-2 gap-[3px] overflow-hidden rounded-md bg-black/25 sm:w-[292px]">
+                                                  {slots.map((slotIdx) => {
+                                                    const slotMsg = albumMessages[slotIdx];
+                                                    const isEmptyFiller = !slotMsg;
+                                                    const slotMedia = slotMsg ? inboxMediaMap[slotMsg.id] : undefined;
+                                                    const slotThumb = slotMsg ? getSafePreviewUrl(slotMsg.thumbnailUrl, true) : null;
+                                                    const slotSrc = slotMedia?.dataUrl || slotThumb || (isEmptyFiller ? fallbackBlurSrc : null);
+                                                    const showMoreOverlay = slotIdx === 3 && unopenedCount > 0;
+
+                                                    if (isEmptyFiller) {
+                                                      return (
+                                                        <button
+                                                          key={`slot-${slotIdx}`}
+                                                          type="button"
+                                                          onClick={() => openAlbumAt(0)}
+                                                          aria-label={t.inboxAlbumPhotosCount(totalCount)}
+                                                          className="relative aspect-square w-full overflow-hidden bg-[#182229]"
+                                                        >
+                                                          {slotSrc && (
+                                                            <img
+                                                              src={slotSrc}
+                                                              alt=""
+                                                              aria-hidden="true"
+                                                              className="h-full w-full scale-110 object-cover blur-md opacity-55"
+                                                            />
+                                                          )}
+                                                          <span className="absolute inset-0 bg-black/30 backdrop-blur-[6px]" />
+                                                        </button>
+                                                      );
+                                                    }
+
+                                                    return (
+                                                      <button
+                                                        key={slotMsg.id}
+                                                        type="button"
+                                                        onClick={() => openAlbumAt(slotIdx)}
+                                                        title={
+                                                          showMoreOverlay
+                                                            ? t.inboxAlbumMoreUnopened(unopenedCount)
+                                                            : t.inboxZoomPhoto
+                                                        }
+                                                        className="group/tile relative aspect-square w-full cursor-zoom-in overflow-hidden bg-[#182229]"
+                                                      >
+                                                        {slotSrc ? (
+                                                          <img
+                                                            src={slotSrc}
+                                                            alt={slotMsg.body || t.inboxChatPhoto}
+                                                            className={`h-full w-full object-cover transition duration-200 ${
+                                                              showMoreOverlay
+                                                                ? 'scale-105 blur-[3px] brightness-75'
+                                                                : slotMedia?.dataUrl
+                                                                  ? 'group-hover/tile:scale-105'
+                                                                  : 'scale-105 blur-[2px] opacity-85'
+                                                            }`}
+                                                          />
+                                                        ) : (
+                                                          <div className="flex h-full w-full items-center justify-center bg-[#182229]">
+                                                            {slotMedia?.loading ? (
+                                                              <Loader2 className="h-5 w-5 animate-spin text-[#00a884]" />
+                                                            ) : (
+                                                              <ImageIcon className="h-6 w-6 text-[#8696a0]/60" />
+                                                            )}
+                                                          </div>
+                                                        )}
+
+                                                        {!slotMedia?.dataUrl && slotMedia?.loading && !showMoreOverlay && (
+                                                          <span className="absolute inset-0 flex items-center justify-center bg-black/35">
+                                                            <Loader2 className="h-5 w-5 animate-spin text-[#00a884]" />
+                                                          </span>
+                                                        )}
+
+                                                        {showMoreOverlay && (
+                                                          <span className="absolute inset-0 flex flex-col items-center justify-center bg-black/55 px-1.5 text-center backdrop-blur-[2px]">
+                                                            <span className="text-2xl font-bold leading-none text-white drop-shadow tabular-nums">
+                                                              +{unopenedCount}
+                                                            </span>
+                                                            <span className="mt-1 text-[10.5px] font-medium leading-tight text-white/95 drop-shadow">
+                                                              {t.inboxAlbumMoreUnopened(unopenedCount)}
+                                                            </span>
+                                                          </span>
+                                                        )}
+                                                      </button>
+                                                    );
+                                                  })}
+                                                </div>
+                                                <div className="flex items-center justify-between px-0.5 text-[10.5px] text-[#ffffff99]">
+                                                  <span className="inline-flex items-center gap-1 tabular-nums">
+                                                    <ImageIcon className="h-3 w-3 text-[#00a884]" />
+                                                    {t.inboxAlbumPhotosCount(totalCount)}
+                                                    {unopenedCount > 0 ? ` • ${t.inboxAlbumMoreUnopened(unopenedCount)}` : ''}
+                                                  </span>
+                                                  {albumAnyLoading && <Loader2 className="h-3 w-3 animate-spin text-[#00a884]" />}
+                                                </div>
+                                              </div>
+                                            );
+                                          })() : leadMedia?.dataUrl ? (
                                             <button
                                               type="button"
                                               onClick={() => {
-                                                if (isImageAlbum) {
-                                                  albumMessages.forEach((am) => {
-                                                    if (!inboxMediaMap[am.id]?.dataUrl && !inboxMediaMap[am.id]?.loading) {
-                                                      handleRequestMedia(am);
-                                                    }
-                                                  });
-                                                  if (albumLoadedItems.length > 0) {
-                                                    openPhotoPreview(albumLoadedItems, 0);
-                                                  }
-                                                  return;
-                                                }
                                                 openPhotoPreview(
                                                   activeChatPhotoGallery.length > 0
                                                     ? activeChatPhotoGallery
@@ -6097,57 +6473,29 @@ export default function App() {
                                                 );
                                               }}
                                               className="relative block cursor-zoom-in overflow-hidden rounded-md"
-                                              title={
-                                                isImageAlbum
-                                                  ? `Lihat ${albumMessages.length} gambar`
-                                                  : t.inboxZoomPhoto
-                                              }
+                                              title={t.inboxZoomPhoto}
                                             >
                                               <img
                                                 src={leadMedia.dataUrl}
-                                                alt={
-                                                  isImageAlbum
-                                                    ? `${albumMessages.length} gambar`
-                                                    : msg.body || (isSticker ? t.inboxSticker : t.inboxChatPhoto)
-                                                }
+                                                alt={msg.body || (isSticker ? t.inboxSticker : t.inboxChatPhoto)}
                                                 className={
                                                   isSticker
                                                     ? 'h-36 w-36 bg-transparent object-contain drop-shadow-md'
                                                     : 'max-h-72 max-w-full rounded-md object-contain'
                                                 }
                                               />
-                                              {isImageAlbum && (
-                                                <div
-                                                  className="pointer-events-none absolute inset-0 flex items-end justify-end bg-gradient-to-t from-black/70 via-black/15 to-transparent p-2.5"
-                                                >
-                                                  <span className="inline-flex items-center gap-1.5 rounded-md bg-black/75 px-2.5 py-1 text-xs font-bold text-white shadow tabular-nums">
-                                                    <ImageIcon className="h-3.5 w-3.5 text-[#00ff66]" />
-                                                    {albumMessages.length}
-                                                  </span>
-                                                </div>
-                                              )}
                                             </button>
-                                          ) : leadMedia?.loading || albumAnyLoading ? (
+                                          ) : leadMedia?.loading ? (
                                             <div className="inline-flex items-center gap-2 rounded-md border border-white/10 bg-black/30 px-3 py-2 text-[12px] text-[#d1d7db]">
                                               <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#00a884]" />
                                               <span>
-                                                {isImageAlbum
-                                                  ? `Memuat ${albumMessages.length} gambar...`
-                                                  : isSticker
-                                                    ? t.inboxLoadingSticker
-                                                    : t.inboxLoadingPhoto}
+                                                {isSticker ? t.inboxLoadingSticker : t.inboxLoadingPhoto}
                                               </span>
                                             </div>
                                           ) : (
                                             <button
                                               type="button"
-                                              onClick={() => {
-                                                if (isImageAlbum) {
-                                                  albumMessages.forEach((am) => handleRequestMedia(am));
-                                                } else {
-                                                  handleRequestMedia(msg);
-                                                }
-                                              }}
+                                              onClick={() => handleRequestMedia(msg)}
                                               className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-2 text-[12px] text-[#e9edef] hover:bg-black/35"
                                             >
                                               {isSticker ? (
@@ -6155,15 +6503,13 @@ export default function App() {
                                               ) : (
                                                 <ImageIcon className="h-3.5 w-3.5 text-[#00a884]" />
                                               )}
-                                              {isImageAlbum
-                                                ? `Muat ${albumMessages.length} foto`
-                                                : isSticker
-                                                  ? media?.error
-                                                    ? t.inboxReloadSticker
-                                                    : t.inboxLoadSticker
-                                                  : media?.error
-                                                    ? t.inboxReloadPhoto
-                                                    : t.inboxLoadPhoto}
+                                              {isSticker
+                                                ? media?.error
+                                                  ? t.inboxReloadSticker
+                                                  : t.inboxLoadSticker
+                                                : media?.error
+                                                  ? t.inboxReloadPhoto
+                                                  : t.inboxLoadPhoto}
                                             </button>
                                           )}
                                           {media?.error && !isImageAlbum && (
@@ -6245,30 +6591,22 @@ export default function App() {
                                         );
                                       })()}
 
-                                      {/* Audio / Pesan Suara */}
+                                      {/* Audio / Pesan Suara dengan Audiogram Interaktif ala WhatsApp Web */}
                                       {isAudioType && (
-                                        <div className="mb-1">
-                                          {media?.dataUrl ? (
-                                            <audio src={media.dataUrl} controls className="max-w-full" />
-                                          ) : (
-                                            <button
-                                              type="button"
-                                              onClick={() => handleRequestMedia(msg)}
-                                              disabled={media?.loading}
-                                              className="inline-flex items-center gap-1.5 rounded-md bg-black/25 px-3 py-1.5 text-[12px] text-[#e9edef] hover:bg-black/35 disabled:opacity-75"
-                                            >
-                                              {media?.loading ? (
-                                                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#00a884]" />
-                                              ) : (
-                                                <Play className="h-3.5 w-3.5 shrink-0 text-[#00a884]" />
-                                              )}
-                                              {media?.loading ? t.inboxLoadingAudio : t.inboxPlayAudio}
-                                            </button>
-                                          )}
-                                          {media?.error && (
-                                            <p className="mt-1 text-[11px] text-red-300">{media.error}</p>
-                                          )}
-                                        </div>
+                                        <WhatsAppAudiogramPlayer
+                                          messageId={msg.id}
+                                          src={media?.dataUrl}
+                                          loading={Boolean(media?.loading)}
+                                          error={media?.error}
+                                          isVoiceNote={msg.type === 'ptt'}
+                                          fromMe={msg.fromMe}
+                                          durationSec={msg.durationSec}
+                                          waveform={msg.waveform}
+                                          avatarUrl={msg.fromMe ? null : getSafeExternalUrl(activeChatInfo.profilePicUrl)}
+                                          onRequestLoad={() => handleRequestMedia(msg)}
+                                          loadingLabel={t.inboxLoadingAudio}
+                                          playLabel={t.inboxPlayAudio}
+                                        />
                                       )}
 
                                       {/* Dokumen */}

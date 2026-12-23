@@ -2190,6 +2190,103 @@ async function serializeChat(chat, fetchAvatar = true) {
   };
 }
 
+function formatMinuteOfDay(val) {
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (/^\d{1,2}:\d{2}$/.test(trimmed)) {
+      const parts = trimmed.split(':').map(Number);
+      if (parts[0] >= 0 && parts[0] <= 24 && parts[1] >= 0 && parts[1] < 60) {
+        return `${String(parts[0]).padStart(2, '0')}:${String(parts[1]).padStart(2, '0')}`;
+      }
+    }
+    const asNum = Number(trimmed);
+    if (!Number.isFinite(asNum)) return null;
+    val = asNum;
+  }
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0 || num > 1440) return null;
+  const mins = Math.round(num);
+  return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+}
+
+function parseBusinessHoursObject(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const config = (raw.config && typeof raw.config === 'object')
+    ? raw.config
+    : (raw.hours_config && typeof raw.hours_config === 'object' ? raw.hours_config : raw);
+  const timezone = (typeof raw.timezone === 'string' && raw.timezone.trim())
+    ? raw.timezone.trim()
+    : (typeof raw.time_zone === 'string' && raw.time_zone.trim() ? raw.time_zone.trim() : null);
+  const dayOrder = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+  const dayAliases = {
+    mon: ['mon', 'monday', '1'],
+    tue: ['tue', 'tuesday', '2'],
+    wed: ['wed', 'wednesday', '3'],
+    thu: ['thu', 'thursday', '4'],
+    fri: ['fri', 'friday', '5'],
+    sat: ['sat', 'saturday', '6'],
+    sun: ['sun', 'sunday', '0', '7'],
+  };
+  const days = [];
+  let hasAny = false;
+  for (const dayKey of dayOrder) {
+    let entry;
+    for (const alias of dayAliases[dayKey]) {
+      if (config[alias] !== undefined) { entry = config[alias]; break; }
+      const up = alias.toUpperCase();
+      if (config[up] !== undefined) { entry = config[up]; break; }
+    }
+    if (!entry || typeof entry !== 'object') {
+      days.push({ day: dayKey, mode: 'closed', slots: [] });
+      continue;
+    }
+    const rawMode = String(entry.mode || '').toLowerCase();
+    const rawHours = Array.isArray(entry.hours) ? entry.hours : (Array.isArray(entry.intervals) ? entry.intervals : []);
+    const slots = [];
+    for (const slot of rawHours) {
+      if (Array.isArray(slot) && slot.length >= 2) {
+        const open = formatMinuteOfDay(slot[0]);
+        const close = formatMinuteOfDay(slot[1]);
+        if (open && close) slots.push({ open, close });
+      } else if (slot && typeof slot === 'object') {
+        const open = formatMinuteOfDay(slot.open ?? slot.openTime ?? slot.open_time ?? slot.start);
+        const close = formatMinuteOfDay(slot.close ?? slot.closeTime ?? slot.close_time ?? slot.end);
+        if (open && close) slots.push({ open, close });
+      }
+    }
+    if (rawMode.includes('24')) { hasAny = true; days.push({ day: dayKey, mode: 'open_24h', slots: [] }); }
+    else if (rawMode.includes('appoint')) { hasAny = true; days.push({ day: dayKey, mode: 'appointment_only', slots }); }
+    else if (slots.length > 0) { hasAny = true; days.push({ day: dayKey, mode: 'specific_hours', slots }); }
+    else { days.push({ day: dayKey, mode: 'closed', slots: [] }); }
+  }
+  return hasAny ? { timezone, days } : null;
+}
+
+function extractWaveformSamples(raw) {
+  try {
+    if (!raw) return null;
+    let bytes = [];
+    if (typeof raw === 'string' && raw.trim().length > 4) {
+      bytes = Array.from(Buffer.from(raw.trim(), 'base64')).map((v) => Math.max(0, Math.min(100, Math.round(v))));
+    } else if (Array.isArray(raw)) {
+      bytes = raw.map(Number).filter((v) => Number.isFinite(v) && v >= 0).map((v) => Math.max(0, Math.min(100, Math.round(v))));
+    } else if (raw instanceof Uint8Array || ArrayBuffer.isView(raw)) {
+      bytes = Array.from(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)).map((v) => Math.max(0, Math.min(100, Math.round(v))));
+    }
+    if (bytes.length < 4) return null;
+    const maxVal = Math.max(...bytes, 1);
+    const outCount = Math.min(48, bytes.length);
+    const out = [];
+    for (let i = 0; i < outCount; i += 1) {
+      const idx = Math.min(bytes.length - 1, Math.floor((i * bytes.length) / outCount));
+      out.push(Math.max(12, Math.min(100, Math.round((bytes[idx] / maxVal) * 100))));
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 async function serializeMessage(msg, chatId) {
   const id = String((msg.id && msg.id._serialized) || `${msg.timestamp || Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   const type = String(msg.type || 'chat');
@@ -2244,6 +2341,16 @@ async function serializeMessage(msg, chatId) {
     }
   }
 
+  const durationSec = (type === 'audio' || type === 'ptt' || type === 'video')
+    ? (() => {
+        const d = Number(msg.duration ?? (msg._data && msg._data.duration) ?? 0);
+        return Number.isFinite(d) && d > 0 ? Math.round(d) : null;
+      })()
+    : null;
+  const waveform = (type === 'audio' || type === 'ptt')
+    ? extractWaveformSamples(msg._data && msg._data.waveform)
+    : null;
+
   return {
     id,
     chatId,
@@ -2260,6 +2367,8 @@ async function serializeMessage(msg, chatId) {
     quotedId,
     filename: msg._data && typeof msg._data.filename === 'string' ? msg._data.filename : null,
     thumbnailUrl,
+    durationSec,
+    waveform,
     callInfo,
   };
 }
@@ -3197,6 +3306,15 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
             quotedBody: null,
             quotedId: null,
             filename: msg._data && typeof msg._data.filename === 'string' ? msg._data.filename : null,
+            durationSec: (type === 'audio' || type === 'ptt' || type === 'video')
+              ? (() => {
+                  const d = Number(msg.duration ?? (msg._data && msg._data.duration) ?? 0);
+                  return Number.isFinite(d) && d > 0 ? Math.round(d) : null;
+                })()
+              : null,
+            waveform: (type === 'audio' || type === 'ptt')
+              ? extractWaveformSamples(msg._data && msg._data.waveform)
+              : null,
             callInfo,
           },
         });
@@ -3545,13 +3663,34 @@ async function lookupWhatsAppProfileDetail(rawNumber) {
   let commonGroupsCount = null;
   let bizDescription = null;
   let bizCategory = null;
+  let bizLabels = [];
+  let bizHours = null;
   let bizEmail = null;
   let bizWebsites = [];
   let bizAddress = null;
 
+  const addUniqueLabels = (items) => {
+    for (const item of items) {
+      const clean = String(item || '').trim();
+      if (clean && !bizLabels.some((x) => x.toLowerCase() === clean.toLowerCase())) bizLabels.push(clean);
+    }
+  };
+  const extractWebsites = (raw) => {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const u of raw) {
+      if (typeof u === 'string' && u.trim()) out.push(u.trim());
+      else if (u && typeof u === 'object') {
+        const s = u.url ?? u.value;
+        if (typeof s === 'string' && s.trim()) out.push(s.trim());
+      }
+    }
+    return out;
+  };
+
   try {
     if (typeof activeClient.getContactById === 'function') {
-      const contact = await withTimeout(activeClient.getContactById(targetJid), 5000, 'profile.getContactById');
+      const contact = await withTimeout(activeClient.getContactById(targetJid), 5500, 'profile.getContactById');
       if (contact) {
         if (typeof contact.name === 'string' && contact.name.trim()) savedName = contact.name.trim();
         if (typeof contact.pushname === 'string' && contact.pushname.trim()) pushname = contact.pushname.trim();
@@ -3579,22 +3718,38 @@ async function lookupWhatsAppProfileDetail(rawNumber) {
             // opsional
           }
         }
-        if (typeof contact.getBusinessProfile === 'function' && (isBusiness || isEnterprise)) {
+        if (typeof contact.getBusinessProfile === 'function') {
           try {
-            const bp = await withTimeout(contact.getBusinessProfile(), 3500, 'profile.getBusinessProfile');
+            const bp = await withTimeout(contact.getBusinessProfile(), 4000, 'profile.getBusinessProfile');
             if (bp && typeof bp === 'object') {
-              if (typeof bp.description === 'string' && bp.description.trim()) bizDescription = bp.description.trim();
-              if (typeof bp.email === 'string' && bp.email.trim()) bizEmail = bp.email.trim();
-              if (typeof bp.address === 'string' && bp.address.trim()) bizAddress = bp.address.trim();
-              if (Array.isArray(bp.website)) {
-                bizWebsites = bp.website.filter((u) => typeof u === 'string' && u.trim().length > 0);
-              }
+              if (typeof bp.description === 'string' && bp.description.trim()) { bizDescription = bp.description.trim(); isBusiness = true; }
+              if (typeof bp.email === 'string' && bp.email.trim()) { bizEmail = bp.email.trim(); isBusiness = true; }
+              if (typeof bp.address === 'string' && bp.address.trim()) { bizAddress = bp.address.trim(); isBusiness = true; }
+              const sites = extractWebsites(bp.website ?? bp.websites);
+              if (sites.length > 0) { bizWebsites = sites; isBusiness = true; }
+              const bpName =
+                (typeof bp.verifiedName === 'string' && bp.verifiedName.trim()) ||
+                (typeof bp.name === 'string' && bp.name.trim()) ||
+                (typeof bp.business_name === 'string' && bp.business_name.trim()) ||
+                '';
+              if (bpName && !verifiedName) verifiedName = bpName;
               if (Array.isArray(bp.categories) && bp.categories.length > 0) {
                 const names = bp.categories
-                  .map((c) => (c && typeof c === 'object' ? String(c.localized_display_name || c.name || '') : ''))
+                  .map((c) => (typeof c === 'string' ? c.trim() : (c && typeof c === 'object' ? String(c.localized_display_name || c.localizedDisplayName || c.name || '').trim() : '')))
                   .filter(Boolean);
-                if (names.length > 0) bizCategory = names.join(', ');
+                if (names.length > 0) {
+                  bizCategory = names.join(', ');
+                  addUniqueLabels(names);
+                  isBusiness = true;
+                }
               }
+              if (typeof bp.category === 'string' && bp.category.trim()) {
+                if (!bizCategory) bizCategory = bp.category.trim();
+                addUniqueLabels([bp.category.trim()]);
+                isBusiness = true;
+              }
+              const parsedHours = parseBusinessHoursObject(bp.businessHours ?? bp.business_hours ?? bp.hours);
+              if (parsedHours) { bizHours = parsedHours; isBusiness = true; }
             }
           } catch {
             // opsional
@@ -3692,6 +3847,57 @@ async function lookupWhatsAppProfileDetail(rawNumber) {
             if (Number.isFinite(rawT) && rawT > 0) statusTs = rawT > 1e12 ? Math.floor(rawT / 1000) : Math.floor(rawT);
           } catch {}
 
+          let chatObj = null;
+          try {
+            const chatMod = safeReq('WAWebChatCollection');
+            const chatStore = (w.Store && w.Store.Chat) || (chatMod && chatMod.ChatCollection) || null;
+            if (chatStore && typeof chatStore.get === 'function') {
+              chatObj = chatStore.get(wid) || chatStore.get(jid) || null;
+            }
+          } catch { chatObj = null; }
+
+          let msgNotifyName = null;
+          try {
+            const targetDigits = jid.split('@')[0];
+            const msgMod = safeReq('WAWebMsgCollection');
+            const msgStore = (w.Store && w.Store.Msg) || (msgMod && msgMod.MsgCollection) || null;
+            const rawModels = msgStore && typeof msgStore.getModelsArray === 'function' ? msgStore.getModelsArray() : (msgStore && Array.isArray(msgStore.models) ? msgStore.models : []);
+            for (let i = rawModels.length - 1; i >= Math.max(0, rawModels.length - 600); i -= 1) {
+              const m = rawModels[i];
+              if (!m || (m.id && m.id.fromMe)) continue;
+              const fStr = String((m.from && m.from._serialized) || m.from || '');
+              const aStr = String((m.author && m.author._serialized) || m.author || '');
+              if (fStr === jid || aStr === jid || (targetDigits && (fStr.startsWith(`${targetDigits}@`) || aStr.startsWith(`${targetDigits}@`)))) {
+                const cand =
+                  (typeof m.notifyName === 'string' && m.notifyName.trim()) ||
+                  (m.senderObj && typeof m.senderObj.pushname === 'string' && m.senderObj.pushname.trim()) ||
+                  (m.senderObj && typeof m.senderObj.verifiedName === 'string' && m.senderObj.verifiedName.trim()) ||
+                  '';
+                if (cand) { msgNotifyName = cand; break; }
+              }
+            }
+          } catch { msgNotifyName = null; }
+
+          let qeVerifiedName = null;
+          let qeIsBiz = false;
+          let qeStatusText = null;
+          try {
+            const qeMod = safeReq('WAWebQueryExistsJob') || safeReq('WAWebQueryExists') || findWp((e) => typeof e.queryWidExists === 'function' || typeof e.queryExist === 'function');
+            const qFn = qeMod && (typeof qeMod.queryWidExists === 'function' ? qeMod.queryWidExists : (typeof qeMod.queryExist === 'function' ? qeMod.queryExist : null));
+            if (qFn) {
+              const qRes = await Promise.race([qFn(wid), new Promise((r) => setTimeout(() => r(null), 2500))]);
+              if (qRes && typeof qRes === 'object') {
+                if (qRes.biz) qeIsBiz = true;
+                if (qRes.bizInfo && qRes.bizInfo.verifiedName && typeof qRes.bizInfo.verifiedName.name === 'string') {
+                  qeVerifiedName = qRes.bizInfo.verifiedName.name.trim();
+                } else if (qRes.bizInfo && typeof qRes.bizInfo.verifiedName === 'string') {
+                  qeVerifiedName = qRes.bizInfo.verifiedName.trim();
+                }
+                if (typeof qRes.status === 'string' && qRes.status.trim()) qeStatusText = qRes.status.trim();
+              }
+            }
+          } catch {}
+
           let bpObj = null;
           try {
             const bpMod = safeReq('WAWebBusinessProfileCollection');
@@ -3699,36 +3905,95 @@ async function lookupWhatsAppProfileDetail(rawNumber) {
             if (bpStore && typeof bpStore.get === 'function') {
               bpObj = bpStore.get(wid) || bpStore.get(jid) || null;
             }
-            if (!bpObj && bpStore && typeof bpStore.fetchBizProfile === 'function') {
-              bpObj = await Promise.race([bpStore.fetchBizProfile(wid), new Promise((r) => setTimeout(() => r(null), 2500))]);
+            if ((!bpObj || (!bpObj.description && !bpObj.businessHours)) && bpStore && typeof bpStore.fetchBizProfile === 'function') {
+              const fetched = await Promise.race([bpStore.fetchBizProfile(wid), new Promise((r) => setTimeout(() => r(null), 3500))]);
+              if (fetched && typeof fetched === 'object') bpObj = fetched;
             }
-          } catch { bpObj = null; }
+            if ((!bpObj || (!bpObj.description && !bpObj.businessHours)) && bpStore && typeof bpStore.find === 'function') {
+              const foundBp = await Promise.race([bpStore.find(wid), new Promise((r) => setTimeout(() => r(null), 3000))]);
+              if (foundBp && typeof foundBp === 'object') bpObj = foundBp;
+            }
+            if (!bpObj) {
+              const bpJob = safeReq('WAWebGetBusinessProfileJob') || findWp((e) => typeof e.queryBusinessProfile === 'function');
+              if (bpJob && typeof bpJob.queryBusinessProfile === 'function') {
+                const resBp = await Promise.race([bpJob.queryBusinessProfile(wid), new Promise((r) => setTimeout(() => r(null), 3000))]);
+                if (resBp && typeof resBp === 'object') bpObj = resBp;
+              }
+            }
+          } catch {}
+
+          const resolvedLabels = [];
+          try {
+            const lblMod = safeReq('WAWebLabelCollection');
+            const lblStore = (w.Store && w.Store.Label) || (lblMod && lblMod.LabelCollection) || null;
+            const pushLbl = (lv) => {
+              if (typeof lv === 'string' && lv.trim()) {
+                if (lblStore && typeof lblStore.get === 'function') {
+                  const found = lblStore.get(lv.trim());
+                  if (found && typeof found.name === 'string' && found.name.trim()) { resolvedLabels.push(found.name.trim()); return; }
+                }
+                if (!/^\d+$/.test(lv.trim())) resolvedLabels.push(lv.trim());
+              } else if (lv && typeof lv === 'object') {
+                const nm = lv.name || lv.localized_display_name || '';
+                if (typeof nm === 'string' && nm.trim()) resolvedLabels.push(nm.trim());
+              }
+            };
+            [cObj && cObj.labels, chatObj && chatObj.labels, bpObj && bpObj.labels].forEach((arr) => {
+              if (Array.isArray(arr)) arr.forEach(pushLbl);
+            });
+          } catch {}
 
           const strOrNull = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
           const bpCats = bpObj && Array.isArray(bpObj.categories)
-            ? bpObj.categories.map((c) => strOrNull(c && c.localized_display_name) || strOrNull(c && c.name)).filter(Boolean)
+            ? bpObj.categories.map((c) => (typeof c === 'string' ? strOrNull(c) : (strOrNull(c && c.localized_display_name) || strOrNull(c && c.localizedDisplayName) || strOrNull(c && c.name)))).filter(Boolean)
+            : [];
+          bpCats.forEach((c) => resolvedLabels.push(c));
+          const singleCat = strOrNull(bpObj && bpObj.category);
+          if (singleCat) resolvedLabels.push(singleCat);
+
+          let bizHoursRaw = null;
+          try {
+            const rawH = bpObj && (bpObj.businessHours || bpObj.business_hours || bpObj.hours);
+            if (rawH && typeof rawH === 'object') bizHoursRaw = JSON.parse(JSON.stringify(rawH));
+          } catch { bizHoursRaw = null; }
+
+          const chatContact = chatObj && chatObj.contact;
+          const rawSites = bpObj && (bpObj.website || bpObj.websites);
+          const bizSites = Array.isArray(rawSites)
+            ? rawSites.map((u) => (typeof u === 'string' && u.trim() ? u.trim() : (u && typeof u === 'object' ? (strOrNull(u.url) || strOrNull(u.value)) : null))).filter(Boolean)
             : [];
 
           return {
-            name: strOrNull(cObj && cObj.name),
-            pushname: strOrNull(cObj && cObj.pushname) || strOrNull(cObj && cObj.notifyName),
+            name: strOrNull(cObj && cObj.name) || strOrNull(chatObj && chatObj.name),
+            pushname: strOrNull(cObj && cObj.pushname) || strOrNull(cObj && cObj.notifyName) || strOrNull(chatContact && chatContact.pushname) || msgNotifyName || strOrNull(cObj && cObj.displayName),
             shortName: strOrNull(cObj && cObj.shortName),
-            verifiedName: strOrNull(cObj && cObj.verifiedName) || strOrNull(cObj && cObj.formattedName),
+            verifiedName:
+              strOrNull(cObj && cObj.verifiedName) ||
+              strOrNull(cObj && cObj.bizName) ||
+              qeVerifiedName ||
+              strOrNull(bpObj && bpObj.verifiedName) ||
+              strOrNull(bpObj && bpObj.name) ||
+              strOrNull(bpObj && bpObj.business_name) ||
+              strOrNull(chatContact && chatContact.verifiedName) ||
+              (chatObj && typeof chatObj.formattedTitle === 'string' && !/^[+\d\s-]+$/.test(chatObj.formattedTitle.trim()) ? chatObj.formattedTitle.trim() : null) ||
+              (cObj && typeof cObj.formattedName === 'string' && !/^[+\d\s-]+$/.test(cObj.formattedName.trim()) ? cObj.formattedName.trim() : null),
             verifiedLevel: cObj && typeof cObj.verifiedLevel === 'number' ? cObj.verifiedLevel : null,
-            isBusiness: Boolean((cObj && (cObj.isBusiness || cObj.isSmb)) || bpObj),
+            isBusiness: Boolean((cObj && (cObj.isBusiness || cObj.isSmb)) || qeIsBiz || bpObj),
             isEnterprise: Boolean(cObj && cObj.isEnterprise),
             isMyContact: Boolean(cObj && (cObj.isMyContact || cObj.isAddressBookContact)),
             isBlocked: Boolean(cObj && cObj.isContactBlocked),
-            about: statusText,
+            about: statusText || qeStatusText,
             aboutUpdatedAt: statusTs,
             bizDescription: strOrNull(bpObj && bpObj.description),
-            bizCategory: bpCats.length > 0 ? bpCats.join(', ') : strOrNull(bpObj && bpObj.category),
+            bizCategory: bpCats.length > 0 ? bpCats.join(', ') : singleCat,
+            bizLabels: resolvedLabels,
+            bizHoursRaw,
             bizEmail: strOrNull(bpObj && bpObj.email),
-            bizWebsites: bpObj && Array.isArray(bpObj.website) ? bpObj.website.filter((u) => typeof u === 'string' && u.trim().length > 0) : [],
+            bizWebsites: bizSites,
             bizAddress: strOrNull(bpObj && bpObj.address),
           };
         }, targetJid),
-        6000,
+        9000,
         'pupPage.profileDetail',
       );
       if (extra) {
@@ -3745,6 +4010,8 @@ async function lookupWhatsAppProfileDetail(rawNumber) {
         if (aboutUpdatedAt === null && extra.aboutUpdatedAt !== null) aboutUpdatedAt = extra.aboutUpdatedAt;
         bizDescription = bizDescription || extra.bizDescription;
         bizCategory = bizCategory || extra.bizCategory;
+        if (Array.isArray(extra.bizLabels) && extra.bizLabels.length > 0) addUniqueLabels(extra.bizLabels);
+        if (!bizHours && extra.bizHoursRaw) bizHours = parseBusinessHoursObject(extra.bizHoursRaw);
         bizEmail = bizEmail || extra.bizEmail;
         if (bizWebsites.length === 0 && extra.bizWebsites.length > 0) bizWebsites = extra.bizWebsites;
         bizAddress = bizAddress || extra.bizAddress;
@@ -3754,8 +4021,9 @@ async function lookupWhatsAppProfileDetail(rawNumber) {
     }
   }
 
-  const displayName = verifiedName || pushname || savedName || shortName || null;
-  const hasBusinessDetail = Boolean(bizDescription || bizCategory || bizEmail || bizWebsites.length > 0 || bizAddress);
+  const cleanDisp = (v) => (v && v.trim() && !/^[+\d\s\-()]+$/.test(v.trim()) ? v.trim() : null);
+  const displayName = cleanDisp(verifiedName) || cleanDisp(pushname) || cleanDisp(savedName) || cleanDisp(shortName) || null;
+  const hasBusinessDetail = Boolean(isBusiness || isEnterprise || bizDescription || bizCategory || bizLabels.length > 0 || bizHours || bizEmail || bizWebsites.length > 0 || bizAddress);
   return {
     ...base,
     jid: targetJid,
@@ -3776,6 +4044,8 @@ async function lookupWhatsAppProfileDetail(rawNumber) {
       ? {
           description: bizDescription,
           category: bizCategory,
+          labels: bizLabels,
+          businessHours: bizHours,
           email: bizEmail,
           websites: bizWebsites,
           address: bizAddress,
