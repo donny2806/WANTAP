@@ -5545,6 +5545,126 @@ async function startServer() {
       });
     };
 
+    const isPkgResolvable = (pkgName: string): boolean => {
+      const roots = Array.from(
+        new Set([
+          path.join(__dirname, 'package.json'),
+          path.join(process.cwd(), 'package.json'),
+          path.join(STANDALONE_DIR, 'package.json'),
+        ]),
+      );
+      for (const pkgPath of roots) {
+        if (!fs.existsSync(pkgPath)) continue;
+        try {
+          createRequire(pkgPath).resolve(pkgName);
+          return true;
+        } catch {
+          // continue checking other roots
+        }
+      }
+      return false;
+    };
+
+    const hadWaBefore = isPkgResolvable('whatsapp-web.js');
+    const hadQrTermBefore = isPkgResolvable('qrcode-terminal');
+
+    const runRestoreMissingEngine = (
+      missingPkgs: Array<'whatsapp-web.js' | 'qrcode-terminal'>,
+      useLegacyPeerDeps: boolean,
+      usedLegacyForUpdate: boolean,
+    ) => {
+      if (settled) return;
+      const args = ['install', '--no-save'];
+      if (useLegacyPeerDeps) args.push('--legacy-peer-deps');
+      args.push(...missingPkgs);
+      const cmdLabel = `npm ${args.join(' ')}`;
+      const notice = `\n[AUTO-RESTORE] Mengembalikan modul WhatsApp yang terhapus oleh npm update:\n$ ${cmdLabel}\n`;
+      appendNpmOutput(notice);
+      console.log(`[NPM UPDATE] ${notice.trim()}`);
+      npmUpdateState.message = 'Memulihkan modul whatsapp-web.js...';
+      emitNpmUpdateStatus();
+
+      const env = { ...process.env };
+      if (findLocalBrowserExecutable()) {
+        env.PUPPETEER_SKIP_DOWNLOAD = 'true';
+      }
+
+      let restoreOutput = '';
+      try {
+        const child =
+          process.platform === 'win32'
+            ? spawn(cmdLabel, [], {
+                cwd: __dirname,
+                shell: true,
+                env,
+                stdio: ['ignore', 'pipe', 'pipe'],
+              })
+            : spawn('npm', args, {
+                cwd: __dirname,
+                shell: false,
+                env,
+                stdio: ['ignore', 'pipe', 'pipe'],
+              });
+        activeChild = child;
+
+        child.stdout?.on('data', (chunk) => {
+          const text = String(chunk || '');
+          restoreOutput += text;
+          process.stdout.write(text);
+          appendNpmOutput(text);
+          emitNpmUpdateStatus();
+        });
+
+        child.stderr?.on('data', (chunk) => {
+          const text = String(chunk || '');
+          restoreOutput += text;
+          process.stderr.write(text);
+          appendNpmOutput(text);
+          emitNpmUpdateStatus();
+        });
+
+        child.on('error', (err) => {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          appendNpmOutput(`\n[ERROR] Gagal memulihkan whatsapp-web.js: ${errMsg}\n`);
+          finalize('error', null, `Paket terupdate, tetapi gagal memulihkan whatsapp-web.js: ${errMsg}`);
+        });
+
+        child.on('close', (code) => {
+          if (settled) return;
+          if (code === 0) {
+            appendNpmOutput('\n[SELESAI] Paket diperbarui dan modul WhatsApp berhasil dipertahankan.\n');
+            finalize(
+              'done',
+              0,
+              usedLegacyForUpdate
+                ? 'Paket server diperbarui & whatsapp-web.js tetap terpasang (legacy peer deps).'
+                : 'Paket server diperbarui & whatsapp-web.js tetap terpasang.',
+            );
+            return;
+          }
+          const hasEresolve =
+            !useLegacyPeerDeps &&
+            /ERESOLVE|unable to resolve dependency tree|conflicting peer dependency/i.test(
+              restoreOutput,
+            );
+          if (hasEresolve) {
+            runRestoreMissingEngine(missingPkgs, true, usedLegacyForUpdate);
+            return;
+          }
+          appendNpmOutput(`\n[GAGAL] Pemulihan modul WhatsApp keluar dengan kode ${code}.\n`);
+          finalize(
+            'error',
+            code,
+            `Paket terupdate, tetapi gagal memulihkan whatsapp-web.js (kode ${code ?? 'unknown'}). Jalankan: npm run setup`,
+          );
+        });
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        appendNpmOutput(`\n[ERROR] ${errMsg}\n`);
+        finalize('error', null, `Gagal memulihkan whatsapp-web.js: ${errMsg}`);
+      }
+    };
+
     const runNpmAttempt = (legacyPeerDeps: boolean) => {
       if (settled) return;
       const cmdLabel = legacyPeerDeps ? 'npm update --legacy-peer-deps' : 'npm update';
@@ -5597,6 +5717,13 @@ async function startServer() {
         child.on('close', (code) => {
           if (settled) return;
           if (code === 0) {
+            const prunedPkgs: Array<'whatsapp-web.js' | 'qrcode-terminal'> = [];
+            if (hadWaBefore && !isPkgResolvable('whatsapp-web.js')) prunedPkgs.push('whatsapp-web.js');
+            if (hadQrTermBefore && !isPkgResolvable('qrcode-terminal')) prunedPkgs.push('qrcode-terminal');
+            if (prunedPkgs.length > 0) {
+              runRestoreMissingEngine(prunedPkgs, legacyPeerDeps, legacyPeerDeps);
+              return;
+            }
             appendNpmOutput(
               legacyPeerDeps
                 ? '\n[SELESAI] Paket berhasil diperbarui (dengan --legacy-peer-deps).\n'
@@ -8623,10 +8750,11 @@ async function startServer() {
       }
     } else {
       console.log(
-        '[INFO] whatsapp-web.js belum terpasang di folder ini. Untuk mengaktifkan QR & kirim pesan:',
+        '[INFO] whatsapp-web.js belum terpasang atau terhapus oleh npm update. Jalankan salah satu perintah berikut:',
       );
-      console.log('  Opsi 1: npm install whatsapp-web.js qrcode-terminal  (lalu npm start)');
-      console.log('  Opsi 2: cd fixed-standalone && npm install && npm start');
+      console.log('  Opsi 1 (Direkomendasikan): npm run setup  (otomatis deteksi Chrome/Edge & build ulang)');
+      console.log('  Opsi 2 (Cepat): npm install --no-save --legacy-peer-deps whatsapp-web.js qrcode-terminal  (lalu npm start)');
+      console.log('  Opsi 3 (Standalone): cd fixed-standalone && npm install && npm start');
     }
   });
 }

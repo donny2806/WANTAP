@@ -149,7 +149,16 @@ function main() {
   console.log(`Node.js           : ${process.version}`);
 
   if (!fs.existsSync(path.join(ROOT_DIR, 'node_modules'))) {
-    runCommand(npmCmd, ['install'], 'Memasang dependensi proyek utama (npm install)');
+    console.log('\n> Memasang dependensi proyek utama (npm install)');
+    const baseInstall = spawnSync(npmCmd, ['install'], {
+      cwd: ROOT_DIR,
+      stdio: 'inherit',
+      shell: isWindows,
+    });
+    if (baseInstall.status !== 0) {
+      console.log('[AUTO-FIX] Mencoba ulang dengan --legacy-peer-deps...');
+      runCommand(npmCmd, ['install', '--legacy-peer-deps'], 'Memasang dependensi proyek utama (npm install --legacy-peer-deps)');
+    }
   }
 
   const browserPath = findSystemBrowser();
@@ -169,7 +178,7 @@ function main() {
       env.PUPPETEER_SKIP_DOWNLOAD = 'true';
     }
     console.log(`\n> Memasang modul WhatsApp lokal tanpa mengubah package.json: ${missingEnginePackages.join(', ')}`);
-    const installResult = spawnSync(
+    let installResult = spawnSync(
       npmCmd,
       ['install', '--no-save', ...missingEnginePackages],
       {
@@ -179,6 +188,19 @@ function main() {
         env,
       },
     );
+    if (installResult.status !== 0) {
+      console.log('[AUTO-FIX] Terjadi konflik peer dependency. Mencoba ulang dengan --legacy-peer-deps...');
+      installResult = spawnSync(
+        npmCmd,
+        ['install', '--no-save', '--legacy-peer-deps', ...missingEnginePackages],
+        {
+          cwd: ROOT_DIR,
+          stdio: 'inherit',
+          shell: isWindows,
+          env,
+        },
+      );
+    }
     if (installResult.status !== 0) {
       console.error('[ERROR] Gagal memasang modul WhatsApp lokal.');
       process.exit(installResult.status || 1);
