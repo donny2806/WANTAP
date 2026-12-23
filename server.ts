@@ -5510,9 +5510,11 @@ async function startServer() {
     npmUpdateState.finishedAt = null;
     npmUpdateState.exitCode = null;
     emitNpmUpdateStatus();
+    console.log('\n[NPM UPDATE] Menjalankan: npm update');
 
     let settled = false;
     let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+    let activeChild: ReturnType<typeof spawn> | null = null;
 
     const finalize = (status: 'done' | 'error', exitCode: number | null, message: string) => {
       if (settled) return;
@@ -5526,6 +5528,7 @@ async function startServer() {
       npmUpdateState.exitCode = exitCode;
       npmUpdateState.finishedAt = Date.now();
       npmUpdateState.message = message;
+      console.log(`[NPM UPDATE] ${message}`);
       emitNpmUpdateStatus();
       res.json({
         ok: status === 'done',
@@ -5533,60 +5536,104 @@ async function startServer() {
       });
     };
 
-    try {
-      const child =
-        process.platform === 'win32'
-          ? spawn('npm update', [], {
-              cwd: __dirname,
-              shell: true,
-              stdio: ['ignore', 'pipe', 'pipe'],
-            })
-          : spawn('npm', ['update'], {
-              cwd: __dirname,
-              shell: false,
-              stdio: ['ignore', 'pipe', 'pipe'],
-            });
-
-      timeoutHandle = setTimeout(() => {
-        try {
-          child.kill('SIGTERM');
-        } catch {
-          // ignore
-        }
-        appendNpmOutput('\n[TIMEOUT] npm update melebihi batas waktu 3 menit.\n');
-        finalize('error', null, 'Proses npm update melebihi batas waktu (3 menit).');
-      }, NPM_UPDATE_TIMEOUT_MS);
-
-      child.stdout?.on('data', (chunk) => {
-        appendNpmOutput(chunk);
+    const runNpmAttempt = (legacyPeerDeps: boolean) => {
+      if (settled) return;
+      const cmdLabel = legacyPeerDeps ? 'npm update --legacy-peer-deps' : 'npm update';
+      let attemptOutput = '';
+      if (legacyPeerDeps) {
+        const notice = '\n[AUTO-FIX] Konflik peer dependency (ERESOLVE) terdeteksi. Menjalankan ulang otomatis:\n$ npm update --legacy-peer-deps\n';
+        appendNpmOutput(notice);
+        console.log('[NPM UPDATE] Konflik ERESOLVE terdeteksi. Menjalankan ulang: npm update --legacy-peer-deps');
+        npmUpdateState.message = 'Mengatasi konflik dependensi... Sedang mengupdate packet...';
         emitNpmUpdateStatus();
-      });
+      }
 
-      child.stderr?.on('data', (chunk) => {
-        appendNpmOutput(chunk);
-        emitNpmUpdateStatus();
-      });
+      try {
+        const child =
+          process.platform === 'win32'
+            ? spawn(cmdLabel, [], {
+                cwd: __dirname,
+                shell: true,
+                stdio: ['ignore', 'pipe', 'pipe'],
+              })
+            : spawn('npm', legacyPeerDeps ? ['update', '--legacy-peer-deps'] : ['update'], {
+                cwd: __dirname,
+                shell: false,
+                stdio: ['ignore', 'pipe', 'pipe'],
+              });
+        activeChild = child;
 
-      child.on('error', (err) => {
+        child.stdout?.on('data', (chunk) => {
+          const text = String(chunk || '');
+          attemptOutput += text;
+          process.stdout.write(text);
+          appendNpmOutput(text);
+          emitNpmUpdateStatus();
+        });
+
+        child.stderr?.on('data', (chunk) => {
+          const text = String(chunk || '');
+          attemptOutput += text;
+          process.stderr.write(text);
+          appendNpmOutput(text);
+          emitNpmUpdateStatus();
+        });
+
+        child.on('error', (err) => {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          appendNpmOutput(`\n[ERROR] ${errMsg}\n`);
+          finalize('error', null, `Gagal menjalankan npm update: ${errMsg}`);
+        });
+
+        child.on('close', (code) => {
+          if (settled) return;
+          if (code === 0) {
+            appendNpmOutput(
+              legacyPeerDeps
+                ? '\n[SELESAI] Paket berhasil diperbarui (dengan --legacy-peer-deps).\n'
+                : '\n[SELESAI] Semua paket berhasil diperbarui.\n',
+            );
+            finalize(
+              'done',
+              code,
+              legacyPeerDeps
+                ? 'Paket server berhasil diperbarui (otomatis melewati konflik peer dependency).'
+                : 'Paket server berhasil diperbarui.',
+            );
+            return;
+          }
+
+          const hasEresolve =
+            !legacyPeerDeps &&
+            /ERESOLVE|unable to resolve dependency tree|conflicting peer dependency/i.test(
+              attemptOutput,
+            );
+          if (hasEresolve) {
+            runNpmAttempt(true);
+            return;
+          }
+
+          appendNpmOutput(`\n[GAGAL] ${cmdLabel} selesai dengan kode keluar ${code}.\n`);
+          finalize('error', code, `${cmdLabel} gagal (kode ${code ?? 'unknown'}).`);
+        });
+      } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
         appendNpmOutput(`\n[ERROR] ${errMsg}\n`);
         finalize('error', null, `Gagal menjalankan npm update: ${errMsg}`);
-      });
+      }
+    };
 
-      child.on('close', (code) => {
-        if (code === 0) {
-          appendNpmOutput('\n[SELESAI] Semua paket berhasil diperbarui.\n');
-          finalize('done', code, 'Paket server berhasil diperbarui.');
-        } else {
-          appendNpmOutput(`\n[GAGAL] npm update selesai dengan kode keluar ${code}.\n`);
-          finalize('error', code, `npm update gagal (kode ${code ?? 'unknown'}).`);
-        }
-      });
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      appendNpmOutput(`\n[ERROR] ${errMsg}\n`);
-      finalize('error', null, `Gagal menjalankan npm update: ${errMsg}`);
-    }
+    timeoutHandle = setTimeout(() => {
+      try {
+        activeChild?.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
+      appendNpmOutput('\n[TIMEOUT] npm update melebihi batas waktu 3 menit.\n');
+      finalize('error', null, 'Proses npm update melebihi batas waktu (3 menit).');
+    }, NPM_UPDATE_TIMEOUT_MS);
+
+    runNpmAttempt(false);
   });
 
   app.get('/get-qr', (_req, res) => {

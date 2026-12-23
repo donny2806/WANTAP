@@ -296,6 +296,35 @@
       border-color: var(--ui-accent) !important;
       box-shadow: 0 0 0 2px var(--ui-accent-soft) !important;
     }
+    html.ui-custom-text body,
+    html.ui-custom-text .matrix-panel,
+    html.ui-custom-text .matrix-input,
+    html.ui-custom-text .text-\[\#ecfdf5\],
+    html.ui-custom-text .text-\[\#d1fae5\],
+    html.ui-custom-text .text-\[\#bbf7d0\],
+    html.ui-custom-text .text-\[\#bbf7d0\]\/90,
+    html.ui-custom-text .text-\[\#a7f3d0\],
+    html.ui-custom-text .text-\[\#a7f3d0\]\/80,
+    html.ui-custom-text .text-\[\#a7f3d0\]\/85,
+    html.ui-custom-text .text-\[\#a7f3d0\]\/90,
+    html.ui-custom-text .text-\[\#86efac\],
+    html.ui-custom-text .text-\[\#86efac\]\/75,
+    html.ui-custom-text .text-\[\#86efac\]\/80,
+    html.ui-custom-text .text-\[\#6ee7a0\],
+    html.ui-custom-text .text-\[\#6ee7a0\]\/65,
+    html.ui-custom-text .text-\[\#6ee7a0\]\/70,
+    html.ui-custom-text .text-\[\#6ee7a0\]\/75,
+    html.ui-custom-text .text-\[\#6ee7a0\]\/80,
+    html.ui-custom-text .text-\[\#6ee7a0\]\/85,
+    html.ui-custom-text .text-\[\#6ee7b7\],
+    html.ui-custom-text .text-\[\#00ff66\],
+    html.ui-custom-text .text-\[\#4ade80\] { color: var(--ui-text) !important; }
+    html.ui-custom-text .matrix-input::placeholder { color: var(--ui-text-muted) !important; }
+    html.ui-custom-text .bg-\[\#00ff66\] { color: var(--ui-accent-text, #031207) !important; }
+    html.ui-custom-text .bg-\[\#00ff66\] .text-\[\#031207\],
+    html.ui-custom-text .bg-\[\#00ff66\] .text-\[\#00ff66\] { color: var(--ui-accent-text, #031207) !important; }
+    html.theme-light.ui-custom-text .bg-\[\#00ff66\],
+    html.theme-light.ui-custom-text .bg-\[\#00ff66\] * { color: var(--ui-accent-text, #ffffff) !important; }
     .ui-color-spectrum-input { -webkit-appearance: none; appearance: none; padding: 0; border: none; background: transparent; cursor: pointer; }
     .ui-color-spectrum-input::-webkit-color-swatch-wrapper { padding: 0; }
     .ui-color-spectrum-input::-webkit-color-swatch { border: none; border-radius: 6px; }
@@ -6188,7 +6217,7 @@
       const iconEl = byId('themeToggleIcon');
       const lblEl = byId('themeToggleLabel');
       const en = isEn();
-      const hasCustom = Boolean(uiCustomColors.boxColor || uiCustomColors.buttonColor || uiCustomColors.bgColor);
+      const hasCustom = Boolean(uiCustomColors.boxColor || uiCustomColors.buttonColor || uiCustomColors.bgColor || uiCustomColors.textColor);
       if (btn) {
         btn.setAttribute('aria-expanded', isUiModalOpen ? 'true' : 'false');
         btn.title = en ? 'UI Color Settings' : 'Pengaturan Warna UI';
@@ -6240,20 +6269,22 @@
       const cl = (n) => Math.max(0, Math.min(255, Math.round(n)));
       return '#' + [cl(r + delta), cl(g + delta), cl(b + delta)].map((n) => n.toString(16).padStart(2, '0')).join('');
     }
-    let uiCustomColors = { boxColor: '', buttonColor: '', bgColor: '' };
+    let uiCustomColors = { boxColor: '', buttonColor: '', bgColor: '', textColor: '' };
     try {
       const saved = JSON.parse(localStorage.getItem(UI_CUSTOM_KEY) || '{}');
       uiCustomColors = {
         boxColor: sanitizeHexStandalone(saved.boxColor),
         buttonColor: sanitizeHexStandalone(saved.buttonColor),
         bgColor: sanitizeHexStandalone(saved.bgColor),
+        textColor: sanitizeHexStandalone(saved.textColor),
       };
-    } catch { uiCustomColors = { boxColor: '', buttonColor: '', bgColor: '' }; }
+    } catch { uiCustomColors = { boxColor: '', buttonColor: '', bgColor: '', textColor: '' }; }
     function applyStandaloneCustomColors() {
       const root = document.documentElement;
       const bg = sanitizeHexStandalone(uiCustomColors.bgColor);
       const box = sanitizeHexStandalone(uiCustomColors.boxColor);
       const btn = sanitizeHexStandalone(uiCustomColors.buttonColor);
+      const txt = sanitizeHexStandalone(uiCustomColors.textColor);
       if (bg) { root.classList.add('ui-custom-bg'); root.style.setProperty('--ui-bg', bg); }
       else { root.classList.remove('ui-custom-bg'); root.style.removeProperty('--ui-bg'); }
       if (box) {
@@ -6282,7 +6313,17 @@
         root.style.removeProperty('--ui-accent-hover');
         root.style.removeProperty('--ui-accent-soft');
       }
-      try { localStorage.setItem(UI_CUSTOM_KEY, JSON.stringify({ boxColor: box, buttonColor: btn, bgColor: bg })); } catch {}
+      if (txt) {
+        const [r, g, b] = hexToRgbStandalone(txt);
+        root.classList.add('ui-custom-text');
+        root.style.setProperty('--ui-text', txt);
+        root.style.setProperty('--ui-text-muted', `rgba(${r}, ${g}, ${b}, 0.68)`);
+      } else {
+        root.classList.remove('ui-custom-text');
+        root.style.removeProperty('--ui-text');
+        root.style.removeProperty('--ui-text-muted');
+      }
+      try { localStorage.setItem(UI_CUSTOM_KEY, JSON.stringify({ boxColor: box, buttonColor: btn, bgColor: bg, textColor: txt })); } catch {}
     }
     function renderUiColorControls() {
       const container = byId('uiColorControlsContainer');
@@ -6293,6 +6334,7 @@
         { key: 'boxColor', label: en ? 'Box Color' : 'Warna Kotak', fallback: currentTheme === 'light' ? '#ffffff' : '#071209' },
         { key: 'buttonColor', label: en ? 'Button Color' : 'Warna Button', fallback: currentTheme === 'light' ? '#059669' : '#00ff66' },
         { key: 'bgColor', label: en ? 'Background Color' : 'Warna Background', fallback: currentTheme === 'light' ? '#f3f7f4' : '#18181b' },
+        { key: 'textColor', label: en ? 'Font / Text Color' : 'Warna Font / Tulisan', fallback: currentTheme === 'light' ? '#0b2416' : '#d1fae5' },
       ];
       defs.forEach((def) => {
         const card = document.createElement('div');
@@ -6403,7 +6445,7 @@
     if (byId('uiModeLightBtn')) byId('uiModeLightBtn').addEventListener('click', () => { applyStandaloneTheme('light'); renderUiColorControls(); });
     if (byId('uiColorResetAllBtn')) {
       byId('uiColorResetAllBtn').addEventListener('click', () => {
-        uiCustomColors = { boxColor: '', buttonColor: '', bgColor: '' };
+        uiCustomColors = { boxColor: '', buttonColor: '', bgColor: '', textColor: '' };
         applyStandaloneCustomColors();
         applyStandaloneTheme(currentTheme);
         renderUiColorControls();

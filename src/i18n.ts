@@ -421,6 +421,7 @@ export interface TranslationDict {
   uiColorBox: string;
   uiColorButton: string;
   uiColorBg: string;
+  uiColorText: string;
   uiColorReset: string;
   uiColorDefault: string;
   uiPresetLabel: string;
@@ -855,6 +856,7 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     uiColorBox: 'Warna Kotak',
     uiColorButton: 'Warna Button',
     uiColorBg: 'Warna Background',
+    uiColorText: 'Warna Font / Tulisan',
     uiColorReset: 'Reset Default',
     uiColorDefault: 'Default',
     uiPresetLabel: 'Spektrum Cepat',
@@ -1287,6 +1289,7 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     uiColorBox: 'Box Color',
     uiColorButton: 'Button Color',
     uiColorBg: 'Background Color',
+    uiColorText: 'Font / Text Color',
     uiColorReset: 'Reset Default',
     uiColorDefault: 'Default',
     uiPresetLabel: 'Quick Spectrum',

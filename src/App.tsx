@@ -587,23 +587,25 @@ export default function App() {
     boxColor: string;
     buttonColor: string;
     bgColor: string;
+    textColor: string;
   }>(() => {
-    if (typeof window === 'undefined') return { boxColor: '', buttonColor: '', bgColor: '' };
+    if (typeof window === 'undefined') return { boxColor: '', buttonColor: '', bgColor: '', textColor: '' };
     try {
       const raw = window.localStorage.getItem(UI_CUSTOM_STORAGE_KEY);
-      if (!raw) return { boxColor: '', buttonColor: '', bgColor: '' };
+      if (!raw) return { boxColor: '', buttonColor: '', bgColor: '', textColor: '' };
       const parsed = JSON.parse(raw) as Record<string, unknown>;
       return {
         boxColor: sanitizeHexColor(parsed?.boxColor),
         buttonColor: sanitizeHexColor(parsed?.buttonColor),
         bgColor: sanitizeHexColor(parsed?.bgColor),
+        textColor: sanitizeHexColor(parsed?.textColor),
       };
     } catch {
-      return { boxColor: '', buttonColor: '', bgColor: '' };
+      return { boxColor: '', buttonColor: '', bgColor: '', textColor: '' };
     }
   });
   const [uiPanelOpen, setUiPanelOpen] = useState(false);
-  const [uiHexDrafts, setUiHexDrafts] = useState<Partial<Record<'boxColor' | 'buttonColor' | 'bgColor', string>>>({});
+  const [uiHexDrafts, setUiHexDrafts] = useState<Partial<Record<'boxColor' | 'buttonColor' | 'bgColor' | 'textColor', string>>>({});
   const [showInboxFabPopover, setShowInboxFabPopover] = useState(false);
   const [inboxFabPhone, setInboxFabPhone] = useState('');
   const [npmUpdateState, setNpmUpdateState] = useState<{
@@ -620,7 +622,10 @@ export default function App() {
   const npmUpdatePrevRunningRef = useRef(false);
 
   const hasCustomUiColors = Boolean(
-    uiCustomColors.boxColor || uiCustomColors.buttonColor || uiCustomColors.bgColor,
+    uiCustomColors.boxColor ||
+      uiCustomColors.buttonColor ||
+      uiCustomColors.bgColor ||
+      uiCustomColors.textColor,
   );
 
   useEffect(() => {
@@ -629,6 +634,7 @@ export default function App() {
     const bg = sanitizeHexColor(uiCustomColors.bgColor);
     const box = sanitizeHexColor(uiCustomColors.boxColor);
     const btn = sanitizeHexColor(uiCustomColors.buttonColor);
+    const txt = sanitizeHexColor(uiCustomColors.textColor);
 
     if (bg) {
       root.classList.add('ui-custom-bg');
@@ -666,11 +672,22 @@ export default function App() {
       root.style.removeProperty('--ui-accent-soft');
     }
 
+    if (txt) {
+      const [r, g, b] = hexToRgb(txt);
+      root.classList.add('ui-custom-text');
+      root.style.setProperty('--ui-text', txt);
+      root.style.setProperty('--ui-text-muted', `rgba(${r}, ${g}, ${b}, 0.68)`);
+    } else {
+      root.classList.remove('ui-custom-text');
+      root.style.removeProperty('--ui-text');
+      root.style.removeProperty('--ui-text-muted');
+    }
+
     if (typeof window !== 'undefined') {
       try {
         window.localStorage.setItem(
           UI_CUSTOM_STORAGE_KEY,
-          JSON.stringify({ boxColor: box, buttonColor: btn, bgColor: bg }),
+          JSON.stringify({ boxColor: box, buttonColor: btn, bgColor: bg, textColor: txt }),
         );
       } catch {
         // ignore storage quota errors
@@ -8891,6 +8908,11 @@ export default function App() {
                     label: t.uiColorBg,
                     fallbackHex: theme === 'light' ? '#f3f7f4' : '#18181b',
                   },
+                  {
+                    key: 'textColor' as const,
+                    label: t.uiColorText,
+                    fallbackHex: theme === 'light' ? '#0b2416' : '#d1fae5',
+                  },
                 ] as const
               ).map((item) => {
                 const activeColor = uiCustomColors[item.key];
@@ -8994,7 +9016,9 @@ export default function App() {
             <div className="flex items-center justify-between gap-2 border-t border-[#184a27] px-4 py-3">
               <button
                 type="button"
-                onClick={() => setUiCustomColors({ boxColor: '', buttonColor: '', bgColor: '' })}
+                onClick={() =>
+                  setUiCustomColors({ boxColor: '', buttonColor: '', bgColor: '', textColor: '' })
+                }
                 className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-1.5 text-[11px] font-bold text-red-300 hover:bg-red-900/50"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
