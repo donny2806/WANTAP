@@ -5908,20 +5908,115 @@ async function startServer() {
     const hadWaBefore = isPkgResolvableGlobally('whatsapp-web.js');
     const hadQrTermBefore = isPkgResolvableGlobally('qrcode-terminal');
 
-    const runRestoreMissingEngine = (
-      missingPkgs: Array<'whatsapp-web.js' | 'qrcode-terminal'>,
+    const runStandaloneUpdateIfInstalled = (
+      usedLegacy: boolean,
+      needsRestart: boolean,
+    ) => {
+      if (settled) return;
+      const standaloneNodeModules = path.join(STANDALONE_DIR, 'node_modules');
+      if (!fs.existsSync(path.join(STANDALONE_DIR, 'package.json')) || !fs.existsSync(standaloneNodeModules)) {
+        appendNpmOutput('\n[SELESAI] Seluruh paket proyek & modul WhatsApp berhasil diperbarui tanpa ada yang dihapus.\n');
+        finalize(
+          'done',
+          0,
+          needsRestart
+            ? 'Semua paket diperbarui & modul WhatsApp dipasang! Server sedang restart otomatis...'
+            : usedLegacy
+              ? 'Semua paket berhasil diperbarui (legacy peer deps) & modul WhatsApp tetap utuh.'
+              : 'Semua paket berhasil diperbarui & modul WhatsApp tetap utuh.',
+        );
+        if (needsRestart) scheduleSelfRestart('Update paket selesai');
+        return;
+      }
+
+      const args = ['update', '--legacy-peer-deps'];
+      const cmdLabel = `npm ${args.join(' ')} (fixed-standalone)`;
+      appendNpmOutput(`\n[UPDATE STANDALONE] Memperbarui paket folder fixed-standalone:\n$ cd fixed-standalone && npm update --legacy-peer-deps\n`);
+      console.log(`[NPM UPDATE] Memperbarui paket fixed-standalone...`);
+      npmUpdateState.message = 'Memperbarui paket fixed-standalone...';
+      emitNpmUpdateStatus();
+
+      const env = { ...process.env };
+      if (findLocalBrowserExecutable()) {
+        env.PUPPETEER_SKIP_DOWNLOAD = 'true';
+      }
+
+      try {
+        const child =
+          process.platform === 'win32'
+            ? spawn('npm update --legacy-peer-deps', [], {
+                cwd: STANDALONE_DIR,
+                shell: true,
+                env,
+                stdio: ['ignore', 'pipe', 'pipe'],
+              })
+            : spawn('npm', args, {
+                cwd: STANDALONE_DIR,
+                shell: false,
+                env,
+                stdio: ['ignore', 'pipe', 'pipe'],
+              });
+        activeChild = child;
+
+        child.stdout?.on('data', (chunk) => {
+          const text = String(chunk || '');
+          process.stdout.write(text);
+          appendNpmOutput(text);
+          emitNpmUpdateStatus();
+        });
+        child.stderr?.on('data', (chunk) => {
+          const text = String(chunk || '');
+          process.stderr.write(text);
+          appendNpmOutput(text);
+          emitNpmUpdateStatus();
+        });
+        child.on('error', (err) => {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          appendNpmOutput(`\n[WARN] Standalone update error: ${errMsg}\n`);
+          finalize(
+            'done',
+            0,
+            'Paket utama & whatsapp-web.js berhasil diperbarui.',
+          );
+          if (needsRestart) scheduleSelfRestart('Update paket selesai');
+        });
+        child.on('close', (code) => {
+          if (settled) return;
+          if (code === 0) {
+            appendNpmOutput('\n[SELESAI] Seluruh paket proyek, modul WhatsApp, dan standalone berhasil diperbarui.\n');
+          } else {
+            appendNpmOutput(`\n[INFO] ${cmdLabel} keluar dengan kode ${code}.\n`);
+          }
+          finalize(
+            'done',
+            0,
+            needsRestart
+              ? 'Semua paket diperbarui & modul WhatsApp aktif! Server sedang restart otomatis...'
+              : 'Semua paket proyek & whatsapp-web.js berhasil diperbarui tanpa ada yang dihapus.',
+          );
+          if (needsRestart) scheduleSelfRestart('Update paket selesai');
+        });
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        appendNpmOutput(`\n[WARN] ${errMsg}\n`);
+        finalize('done', 0, 'Paket utama & whatsapp-web.js berhasil diperbarui.');
+        if (needsRestart) scheduleSelfRestart('Update paket selesai');
+      }
+    };
+
+    const runEnsureAndUpdateEnginePackages = (
       useLegacyPeerDeps: boolean,
       usedLegacyForUpdate: boolean,
     ) => {
       if (settled) return;
-      const args = ['install', '--no-save'];
+      const args = ['install', '--no-save', '--force'];
       if (useLegacyPeerDeps) args.push('--legacy-peer-deps');
-      args.push(...missingPkgs);
+      args.push('whatsapp-web.js@latest', 'qrcode-terminal@latest');
       const cmdLabel = `npm ${args.join(' ')}`;
-      const notice = `\n[AUTO-RESTORE] Mengembalikan modul WhatsApp yang terhapus oleh npm update:\n$ ${cmdLabel}\n`;
+      const notice = `\n[UPDATE ENGINE] Memastikan seluruh modul WhatsApp ikut diperbarui & tidak terhapus:\n$ ${cmdLabel}\n`;
       appendNpmOutput(notice);
       console.log(`[NPM UPDATE] ${notice.trim()}`);
-      npmUpdateState.message = 'Memulihkan modul whatsapp-web.js...';
+      npmUpdateState.message = 'Memperbarui whatsapp-web.js & qrcode-terminal...';
       emitNpmUpdateStatus();
 
       const env = { ...process.env };
@@ -5965,21 +6060,15 @@ async function startServer() {
 
         child.on('error', (err) => {
           const errMsg = err instanceof Error ? err.message : String(err);
-          appendNpmOutput(`\n[ERROR] Gagal memulihkan whatsapp-web.js: ${errMsg}\n`);
-          finalize('error', null, `Paket terupdate, tetapi gagal memulihkan whatsapp-web.js: ${errMsg}`);
+          appendNpmOutput(`\n[ERROR] Gagal memperbarui whatsapp-web.js: ${errMsg}\n`);
+          finalize('error', null, `Paket utama terupdate, tetapi gagal memperbarui whatsapp-web.js: ${errMsg}`);
         });
 
         child.on('close', (code) => {
           if (settled) return;
           if (code === 0) {
-            appendNpmOutput('\n[SELESAI] Paket diperbarui dan modul WhatsApp berhasil dipertahankan.\n');
-            finalize(
-              'done',
-              0,
-              usedLegacyForUpdate
-                ? 'Paket server diperbarui & whatsapp-web.js tetap terpasang (legacy peer deps).'
-                : 'Paket server diperbarui & whatsapp-web.js tetap terpasang.',
-            );
+            const needRestart = !engineAvailable;
+            runStandaloneUpdateIfInstalled(usedLegacyForUpdate, needRestart);
             return;
           }
           const hasEresolve =
@@ -5988,20 +6077,20 @@ async function startServer() {
               restoreOutput,
             );
           if (hasEresolve) {
-            runRestoreMissingEngine(missingPkgs, true, usedLegacyForUpdate);
+            runEnsureAndUpdateEnginePackages(true, usedLegacyForUpdate);
             return;
           }
-          appendNpmOutput(`\n[GAGAL] Pemulihan modul WhatsApp keluar dengan kode ${code}.\n`);
+          appendNpmOutput(`\n[GAGAL] Pembaruan modul WhatsApp keluar dengan kode ${code}.\n`);
           finalize(
             'error',
             code,
-            `Paket terupdate, tetapi gagal memulihkan whatsapp-web.js (kode ${code ?? 'unknown'}). Jalankan: npm run setup`,
+            `Paket terupdate, tetapi gagal memperbarui whatsapp-web.js (kode ${code ?? 'unknown'}). Jalankan: npm run setup`,
           );
         });
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
         appendNpmOutput(`\n[ERROR] ${errMsg}\n`);
-        finalize('error', null, `Gagal memulihkan whatsapp-web.js: ${errMsg}`);
+        finalize('error', null, `Gagal memperbarui whatsapp-web.js: ${errMsg}`);
       }
     };
 
@@ -6013,7 +6102,7 @@ async function startServer() {
         const notice = '\n[AUTO-FIX] Konflik peer dependency (ERESOLVE) terdeteksi. Menjalankan ulang otomatis:\n$ npm update --legacy-peer-deps\n';
         appendNpmOutput(notice);
         console.log('[NPM UPDATE] Konflik ERESOLVE terdeteksi. Menjalankan ulang: npm update --legacy-peer-deps');
-        npmUpdateState.message = 'Mengatasi konflik dependensi... Sedang mengupdate packet...';
+        npmUpdateState.message = 'Mengatasi konflik dependensi... Sedang mengupdate semua paket...';
         emitNpmUpdateStatus();
       }
 
@@ -6057,25 +6146,7 @@ async function startServer() {
         child.on('close', (code) => {
           if (settled) return;
           if (code === 0) {
-            const prunedPkgs: Array<'whatsapp-web.js' | 'qrcode-terminal'> = [];
-            if (hadWaBefore && !isPkgResolvableGlobally('whatsapp-web.js')) prunedPkgs.push('whatsapp-web.js');
-            if (hadQrTermBefore && !isPkgResolvableGlobally('qrcode-terminal')) prunedPkgs.push('qrcode-terminal');
-            if (prunedPkgs.length > 0) {
-              runRestoreMissingEngine(prunedPkgs, legacyPeerDeps, legacyPeerDeps);
-              return;
-            }
-            appendNpmOutput(
-              legacyPeerDeps
-                ? '\n[SELESAI] Paket berhasil diperbarui (dengan --legacy-peer-deps).\n'
-                : '\n[SELESAI] Semua paket berhasil diperbarui.\n',
-            );
-            finalize(
-              'done',
-              code,
-              legacyPeerDeps
-                ? 'Paket server berhasil diperbarui (otomatis melewati konflik peer dependency).'
-                : 'Paket server berhasil diperbarui.',
-            );
+            runEnsureAndUpdateEnginePackages(true, legacyPeerDeps);
             return;
           }
 

@@ -8074,9 +8074,21 @@ export default function App() {
                 <p className="mt-1.5 text-xs leading-relaxed text-[#a7f3d0]/85">
                   {t.fixesRunIntro}
                 </p>
-                <div className="mt-4 rounded-lg border border-[#1a522b] bg-[#040c06] p-4 text-xs leading-relaxed text-[#00ff66]">
+                <div className="mt-4 rounded-lg border border-[#1a522b] bg-[#040c06] p-4 text-xs leading-relaxed text-[#00ff66] space-y-1">
                   <div>$ npm run setup</div>
                   <div>$ npm start</div>
+                  <div className="pt-2 text-[11px] text-[#a7f3d0]/85">
+                    Script Klik 2× Force Install: <span className="text-[#00ff66]">install-windows.bat</span> ·{' '}
+                    <span className="text-[#00ff66]">install-windows.ps1</span> ·{' '}
+                    <span className="text-[#00ff66]">install-linux.sh</span> ·{' '}
+                    <span className="text-[#00ff66]">install-mac.command</span>
+                  </div>
+                  <div className="text-[11px] text-[#a7f3d0]/85">
+                    Script Klik 2× Start (npm start): <span className="text-[#00ff66]">start-windows.bat</span> ·{' '}
+                    <span className="text-[#00ff66]">start-windows.ps1</span> ·{' '}
+                    <span className="text-[#00ff66]">start-linux.sh</span> ·{' '}
+                    <span className="text-[#00ff66]">start-mac.command</span>
+                  </div>
                 </div>
                 <p className="mt-3 text-xs leading-relaxed text-[#6ee7a0]/85">
                   {t.fixesStandaloneIntro}

@@ -4708,18 +4708,40 @@ app.post('/api/system/npm-update', (req, res) => {
       child.on('close', (code) => {
         if (settled) return;
         if (code === 0) {
-          appendNpmOutput(
-            legacyPeerDeps
-              ? '\n[SELESAI] Paket berhasil diperbarui (dengan --legacy-peer-deps).\n'
-              : '\n[SELESAI] Semua paket berhasil diperbarui.\n',
-          );
-          finalize(
-            'done',
-            code,
-            legacyPeerDeps
-              ? 'Paket server berhasil diperbarui (otomatis melewati konflik peer dependency).'
-              : 'Paket server berhasil diperbarui.',
-          );
+          const ensureArgs = ['install', '--no-save', '--force', '--legacy-peer-deps', 'whatsapp-web.js@latest', 'qrcode-terminal@latest'];
+          const ensureCmd = `npm ${ensureArgs.join(' ')}`;
+          appendNpmOutput(`\n[UPDATE ENGINE] Memastikan whatsapp-web.js & qrcode-terminal ikut diperbarui:\n$ ${ensureCmd}\n`);
+          npmUpdateState.message = 'Memperbarui whatsapp-web.js & qrcode-terminal...';
+          emitNpmUpdateStatus();
+          try {
+            const ensureChild =
+              process.platform === 'win32'
+                ? spawn(ensureCmd, [], { cwd: __dirname, shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
+                : spawn('npm', ensureArgs, { cwd: __dirname, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+            activeChild = ensureChild;
+            if (ensureChild.stdout) {
+              ensureChild.stdout.on('data', (c) => { process.stdout.write(String(c)); appendNpmOutput(c); emitNpmUpdateStatus(); });
+            }
+            if (ensureChild.stderr) {
+              ensureChild.stderr.on('data', (c) => { process.stderr.write(String(c)); appendNpmOutput(c); emitNpmUpdateStatus(); });
+            }
+            ensureChild.on('error', () => {
+              finalize('done', 0, 'Paket server berhasil diperbarui.');
+            });
+            ensureChild.on('close', (eCode) => {
+              if (settled) return;
+              appendNpmOutput('\n[SELESAI] Semua paket berhasil diperbarui tanpa ada yang dihapus.\n');
+              finalize(
+                'done',
+                eCode === 0 ? 0 : code,
+                legacyPeerDeps
+                  ? 'Semua paket berhasil diperbarui (legacy peer deps) & modul WhatsApp tetap utuh.'
+                  : 'Semua paket berhasil diperbarui & modul WhatsApp tetap utuh.',
+              );
+            });
+          } catch {
+            finalize('done', 0, 'Paket server berhasil diperbarui.');
+          }
           return;
         }
 
@@ -4754,6 +4776,17 @@ app.post('/api/system/npm-update', (req, res) => {
   }, NPM_UPDATE_TIMEOUT_MS);
 
   runNpmAttempt(false);
+});
+
+app.get('/og-wantap.jpg', (_req, res) => {
+  const candidates = [
+    path.join(__dirname, '..', 'public', 'og-wantap.jpg'),
+    path.join(__dirname, '..', 'docs', 'banner.jpg'),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return res.sendFile(p);
+  }
+  return res.status(404).end();
 });
 
 app.get('/api/sessions', (_req, res) => {

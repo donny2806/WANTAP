@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/banner.jpg" alt="WANTAP Banner" width="100%" />
+<img src="docs/banner.jpg" alt="WANTAP by Gemini, Google AI Studio X DNY" width="100%" />
 
-# WANTAP
+# WANTAP — by Gemini, Google AI Studio X DNY
 
-**Suite Otomasi & Web Client WhatsApp: Generator Nomor, Pemeriksa Aktif/Foto Profil, Kirim Pesan Berjeda, Inbox Real-Time, dan Multi Sesi (hingga 5 Akun) dengan Auto-Failover & Server Self-Healing.**
+**Suite Otomasi & Web Client WhatsApp: Generator Nomor, Pemeriksa Aktif/Profil Bisnis, Kirim Pesan Berjeda, WhatsApp Web Client Real-Time, UI Customizer, dan Multi Sesi (hingga 6 Akun) dengan Auto-Failover & Server Self-Healing.**
 
 ![Node.js](https://img.shields.io/badge/Node.js-18%2B-00cc52?style=for-the-badge&logo=node.js&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-React%2019-00a884?style=for-the-badge&logo=typescript&logoColor=white)
@@ -13,6 +13,64 @@
 
 </div>
 
+> **Gambar Repository / Social Share Card:** File `docs/banner.jpg` dan `public/og-wantap.jpg` sudah disiapkan bertuliskan **"WANTAP by Gemini, Google AI Studio X DNY"** serta tertanam di tag OpenGraph (`og:image` & `twitter:image`). Di GitHub, Anda juga dapat mengunggah `docs/banner.jpg` ke menu **Settings → General → Social preview** agar link repository GitHub tampil dengan gambar tersebut saat dibagikan.
+
+---
+
+## 📜 Perubahan & Pembaruan Proyek (Changelog Terbaru)
+
+Berikut adalah ringkasan peningkatan dan perbaikan yang ditambahkan pada proyek **WANTAP**:
+
+1. **Multi Sesi (hingga 6 Akun) & Pemulihan Pasca-Sleep / Auto-Failover**
+   - Pemisahan tegas status `Terhubung` (`isReady`) dengan panel QR/kode tautan (tidak pernah tampil bersamaan).
+   - Watchdog mendeteksi ketika PC bangun dari mode *Sleep* (lonjakan waktu >25 detik), langsung memeriksa ulang sesi aktif, memicu pengalihan otomatis (*auto-failover*) ke **Sesi 2** / sesi cadangan yang siap selama pemeriksaan nomor berlangsung, serta memperpanjang batas tunggu failover hingga 10 menit.
+   - Tombol **Lanjutkan** (otomatis beralih ke sesi cadangan yang siap) dan **Berhenti** tetap aktif bahkan jika koneksi browser sempat terputus dan tersambung kembali.
+   - Perlindungan 35 detik untuk sesi yang sudah pernah tertaut agar tidak langsung tertimpa QR prematur.
+2. **Tautan QR Cepat & Pairing Kode Nomor HP Andal**
+   - Pemuatan QR cepat melalui ekstraksi DOM + blokir telemetri/font via CDP pada jaringan lambat, dengan indikator progres autentikasi langsung di tiap kartu Multi Sesi.
+   - Perbaikan tautan nomor HP (`setPairingType`), timer 5 menit + tombol **Segarkan Kode Nomor HP**, serta auto-repair dari watchdog.
+3. **Log Terminal Backend Lebih Rapi**
+   - Ketika QR tampil di frontend, terminal backend hanya mencatat `Kode QR success — sudah tampil di frontend.` (ASCII QR hanya menjadi fallback jika render gagal) dan `[SIGNAL]` hanya dicatat saat status koneksi berubah.
+4. **WhatsApp Web Client Optimal (`Pesan Masuk`)**
+   - Tampilan gelap menyerupai WhatsApp Web asli dengan balon chat mengambang (**Mulai Chat Baru**), **audiogram** pada pesan suara/audio, dan grid album media **2×2 (4 kotak)** dengan penanda sisa foto yang belum dibuka.
+5. **Pencarian Info Profil WhatsApp & WhatsApp Business**
+   - Mengambil nama akun, deskripsi kantor/bisnis, jam buka operasional, dan label bisnis. Jika nomor bukan WhatsApp Business, lencana *WhatsApp Business* otomatis ditampilkan tercoret (*strikethrough*).
+6. **Kustomisasi UI Penuh & Notifikasi Mengambang**
+   - Tombol **UI** di header memungkinkan pengaturan spektrum warna lengkap untuk **Warna Kotak**, **Warna Button**, **Warna Background**, dan **Warna Font / Tulisan**, plus mode Terang/Gelap.
+   - Notifikasi mengambang bergaya *toast* (hilang otomatis dalam 5 detik) dan tombol log notifikasi/error di header.
+7. **Manajemen Paket Server (`Kode Perbaikan`) & Script Klik Ganda Lintas-OS**
+   - Tombol **`Update NPM`** memperbarui seluruh paket utama, `whatsapp-web.js@latest`, `qrcode-terminal@latest`, serta `fixed-standalone/` (jika terpasang) **tanpa ada yang dikecualikan atau terhapus**, dilengkapi auto-fallback `--legacy-peer-deps` bila ada konflik `ERESOLVE`.
+   - Tersedia tombol langsung **`npm run setup && npm start`** dan **`npm install --no-save --legacy-peer-deps`** di halaman utama & **Kode Perbaikan**.
+   - Disertakan script klik ganda (**Windows CMD, PowerShell, Linux Terminal, dan macOS Terminal**) untuk instalasi paksa semua kebutuhan paket dan menjalankan server.
+
+---
+
+## ⚡ Script Klik Ganda (Windows, Linux, macOS)
+
+Cukup **klik ganda (2× klik)** script di root folder proyek sesuai sistem operasi Anda:
+
+### 1. Force Install Semua Kebutuhan Paket (`npm install --force`)
+Menjalankan `npm install --force --legacy-peer-deps`, memasang `whatsapp-web.js` + `qrcode-terminal`, mendeteksi browser / mengunduh Chrome jika diperlukan, memasang dependensi `fixed-standalone`, dan menjalankan `npm run build`:
+
+| OS / Terminal | File Script | Cara Pakai |
+| :--- | :--- | :--- |
+| **Windows (CMD)** | `install-windows.bat` | Klik ganda file di File Explorer |
+| **Windows (PowerShell)** | `install-windows.ps1` | Klik kanan → *Run with PowerShell* (atau jalankan di terminal PowerShell) |
+| **Linux (Terminal)** | `install-linux.sh` | Klik ganda di File Manager / jalankan `./install-linux.sh` |
+| **macOS (Terminal)** | `install-mac.command` | Klik ganda file di Finder (otomatis membuka Terminal.app) |
+
+### 2. Menjalankan Proyek (`npm start` — Cukup Klik 2×)
+Otomatis memastikan build tersedia dan langsung menjalankan `npm start` di **`http://localhost:3000`**:
+
+| OS / Terminal | File Script | Cara Pakai |
+| :--- | :--- | :--- |
+| **Windows (CMD)** | `start-windows.bat` | Klik ganda file di File Explorer |
+| **Windows (PowerShell)** | `start-windows.ps1` | Klik kanan → *Run with PowerShell* |
+| **Linux (Terminal)** | `start-linux.sh` | Klik ganda di File Manager / jalankan `./start-linux.sh` |
+| **macOS (Terminal)** | `start-mac.command` | Klik ganda file di Finder |
+
+> **Catatan Linux / macOS:** Jika file belum memiliki izin eksekusi setelah diunduh sebagai ZIP, jalankan sekali di terminal: `chmod +x install-linux.sh start-linux.sh install-mac.command start-mac.command`.
+
 ---
 
 ## 📸 Penampakan Aplikasi
@@ -20,7 +78,7 @@
 ### Semua Alat — QR / Tautan Nomor HP, Generator & Pemeriksa Nomor
 <img src="docs/preview-tools.svg" alt="Penampakan WANTAP Semua Alat" width="100%" />
 
-### Pesan Masuk (WhatsApp Web Client) & Multi Sesi (5 Akun + Auto-Failover)
+### Pesan Masuk (WhatsApp Web Client) & Multi Sesi (6 Akun + Auto-Failover)
 <img src="docs/preview-inbox-multisession.svg" alt="Penampakan WANTAP Pesan Masuk dan Multi Sesi" width="100%" />
 
 ---
@@ -31,28 +89,20 @@
   - Generator nomor Indonesia berdasarkan provinsi & prefix operator.
   - Generator nomor internasional berformat E.164 berbagai kode negara.
 - **Pemeriksa Nomor Instan & Massal (`.txt`)**
-  - Memeriksa keaktifan nomor WhatsApp secara real-time melalui Socket.IO.
-  - Hasil terbagi jelas menjadi 3 kotak terpisah: **Ditemukan (Dengan Foto)**, **Ditemukan (Tanpa Foto)**, dan **Tidak Ditemukan**, masing-masing bisa diunduh `.txt`.
-  - Fitur jeda, lanjut, batal, serta progress bar animasi persentase.
-- **Pencarian Info Profil WhatsApp**
-  - Cek status terdaftar dan foto profil satu nomor dengan indikator progres.
+  - Memeriksa keaktifan nomor WhatsApp secara real-time melalui Socket.IO dengan *self-healing* otomatis.
+  - Hasil terbagi menjadi **Ditemukan (Dengan Foto)**, **Ditemukan (Tanpa Foto)**, dan **Tidak Ditemukan**, masing-masing bisa diunduh `.txt`.
+  - Fitur **Jeda**, **Lanjutkan** (mendukung pindah otomatis ke Sesi 2 / cadangan saat sesi putus), dan **Berhenti**, serta progress bar animasi persentase.
+- **Pencarian Info Profil WhatsApp & WhatsApp Business**
+  - Cek nama akun, foto profil, deskripsi bisnis/kantor, jam operasional, dan label WhatsApp Business.
 - **Kirim Pesan Berurutan (Maks. 10 Nomor)**
   - Pengaturan jeda waktu manual (`delaySeconds`, 0–300 detik) antar nomor dengan hitung mundur langsung dan preset cepat.
 - **Pesan Masuk (WhatsApp Web Client)**
-  - Tampilan gelap bergaya WhatsApp Web, responsif untuk desktop, tablet, dan ponsel (dilengkapi menu dropdown di mobile).
-  - Menampilkan **log panggilan**, **centang abu-abu & centang biru** beserta waktu terkirim/terbaca, serta status **aktif / terakhir online**.
-  - Mendukung kirim & terima **gambar, video (thumbnail & pratinjau 10×10 cm stabil), suara/audio, dokumen, dan stiker**.
-  - **Drag & drop** file langsung dengan pratinjau lampiran, indikator loading melingkar saat unduh media, dan **pemilih emoji lengkap** beserta pencarian.
+  - Tampilan bergaya WhatsApp Web asli dengan balon **Mulai Chat Baru**, log panggilan, centang abu-abu/biru, status online, pengelompokan album media 4 kotak, serta **audiogram** pesan suara.
+  - Mendukung kirim & terima **gambar, video, audio, dokumen, dan stiker** + **drag & drop** file + pemilih emoji lengkap.
 - **Multi Sesi (Maks. 6 Akun WhatsApp) & Auto-Failover**
-  - Kelola hingga 6 akun WhatsApp berbeda (`session-1` s.d. `session-6`), autentikasi via **Scan QR Code**, **Kode Tautan Nomor HP**, maupun **Autentikasi Eksternal**.
-  - Dropdown **Pilih Sesi WhatsApp** tersedia di halaman **Semua Alat**, **Kirim Pesan**, dan **Pesan Masuk**, lengkap dengan indikator status dan **ping koneksi ke `8.8.8.8`**.
-  - Jika sesi aktif terputus mendadak, sistem otomatis berpindah ke sesi cadangan yang pernah terhubung.
-- **Server Tahan Crash & Self-Healing**
-  - Penanganan `uncaughtException`, `unhandledRejection`, dan error HTTP tanpa mematikan server.
-  - Watchdog berkala (20 detik) mendeteksi browser Chromium yang mati diam-diam atau macet inisialisasi, membersihkan lock, dan melakukan *auto-reconnect* dengan *exponential backoff*.
-  - Saat terjadi failover di tengah pemeriksaan nomor, antrean scan dijeda sementara, dipulihkan, dan nomor yang sempat gagal otomatis dicoba ulang.
-  - Endpoint pemantauan kesehatan server tersedia di `GET /api/health`.
-- **Dwi Bahasa (`ID` | `EN`)** & **Progressive Web App (PWA)** siap pasang di perangkat.
+  - Kelola hingga 6 akun WhatsApp (`session-1` s.d. `session-6`), autentikasi via **Scan QR Code**, **Kode Tautan Nomor HP**, maupun **Autentikasi Eksternal**.
+  - Dropdown **Pilih Sesi WhatsApp** lengkap dengan indikator **ping koneksi ke `8.8.8.8`** dan pemulihan otomatis pasca-sleep.
+- **Kustomisasi UI, Notifikasi Mengambang & DWI Bahasa (`ID` | `EN`)** & **PWA** siap pasang.
 
 ---
 
@@ -74,32 +124,9 @@
 
 ---
 
-## 📦 Paket & File yang Perlu Diinstal
+## 🚀 Cara Instalasi, Build, dan Menjalankan via Terminal
 
-### 1. Paket Utama (Aplikasi Full-Stack: React + Vite + Express + Socket.IO)
-Terdaftar di `package.json` root dan diinstal otomatis lewat `npm install`:
-
-- **Runtime:** `react`, `react-dom`, `express`, `socket.io`, `socket.io-client`, `cors`, `dotenv`, `qrcode`, `lucide-react`, `@tailwindcss/vite`, `vite`, `@vitejs/plugin-react`
-- **Build & TypeScript (devDependencies):** `typescript`, `esbuild`, `tsx`, `tailwindcss`, `autoprefixer`, `vite-plugin-pwa`, `@types/node`, `@types/express`, `@types/react`, `@types/react-dom`, `@types/cors`, `@types/qrcode`
-
-### 2. Engine WhatsApp Lokal (Wajib untuk Koneksi QR / Multi Sesi)
-Tidak dibundel ke browser agar build tetap ringan dan lintas-OS. Dipasang ke Node.js saat setup lokal:
-
-- `whatsapp-web.js` — Engine otomatisasi WhatsApp Web berbasis Puppeteer.
-- `qrcode-terminal` — Menampilkan QR Code langsung di terminal.
-
-> **Penting:** Anda **tidak** perlu menginstal manual satu per satu jika menjalankan `npm run setup` (script `scripts/setup-local.mjs` otomatis mendeteksi browser sistem, memasang `whatsapp-web.js` + `qrcode-terminal`, lalu melakukan build).
-
-### 3. Paket Versi Standalone (`fixed-standalone/`)
-Jika ingin menjalankan versi ringan tanpa proses build React/Vite, `fixed-standalone/package.json` sudah memuat semua paket yang dibutuhkan:
-
-- `express`, `socket.io`, `cors`, `qrcode`, `qrcode-terminal`, `whatsapp-web.js`
-
----
-
-## 🚀 Cara Instalasi, Build, dan Menjalankan
-
-### Opsi A — Aplikasi Utama (Direkomendasikan, Otomatis Lintas-OS)
+### Opsi A — Aplikasi Utama
 
 ```bash
 # 1. Clone repository
@@ -113,131 +140,53 @@ npm run setup
 npm start
 ```
 
-Buka **`http://localhost:3000`** di browser Anda.
-
-#### Instalasi & Build Manual (jika tidak memakai `npm run setup`)
+Atau jalankan versi instalasi paksa langsung:
 ```bash
-# Install dependensi proyek
-npm install
-
-# Install engine WhatsApp lokal (gunakan PUPPETEER_SKIP_DOWNLOAD=true jika Chrome sudah terpasang)
-npm install --no-save whatsapp-web.js qrcode-terminal
-
-# Build frontend (Vite -> dist/) dan backend (esbuild -> server.js)
+npm install --force --legacy-peer-deps
+npm install --no-save --force --legacy-peer-deps whatsapp-web.js qrcode-terminal
 npm run build
-
-# Jalankan server hasil build
 npm start
 ```
 
-#### Mode Pengembangan (Development)
-```bash
-npm run dev
-```
+Buka **`http://localhost:3000`** di browser Anda.
 
----
-
-### Opsi B — Versi Standalone Ringan (Tanpa Build)
-
-Folder `fixed-standalone/` berisi `server.js` dan `index.html` siap pakai tanpa perlu compile TypeScript/Vite:
+### Opsi B — Versi Standalone Ringan (`fixed-standalone/`)
 
 ```bash
 cd fixed-standalone
-npm install
+npm install --force --legacy-peer-deps
 npm start
 ```
-
-Lalu buka **`http://localhost:3000`**.
-
----
-
-## 🔧 Daftar Perintah Build & Script (`package.json`)
-
-| Perintah | Fungsi |
-| :--- | :--- |
-| `npm run setup` | Menjalankan `scripts/setup-local.mjs`: install dependensi, deteksi browser sistem, install `whatsapp-web.js` & `qrcode-terminal`, lalu build otomatis. |
-| `npm run build` | Mengompilasi frontend (`vite build` → `dist/`) dan backend (`esbuild server.ts` → `server.js`). |
-| `npm start` | Menjalankan server produksi (`node server.js`) pada port `3000` (atau `PORT` di environment). |
-| `npm run dev` | Menjalankan server pengembangan dengan `tsx server.ts`. |
-| `npm run lint` | Pengecekan tipe TypeScript (`tsc --noEmit`). |
-| `npm run clean` | Menghapus hasil build (`dist/` dan `server.js`). |
-
----
-
-## ⚙️ Variabel Lingkungan (Opsional)
-
-Tidak ada API key wajib untuk menjalankan fitur utama WhatsApp. Jika diperlukan, Anda dapat mengatur variabel berikut:
-
-| Variabel | Default | Keterangan |
-| :--- | :--- | :--- |
-| `PORT` | `3000` | Port HTTP tempat server berjalan. |
-| `ALLOWED_ORIGINS` | *(semua origin lokal/LAN)* | Daftar origin CORS dipisahkan koma. |
-| `PUPPETEER_EXECUTABLE_PATH` | *(deteksi otomatis)* | Path manual ke binary Chrome/Chromium jika tidak berada di lokasi standar. |
 
 ---
 
 ## 📁 Struktur File Penting
 
 ```text
+├── install-windows.bat         # Script klik 2x Windows CMD (force install semua paket)
+├── install-windows.ps1         # Script PowerShell Windows (force install semua paket)
+├── install-linux.sh            # Script klik 2x Terminal Linux (force install semua paket)
+├── install-mac.command         # Script klik 2x Terminal macOS (force install semua paket)
+├── start-windows.bat           # Script klik 2x Windows CMD untuk npm start
+├── start-windows.ps1           # Script PowerShell Windows untuk npm start
+├── start-linux.sh              # Script klik 2x Terminal Linux untuk npm start
+├── start-mac.command           # Script klik 2x Terminal macOS untuk npm start
 ├── src/                        # Kode sumber frontend (React + TypeScript + Tailwind)
-│   ├── App.tsx                 # Antarmuka utama (Semua Alat, Kirim Pesan, Pesan Masuk, Multi Sesi)
-│   ├── i18n.ts                 # Kamus dwi bahasa (ID | EN)
-│   ├── emojiData.ts            # Data kategori & pencarian emoji lengkap
-│   └── data/                   # Data kode provinsi & negara
-├── server.ts                   # Kode sumber backend Express + Socket.IO + Multi-Session + Self-Healing
-├── server.js                   # Hasil build backend (dibuat otomatis oleh `npm run build`)
-├── dist/                       # Hasil build frontend (dibuat otomatis oleh `npm run build`)
-├── scripts/
-│   └── setup-local.mjs         # Script setup otomatis lintas-OS & deteksi browser
+├── server.ts                   # Kode sumber backend Express + Socket.IO + Multi-Session
+├── scripts/setup-local.mjs     # Script setup otomatis lintas-OS & deteksi browser
 ├── fixed-standalone/           # Paket standalone siap jalan tanpa build
-│   ├── index.html              # Antarmuka tunggal mandiri
-│   ├── server.js               # Server Node.js lengkap dengan watchdog & auto-failover
-│   └── package.json            # Dependensi standalone
-├── docs/                       # Aset banner & gambar pratinjau README
-├── public/                     # Ikon PWA & aset statis
-├── package.json                # Skrip build & dependensi utama
-└── vite.config.ts              # Konfigurasi Vite & PWA
+├── docs/banner.jpg             # Gambar repository WANTAP by Gemini, Google AI Studio X DNY
+├── public/og-wantap.jpg        # Gambar OpenGraph / Social Share saat link dibagikan
+└── package.json                # Skrip build & dependensi utama
 ```
-
-> **File data lokal (jangan di-commit ke repo publik):** `.wwebjs_auth/`, `.wwebjs_cache/`, dan `.wwebjs_sessions.json` berisi data sesi login WhatsApp Anda. Pastikan folder/file tersebut diabaikan di `.gitignore` sebelum push ke GitHub.
 
 ---
 
 ## 🩺 Cek Kesehatan Server
 
-Akses endpoint berikut untuk memantau status server, sesi aktif, dan metrik pemulihan otomatis:
-
 ```http
 GET http://localhost:3000/api/health
 ```
-
-Contoh respons JSON:
-```json
-{
-  "ok": true,
-  "engineAvailable": true,
-  "whatsappReady": true,
-  "connectionState": "ready",
-  "activeSessionId": "session-1",
-  "maxSessions": 5,
-  "onlineClients": 1,
-  "uptimeSec": 3600,
-  "recoveredErrors": 0,
-  "autoReconnects": 0,
-  "watchdogRepairs": 0,
-  "scanWaitingFailover": false
-}
-```
-
----
-
-## 🛠️ Pemecahan Masalah Singkat
-
-- **QR Code tidak muncul / engine belum tersedia:** Pastikan `whatsapp-web.js` sudah terpasang (`npm run setup`) atau jalankan dari folder `fixed-standalone/`.
-- **Error `Could not find Chrome`:** Instal Google Chrome/Chromium di komputer Anda, atau jalankan `npx puppeteer browsers install chrome`, atau isi `PUPPETEER_EXECUTABLE_PATH`.
-- **Port 3000 sudah dipakai (`EADDRINUSE`):** Tutup proses Node.js sebelumnya atau jalankan dengan port lain (`PORT=3005 npm start`).
-- **Sesi macet saat login ulang:** Gunakan tombol **Bersihkan Cache** di panel koneksi atau hapus folder `.wwebjs_cache/`.
-- **Jangan lupa build ulang setelah ubah `server.ts` atau `src/`:** Jalankan `npm run build` sebelum `npm start`.
 
 ---
 
