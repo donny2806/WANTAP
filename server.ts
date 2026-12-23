@@ -845,6 +845,7 @@ async function startServer() {
   }
 
   let pingCheckRunning = false;
+  const lastSignalOnlineMap = new Map<SessionId, boolean>();
   async function measureAllSessionsLatency(forceBroadcast = false) {
     if (pingCheckRunning) return;
     pingCheckRunning = true;
@@ -859,9 +860,20 @@ async function startServer() {
             rt.latencyMs = null;
             changed = true;
           }
+          lastSignalOnlineMap.delete(sid);
           continue;
         }
         const next = await measureSessionLatency(sid);
+        const nowOnline = next !== null;
+        const prevOnline = lastSignalOnlineMap.get(sid);
+        if (prevOnline === undefined || prevOnline !== nowOnline) {
+          lastSignalOnlineMap.set(sid, nowOnline);
+          console.log(
+            nowOnline
+              ? `[SIGNAL][${sid}] Terhubung (${next} ms)`
+              : `[SIGNAL][${sid}] Ping tidak merespons`,
+          );
+        }
         if (prev === null || next === null || Math.abs(next - prev) >= 3) {
           changed = true;
         }
@@ -3544,6 +3556,13 @@ async function startServer() {
     let lastEmittedQrRaw = '';
     const emitQrString = async (rawQr: string, sourceTag: string) => {
       if (rt.instance !== instance || rt.isReady || rt.hasAuthenticated) return;
+      if (
+        sourceTag === 'fast-dom' &&
+        hasSavedAuthDir(sessionId) &&
+        Date.now() - (rt.initStartedAt || 0) < 35000
+      ) {
+        return;
+      }
       const qr = rawQr.trim();
       if (!qr || qr === lastEmittedQrRaw) return;
       lastEmittedQrRaw = qr;
@@ -3553,9 +3572,6 @@ async function startServer() {
       rt.hasAuthenticated = false;
       rt.isReady = false;
       rt.status = 'qr';
-      if (sessionId === activeSessionId && waEngine.qrcodeTerminal) {
-        waEngine.qrcodeTerminal.generate(qr, { small: true });
-      }
       try {
         const dataUrl = await QRCode.toDataURL(qr, {
           width: 280,
@@ -3566,7 +3582,6 @@ async function startServer() {
         if (rt.instance !== instance || rt.isReady || rt.hasAuthenticated) return;
         rt.qrCodeUrl = dataUrl;
         rt.status = 'qr';
-        console.log(`[QR][${sessionId}] QR Code tampil (${sourceTag}).`);
         setSessionAuthProgress(
           sessionId,
           'qr_ready',
@@ -3580,9 +3595,13 @@ async function startServer() {
         }
         io.emit('session_qr', { sessionId, qrCodeUrl: rt.qrCodeUrl });
         broadcastSessionsUpdate();
+        console.log(`[QR][${sessionId}] Kode QR success — sudah tampil di frontend.`);
       } catch (qrErr: unknown) {
         const msg = qrErr instanceof Error ? qrErr.message : String(qrErr);
-        console.error(`[${sessionId}] Gagal membuat gambar QR lokal:`, msg);
+        console.error(`[QR][${sessionId}] Gagal membuat gambar QR lokal:`, msg);
+        if (sessionId === activeSessionId && waEngine.qrcodeTerminal) {
+          waEngine.qrcodeTerminal.generate(qr, { small: true });
+        }
       }
     };
 
@@ -3682,9 +3701,14 @@ async function startServer() {
       }
 
       // Ekstrak [data-ref] langsung dari DOM sebelum waitUntil:'load' selesai agar QR tampil cepat di jaringan lelet
+      // Untuk sesi yang sudah pernah tertaut (saved auth), beri waktu 35 detik agar sesi lama tidak tertimpa QR prematur.
+      const allowFastDomQr =
+        !hasSavedAuthDir(sessionId) || Date.now() - (rt.initStartedAt || 0) >= 35000;
       if (
+        allowFastDomQr &&
         pupPage &&
         !rt.qrCodeUrl &&
+        !rt.hasAuthenticated &&
         !inFlightEarlyQrPoll &&
         typeof pupPage.evaluate === 'function' &&
         !isPupPageDetached(instance)
@@ -3716,9 +3740,13 @@ async function startServer() {
     }, 350);
     if (typeof bootMonitorTimer.unref === 'function') bootMonitorTimer.unref();
 
+    let lastWaStateLogged = '';
     instance.on('change_state', (rawState: unknown) => {
       if (rt.instance !== instance) return;
-      console.log(`[${sessionId}] Status WhatsApp Web: ${String(rawState || '')}`);
+      const nextState = String(rawState || '').trim();
+      if (!nextState || nextState === lastWaStateLogged) return;
+      lastWaStateLogged = nextState;
+      console.log(`[SIGNAL][${sessionId}] Status WhatsApp: ${nextState}`);
     });
 
     instance.on('qr', async (rawQr: unknown) => {
@@ -5443,8 +5471,10 @@ async function startServer() {
   });
 
   type NpmUpdateStatus = 'idle' | 'running' | 'done' | 'error';
+  type ServerMaintenanceTask = 'update' | 'setup' | 'install_legacy' | null;
   interface NpmUpdateState {
     running: boolean;
+    task: ServerMaintenanceTask;
     status: NpmUpdateStatus;
     message: string;
     output: string;
@@ -5455,6 +5485,7 @@ async function startServer() {
 
   const npmUpdateState: NpmUpdateState = {
     running: false,
+    task: null,
     status: 'idle',
     message: '',
     output: '',
@@ -5463,17 +5494,86 @@ async function startServer() {
     exitCode: null,
   };
 
-  const MAX_NPM_OUTPUT_CHARS = 4000;
+  const MAX_NPM_OUTPUT_CHARS = 6000;
   const NPM_UPDATE_TIMEOUT_MS = 180_000;
+  const SETUP_TASK_TIMEOUT_MS = 300_000;
+
+  const isPkgResolvableGlobally = (pkgName: string): boolean => {
+    const roots = Array.from(
+      new Set([
+        path.join(__dirname, 'package.json'),
+        path.join(process.cwd(), 'package.json'),
+        path.join(STANDALONE_DIR, 'package.json'),
+      ]),
+    );
+    for (const pkgPath of roots) {
+      if (!fs.existsSync(pkgPath)) continue;
+      try {
+        createRequire(pkgPath).resolve(pkgName);
+        return true;
+      } catch {
+        // continue checking other roots
+      }
+    }
+    return false;
+  };
+
+  const getMissingEnginePackages = (): Array<'whatsapp-web.js' | 'qrcode-terminal'> => {
+    const missing: Array<'whatsapp-web.js' | 'qrcode-terminal'> = [];
+    if (!isPkgResolvableGlobally('whatsapp-web.js')) missing.push('whatsapp-web.js');
+    if (!isPkgResolvableGlobally('qrcode-terminal')) missing.push('qrcode-terminal');
+    return missing;
+  };
+
+  const getMaintenanceSnapshot = () => ({
+    ...npmUpdateState,
+    engineAvailable,
+    missingPackages: getMissingEnginePackages(),
+  });
 
   const emitNpmUpdateStatus = () => {
-    io.emit('npm_update_status', { ...npmUpdateState });
+    io.emit('npm_update_status', getMaintenanceSnapshot());
   };
 
   const appendNpmOutput = (chunk: Buffer | string) => {
     const text = String(chunk || '');
     if (!text) return;
     npmUpdateState.output = (npmUpdateState.output + text).slice(-MAX_NPM_OUTPUT_CHARS);
+  };
+
+  const scheduleSelfRestart = (reasonLabel: string) => {
+    const restartMsg = `\n[RESTART] ${reasonLabel} — memulai ulang server (node server.js)...\n`;
+    appendNpmOutput(restartMsg);
+    console.log(`[SERVER] ${reasonLabel} — memulai ulang server...`);
+    emitNpmUpdateStatus();
+    const restartDelay = setTimeout(() => {
+      try {
+        server.close(() => {
+          // Port dilepas sebelum proses baru dijalankan
+        });
+      } catch {
+        // ignore close error
+      }
+      setTimeout(() => {
+        try {
+          const entryJs = path.join(__dirname, 'server.js');
+          const restartCmd = fs.existsSync(entryJs)
+            ? ['server.js']
+            : ['--import', 'tsx', path.join(__dirname, 'server.ts')];
+          const child = spawn(process.execPath, restartCmd, {
+            cwd: __dirname,
+            detached: true,
+            stdio: 'inherit',
+          });
+          child.unref();
+        } catch (err) {
+          console.error('[SERVER] Gagal memulai ulang otomatis:', err instanceof Error ? err.message : err);
+        } finally {
+          process.exit(0);
+        }
+      }, 650);
+    }, 900);
+    if (typeof restartDelay.unref === 'function') restartDelay.unref();
   };
 
   const isSameOriginRequest = (req: express.Request): boolean => {
@@ -5490,7 +5590,266 @@ async function startServer() {
   };
 
   app.get('/api/system/npm-update/status', (_req, res) => {
-    res.json({ ok: true, ...npmUpdateState });
+    res.json({ ok: true, ...getMaintenanceSnapshot() });
+  });
+
+  app.post('/api/system/setup-and-start', (req, res) => {
+    if (!isSameOriginRequest(req)) {
+      res.status(403).json({
+        ok: false,
+        status: 'error',
+        message: 'Permintaan lintas domain tidak diizinkan.',
+      });
+      return;
+    }
+    if (npmUpdateState.running) {
+      res.status(409).json({
+        ok: false,
+        ...getMaintenanceSnapshot(),
+        message: 'Proses maintenance server sedang berjalan...',
+      });
+      return;
+    }
+
+    npmUpdateState.running = true;
+    npmUpdateState.task = 'setup';
+    npmUpdateState.status = 'running';
+    npmUpdateState.message = 'Menjalankan npm run setup && npm start...';
+    npmUpdateState.output = '$ npm run setup && npm start\n';
+    npmUpdateState.startedAt = Date.now();
+    npmUpdateState.finishedAt = null;
+    npmUpdateState.exitCode = null;
+    emitNpmUpdateStatus();
+    console.log('\n[SETUP] Menjalankan: npm run setup (dilanjutkan restart npm start otomatis)');
+
+    let settled = false;
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+    let activeChild: ReturnType<typeof spawn> | null = null;
+
+    const finalize = (status: 'done' | 'error', exitCode: number | null, message: string, shouldRestart = false) => {
+      if (settled) return;
+      settled = true;
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+        timeoutHandle = null;
+      }
+      npmUpdateState.running = false;
+      npmUpdateState.status = status;
+      npmUpdateState.exitCode = exitCode;
+      npmUpdateState.finishedAt = Date.now();
+      npmUpdateState.message = message;
+      console.log(`[SETUP] ${message}`);
+      emitNpmUpdateStatus();
+      res.json({
+        ok: status === 'done',
+        restarting: shouldRestart,
+        ...getMaintenanceSnapshot(),
+      });
+      if (shouldRestart) {
+        scheduleSelfRestart('Setup selesai');
+      }
+    };
+
+    try {
+      const child =
+        process.platform === 'win32'
+          ? spawn('npm run setup', [], {
+              cwd: __dirname,
+              shell: true,
+              stdio: ['ignore', 'pipe', 'pipe'],
+            })
+          : spawn('npm', ['run', 'setup'], {
+              cwd: __dirname,
+              shell: false,
+              stdio: ['ignore', 'pipe', 'pipe'],
+            });
+      activeChild = child;
+
+      child.stdout?.on('data', (chunk) => {
+        const text = String(chunk || '');
+        process.stdout.write(text);
+        appendNpmOutput(text);
+        emitNpmUpdateStatus();
+      });
+      child.stderr?.on('data', (chunk) => {
+        const text = String(chunk || '');
+        process.stderr.write(text);
+        appendNpmOutput(text);
+        emitNpmUpdateStatus();
+      });
+      child.on('error', (err) => {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        appendNpmOutput(`\n[ERROR] ${errMsg}\n`);
+        finalize('error', null, `Gagal menjalankan npm run setup: ${errMsg}`);
+      });
+      child.on('close', (code) => {
+        if (settled) return;
+        if (code === 0) {
+          appendNpmOutput('\n[SELESAI] Setup berhasil. Server akan restart otomatis menjalankan npm start...\n');
+          finalize(
+            'done',
+            0,
+            'Setup berhasil! Server sedang memulai ulang otomatis (npm start)...',
+            true,
+          );
+          return;
+        }
+        appendNpmOutput(`\n[GAGAL] npm run setup keluar dengan kode ${code}.\n`);
+        finalize('error', code, `npm run setup gagal (kode ${code ?? 'unknown'}).`);
+      });
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      appendNpmOutput(`\n[ERROR] ${errMsg}\n`);
+      finalize('error', null, `Gagal menjalankan npm run setup: ${errMsg}`);
+    }
+
+    timeoutHandle = setTimeout(() => {
+      try {
+        activeChild?.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
+      appendNpmOutput('\n[TIMEOUT] npm run setup melebihi batas waktu 5 menit.\n');
+      finalize('error', null, 'Proses npm run setup melebihi batas waktu (5 menit).');
+    }, SETUP_TASK_TIMEOUT_MS);
+  });
+
+  app.post('/api/system/install-legacy', (req, res) => {
+    if (!isSameOriginRequest(req)) {
+      res.status(403).json({
+        ok: false,
+        status: 'error',
+        message: 'Permintaan lintas domain tidak diizinkan.',
+      });
+      return;
+    }
+    if (npmUpdateState.running) {
+      res.status(409).json({
+        ok: false,
+        ...getMaintenanceSnapshot(),
+        message: 'Proses maintenance server sedang berjalan...',
+      });
+      return;
+    }
+
+    const args = ['install', '--no-save', '--legacy-peer-deps', 'whatsapp-web.js', 'qrcode-terminal'];
+    const cmdLabel = `npm ${args.join(' ')}`;
+
+    npmUpdateState.running = true;
+    npmUpdateState.task = 'install_legacy';
+    npmUpdateState.status = 'running';
+    npmUpdateState.message = 'Menjalankan npm install --no-save --legacy-peer-deps...';
+    npmUpdateState.output = `$ ${cmdLabel}\n`;
+    npmUpdateState.startedAt = Date.now();
+    npmUpdateState.finishedAt = null;
+    npmUpdateState.exitCode = null;
+    emitNpmUpdateStatus();
+    console.log(`\n[INSTALL] Menjalankan: ${cmdLabel}`);
+
+    const env = { ...process.env };
+    if (findLocalBrowserExecutable()) {
+      env.PUPPETEER_SKIP_DOWNLOAD = 'true';
+    }
+
+    let settled = false;
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+    let activeChild: ReturnType<typeof spawn> | null = null;
+
+    const finalize = (status: 'done' | 'error', exitCode: number | null, message: string, shouldRestart = false) => {
+      if (settled) return;
+      settled = true;
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+        timeoutHandle = null;
+      }
+      npmUpdateState.running = false;
+      npmUpdateState.status = status;
+      npmUpdateState.exitCode = exitCode;
+      npmUpdateState.finishedAt = Date.now();
+      npmUpdateState.message = message;
+      console.log(`[INSTALL] ${message}`);
+      emitNpmUpdateStatus();
+      res.json({
+        ok: status === 'done',
+        restarting: shouldRestart,
+        ...getMaintenanceSnapshot(),
+      });
+      if (shouldRestart) {
+        scheduleSelfRestart('Modul WhatsApp berhasil dipasang');
+      }
+    };
+
+    try {
+      const child =
+        process.platform === 'win32'
+          ? spawn(cmdLabel, [], {
+              cwd: __dirname,
+              shell: true,
+              env,
+              stdio: ['ignore', 'pipe', 'pipe'],
+            })
+          : spawn('npm', args, {
+              cwd: __dirname,
+              shell: false,
+              env,
+              stdio: ['ignore', 'pipe', 'pipe'],
+            });
+      activeChild = child;
+
+      child.stdout?.on('data', (chunk) => {
+        const text = String(chunk || '');
+        process.stdout.write(text);
+        appendNpmOutput(text);
+        emitNpmUpdateStatus();
+      });
+      child.stderr?.on('data', (chunk) => {
+        const text = String(chunk || '');
+        process.stderr.write(text);
+        appendNpmOutput(text);
+        emitNpmUpdateStatus();
+      });
+      child.on('error', (err) => {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        appendNpmOutput(`\n[ERROR] ${errMsg}\n`);
+        finalize('error', null, `Gagal menjalankan ${cmdLabel}: ${errMsg}`);
+      });
+      child.on('close', (code) => {
+        if (settled) return;
+        if (code === 0) {
+          const needRestart = !engineAvailable;
+          appendNpmOutput(
+            needRestart
+              ? '\n[SELESAI] Modul terpasang. Server restart otomatis untuk mengaktifkan WhatsApp...\n'
+              : '\n[SELESAI] Modul whatsapp-web.js & qrcode-terminal sudah terpasang.\n',
+          );
+          finalize(
+            'done',
+            0,
+            needRestart
+              ? 'Modul WhatsApp berhasil dipasang! Server sedang restart otomatis...'
+              : 'Modul whatsapp-web.js & qrcode-terminal sudah terpasang & diperbarui.',
+            needRestart,
+          );
+          return;
+        }
+        appendNpmOutput(`\n[GAGAL] ${cmdLabel} keluar dengan kode ${code}.\n`);
+        finalize('error', code, `${cmdLabel} gagal (kode ${code ?? 'unknown'}).`);
+      });
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      appendNpmOutput(`\n[ERROR] ${errMsg}\n`);
+      finalize('error', null, `Gagal menjalankan ${cmdLabel}: ${errMsg}`);
+    }
+
+    timeoutHandle = setTimeout(() => {
+      try {
+        activeChild?.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
+      appendNpmOutput('\n[TIMEOUT] Pemasangan modul melebihi batas waktu 5 menit.\n');
+      finalize('error', null, 'Proses pemasangan modul melebihi batas waktu (5 menit).');
+    }, SETUP_TASK_TIMEOUT_MS);
   });
 
   app.post('/api/system/npm-update', (req, res) => {
@@ -5505,13 +5864,14 @@ async function startServer() {
     if (npmUpdateState.running) {
       res.status(409).json({
         ok: false,
-        ...npmUpdateState,
-        message: 'Proses npm update sedang berjalan...',
+        ...getMaintenanceSnapshot(),
+        message: 'Proses maintenance server sedang berjalan...',
       });
       return;
     }
 
     npmUpdateState.running = true;
+    npmUpdateState.task = 'update';
     npmUpdateState.status = 'running';
     npmUpdateState.message = 'Sedang mengupdate packet...';
     npmUpdateState.output = '$ npm update\n';
@@ -5541,32 +5901,12 @@ async function startServer() {
       emitNpmUpdateStatus();
       res.json({
         ok: status === 'done',
-        ...npmUpdateState,
+        ...getMaintenanceSnapshot(),
       });
     };
 
-    const isPkgResolvable = (pkgName: string): boolean => {
-      const roots = Array.from(
-        new Set([
-          path.join(__dirname, 'package.json'),
-          path.join(process.cwd(), 'package.json'),
-          path.join(STANDALONE_DIR, 'package.json'),
-        ]),
-      );
-      for (const pkgPath of roots) {
-        if (!fs.existsSync(pkgPath)) continue;
-        try {
-          createRequire(pkgPath).resolve(pkgName);
-          return true;
-        } catch {
-          // continue checking other roots
-        }
-      }
-      return false;
-    };
-
-    const hadWaBefore = isPkgResolvable('whatsapp-web.js');
-    const hadQrTermBefore = isPkgResolvable('qrcode-terminal');
+    const hadWaBefore = isPkgResolvableGlobally('whatsapp-web.js');
+    const hadQrTermBefore = isPkgResolvableGlobally('qrcode-terminal');
 
     const runRestoreMissingEngine = (
       missingPkgs: Array<'whatsapp-web.js' | 'qrcode-terminal'>,
@@ -5718,8 +6058,8 @@ async function startServer() {
           if (settled) return;
           if (code === 0) {
             const prunedPkgs: Array<'whatsapp-web.js' | 'qrcode-terminal'> = [];
-            if (hadWaBefore && !isPkgResolvable('whatsapp-web.js')) prunedPkgs.push('whatsapp-web.js');
-            if (hadQrTermBefore && !isPkgResolvable('qrcode-terminal')) prunedPkgs.push('qrcode-terminal');
+            if (hadWaBefore && !isPkgResolvableGlobally('whatsapp-web.js')) prunedPkgs.push('whatsapp-web.js');
+            if (hadQrTermBefore && !isPkgResolvableGlobally('qrcode-terminal')) prunedPkgs.push('qrcode-terminal');
             if (prunedPkgs.length > 0) {
               runRestoreMissingEngine(prunedPkgs, legacyPeerDeps, legacyPeerDeps);
               return;

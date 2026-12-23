@@ -610,14 +610,18 @@ export default function App() {
   const [inboxFabPhone, setInboxFabPhone] = useState('');
   const [npmUpdateState, setNpmUpdateState] = useState<{
     running: boolean;
+    task: 'update' | 'setup' | 'install_legacy' | null;
     status: 'idle' | 'running' | 'done' | 'error';
     message: string;
     output: string;
+    missingPackages: string[];
   }>({
     running: false,
+    task: null,
     status: 'idle',
     message: '',
     output: '',
+    missingPackages: [],
   });
   const npmUpdatePrevRunningRef = useRef(false);
 
@@ -708,18 +712,22 @@ export default function App() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data: {
         running?: boolean;
+        task?: 'update' | 'setup' | 'install_legacy' | null;
         status?: 'idle' | 'running' | 'done' | 'error';
         message?: string;
         output?: string;
+        missingPackages?: string[];
       } | null) => {
         if (cancelled || !data) return;
         const running = Boolean(data.running);
         npmUpdatePrevRunningRef.current = running;
         setNpmUpdateState({
           running,
+          task: data.task ?? null,
           status: data.status || (running ? 'running' : 'idle'),
           message: typeof data.message === 'string' ? data.message : '',
           output: typeof data.output === 'string' ? data.output : '',
+          missingPackages: Array.isArray(data.missingPackages) ? data.missingPackages : [],
         });
       })
       .catch(() => {
@@ -1680,20 +1688,30 @@ export default function App() {
       'npm_update_status',
       (data: {
         running?: boolean;
+        task?: 'update' | 'setup' | 'install_legacy' | null;
         status?: 'idle' | 'running' | 'done' | 'error';
         message?: string;
         output?: string;
+        missingPackages?: string[];
       }) => {
         const running = Boolean(data?.running);
+        const task = data?.task ?? null;
         const status = data?.status || (running ? 'running' : 'idle');
         const message = typeof data?.message === 'string' ? data.message : '';
         const output = typeof data?.output === 'string' ? data.output : '';
-        setNpmUpdateState({ running, status, message, output });
+        const missingPackages = Array.isArray(data?.missingPackages) ? data.missingPackages : [];
+        setNpmUpdateState({ running, task, status, message, output, missingPackages });
+        const toastTitle =
+          task === 'setup'
+            ? 'Setup & Start'
+            : task === 'install_legacy'
+              ? 'Install Modul'
+              : 'Update NPM';
         if (npmUpdatePrevRunningRef.current && !running) {
           if (status === 'done') {
-            pushToast('success', message || t.npmUpdateSuccess, 'Update NPM');
+            pushToast('success', message || t.npmUpdateSuccess, toastTitle);
           } else if (status === 'error') {
-            pushToast('error', message || t.npmUpdateFailed, 'Update NPM');
+            pushToast('error', message || t.npmUpdateFailed, toastTitle);
           }
         }
         npmUpdatePrevRunningRef.current = running;
@@ -3391,59 +3409,95 @@ export default function App() {
     socketRef.current.emit('inbox_open_chat_by_phone', { phoneNumber: raw });
   };
 
-  const handleRunNpmUpdate = async () => {
+  const handleRunServerTask = async (task: 'update' | 'setup' | 'install_legacy') => {
     if (npmUpdateState.running) return;
     const base = (backendUrl || '').replace(/\/+$/, '');
+    const endpoint =
+      task === 'setup'
+        ? '/api/system/setup-and-start'
+        : task === 'install_legacy'
+          ? '/api/system/install-legacy'
+          : '/api/system/npm-update';
+    const startMsg =
+      task === 'setup'
+        ? t.setupStartingBtn
+        : task === 'install_legacy'
+          ? t.installLegacyRunningBtn
+          : t.npmUpdatingBtn;
+    const startCmd =
+      task === 'setup'
+        ? '$ npm run setup && npm start\n'
+        : task === 'install_legacy'
+          ? '$ npm install --no-save --legacy-peer-deps whatsapp-web.js qrcode-terminal\n'
+          : '$ npm update\n';
+    const toastTitle =
+      task === 'setup'
+        ? 'Setup & Start'
+        : task === 'install_legacy'
+          ? 'Install Modul'
+          : 'Update NPM';
     npmUpdatePrevRunningRef.current = true;
-    setNpmUpdateState({
+    setNpmUpdateState((prev) => ({
+      ...prev,
       running: true,
+      task,
       status: 'running',
-      message: t.npmUpdatingBtn,
-      output: '$ npm update\n',
-    });
+      message: startMsg,
+      output: startCmd,
+    }));
     try {
-      const res = await fetch(`${base}/api/system/npm-update`, {
+      const res = await fetch(`${base}${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
       });
       const data = (await res.json()) as {
         ok?: boolean;
         running?: boolean;
+        task?: 'update' | 'setup' | 'install_legacy' | null;
         status?: 'idle' | 'running' | 'done' | 'error';
         message?: string;
         output?: string;
+        missingPackages?: string[];
       };
       if (data.status === 'running' || res.status === 409) {
         setNpmUpdateState((prev) => ({
           running: true,
+          task: data.task ?? prev.task ?? task,
           status: 'running',
-          message: data.message || prev.message || t.npmUpdatingBtn,
+          message: data.message || prev.message || startMsg,
           output: data.output || prev.output,
+          missingPackages: Array.isArray(data.missingPackages) ? data.missingPackages : prev.missingPackages,
         }));
         return;
       }
       const ok = Boolean(data.ok && data.status !== 'error');
       const finalMsg = data.message || (ok ? t.npmUpdateSuccess : t.npmUpdateFailed);
       npmUpdatePrevRunningRef.current = false;
-      setNpmUpdateState({
+      setNpmUpdateState((prev) => ({
         running: false,
+        task: data.task ?? task,
         status: ok ? 'done' : 'error',
         message: finalMsg,
         output: data.output || '',
-      });
-      pushToast(ok ? 'success' : 'error', finalMsg, 'Update NPM');
+        missingPackages: Array.isArray(data.missingPackages) ? data.missingPackages : prev.missingPackages,
+      }));
+      pushToast(ok ? 'success' : 'error', finalMsg, toastTitle);
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
       npmUpdatePrevRunningRef.current = false;
       setNpmUpdateState((prev) => ({
+        ...prev,
         running: false,
+        task,
         status: 'error',
         message: `${t.npmUpdateFailed} (${errMsg})`,
         output: prev.output ? `${prev.output}\n[ERROR] ${errMsg}` : `[ERROR] ${errMsg}`,
       }));
-      pushToast('error', `${t.npmUpdateFailed} (${errMsg})`, 'Update NPM');
+      pushToast('error', `${t.npmUpdateFailed} (${errMsg})`, toastTitle);
     }
   };
+
+  const handleRunNpmUpdate = () => handleRunServerTask('update');
 
   const handleLoadOlderMessages = () => {
     if (!activeChatId || !socketRef.current || !isSocketConnected || !isWhatsAppReady) return;
@@ -4336,12 +4390,38 @@ export default function App() {
                           )}
                           <button
                             type="button"
+                            disabled={!isSocketConnected || npmUpdateState.running}
+                            onClick={() => handleRunServerTask('setup')}
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#00ff66] px-4 py-2 text-xs font-bold text-[#031207] transition-colors hover:bg-[#34ff85] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {npmUpdateState.running && npmUpdateState.task === 'setup' ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Power className="h-3.5 w-3.5" />
+                            )}
+                            {npmUpdateState.running && npmUpdateState.task === 'setup'
+                              ? t.setupStartingBtn
+                              : t.setupStartBtn}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!isSocketConnected || npmUpdateState.running}
+                            onClick={() => handleRunServerTask('install_legacy')}
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-500/60 bg-amber-950/60 px-4 py-2 text-xs font-semibold text-amber-200 transition-colors hover:border-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {npmUpdateState.running && npmUpdateState.task === 'install_legacy' ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <PackageCheck className="h-3.5 w-3.5" />
+                            )}
+                            {npmUpdateState.running && npmUpdateState.task === 'install_legacy'
+                              ? t.installLegacyRunningBtn
+                              : t.installLegacyBtn}
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => setActivePage('fixes')}
-                            className={`whitespace-nowrap rounded-lg px-4 py-2 text-xs font-bold transition-colors ${
-                              backendUrl !== 'http://localhost:3000'
-                                ? 'border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66]'
-                                : 'bg-[#00ff66] text-[#031207] hover:bg-[#34ff85]'
-                            }`}
+                            className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-2 text-xs font-medium text-[#86efac] transition-colors hover:border-[#00ff66] hover:text-[#00ff66]"
                           >
                             {t.openFixes}
                           </button>
@@ -7777,11 +7857,18 @@ export default function App() {
                           {tab === 'qr' ? (
                             <div className="flex flex-col items-center justify-center gap-2 py-1">
                               {s.qrCodeUrl ? (
-                                <img
-                                  src={s.qrCodeUrl}
-                                  alt={`QR ${s.label}`}
-                                  className="h-44 w-44 rounded-lg bg-white p-1.5 shadow"
-                                />
+                                <>
+                                  {s.everConnected && (
+                                    <p className="w-full rounded-md border border-amber-500/40 bg-amber-950/40 px-2.5 py-1.5 text-center text-[10.5px] leading-snug text-amber-200">
+                                      {t.sessionEverConnectedQrHint}
+                                    </p>
+                                  )}
+                                  <img
+                                    src={s.qrCodeUrl}
+                                    alt={`QR ${s.label}`}
+                                    className="h-44 w-44 rounded-lg bg-white p-1.5 shadow"
+                                  />
+                                </>
                               ) : s.isInitializing ? (
                                 <div className="flex h-36 w-full flex-col items-center justify-center gap-2 text-center text-[11px] text-[#86efac]">
                                   <Loader2 className="h-6 w-6 animate-spin text-[#00ff66]" />
@@ -7995,25 +8082,89 @@ export default function App() {
                   {t.fixesStandaloneIntro}
                 </p>
 
-                {/* Update Paket NPM di Server */}
+                {/* Update Paket & Instalasi Modul Server */}
                 <div className="mt-5 rounded-xl border border-[#1a522b] bg-[#040c06] p-4 space-y-3">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0">
-                      <h3 className="flex items-center gap-2 text-sm font-bold text-[#ecfdf5]">
+                      <h3 className="flex flex-wrap items-center gap-2 text-sm font-bold text-[#ecfdf5]">
                         <PackageCheck className="h-4 w-4 shrink-0 text-[#00ff66]" />
                         <span>{t.npmUpdateTitle}</span>
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
+                            engineAvailable === false || npmUpdateState.missingPackages.length > 0
+                              ? 'border-amber-500/50 bg-amber-950/60 text-amber-200'
+                              : 'border-[#00ff66]/40 bg-[#0d2814] text-[#00ff66]'
+                          }`}
+                        >
+                          {engineAvailable === false || npmUpdateState.missingPackages.length > 0
+                            ? `${t.pkgStatusMissing}${
+                                npmUpdateState.missingPackages.length > 0
+                                  ? ` (${npmUpdateState.missingPackages.join(', ')})`
+                                  : ''
+                              }`
+                            : t.pkgStatusInstalled}
+                        </span>
                       </h3>
                       <p className="mt-0.5 text-[11.5px] leading-relaxed text-[#6ee7a0]/80">
                         {t.npmUpdateSubtitle}
                       </p>
                     </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleRunServerTask('setup')}
+                      disabled={npmUpdateState.running}
+                      className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-extrabold transition disabled:cursor-wait disabled:opacity-80 ${
+                        engineAvailable === false
+                          ? 'bg-[#00ff66] text-[#031207] hover:bg-[#34ff85]'
+                          : 'border border-[#1e5c31] bg-[#081a0c] text-[#00ff66] hover:border-[#00ff66]'
+                      }`}
+                    >
+                      {npmUpdateState.running && npmUpdateState.task === 'setup' ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <span>{t.setupStartingBtn}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Power className="h-4 w-4" />
+                          <span>{t.setupStartBtn}</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRunServerTask('install_legacy')}
+                      disabled={npmUpdateState.running}
+                      className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-bold transition disabled:cursor-wait disabled:opacity-80 ${
+                        engineAvailable === false || npmUpdateState.missingPackages.length > 0
+                          ? 'border border-amber-500/60 bg-amber-950/60 text-amber-200 hover:border-amber-400'
+                          : 'border border-[#1e5c31] bg-[#081a0c] text-[#a7f3d0] hover:border-[#00ff66]'
+                      }`}
+                    >
+                      {npmUpdateState.running && npmUpdateState.task === 'install_legacy' ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <span>{t.installLegacyRunningBtn}</span>
+                        </>
+                      ) : (
+                        <>
+                          <PackageCheck className="h-4 w-4" />
+                          <span>{t.installLegacyBtn}</span>
+                        </>
+                      )}
+                    </button>
+
                     <button
                       type="button"
                       onClick={handleRunNpmUpdate}
                       disabled={npmUpdateState.running}
                       className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#00ff66] px-4 py-2.5 text-xs font-extrabold text-[#031207] transition hover:bg-[#34ff85] disabled:cursor-wait disabled:opacity-85"
                     >
-                      {npmUpdateState.running ? (
+                      {npmUpdateState.running && (npmUpdateState.task === 'update' || !npmUpdateState.task) ? (
                         <>
                           <Loader2 className="h-4 w-4 animate-spin" />
                           <span>{t.npmUpdatingBtn}</span>

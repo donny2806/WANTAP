@@ -431,6 +431,13 @@ export interface TranslationDict {
   npmUpdatingBtn: string;
   npmUpdateSuccess: string;
   npmUpdateFailed: string;
+  setupStartBtn: string;
+  setupStartingBtn: string;
+  installLegacyBtn: string;
+  installLegacyRunningBtn: string;
+  pkgStatusInstalled: string;
+  pkgStatusMissing: string;
+  sessionEverConnectedQrHint: string;
   inboxNewChatFabTitle: string;
   inboxNewChatPopoverTitle: string;
 }
@@ -866,6 +873,13 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     npmUpdatingBtn: 'Sedang mengupdate packet...',
     npmUpdateSuccess: 'Paket NPM server berhasil diperbarui.',
     npmUpdateFailed: 'Gagal memperbarui paket NPM server.',
+    setupStartBtn: 'npm run setup && npm start',
+    setupStartingBtn: 'Menjalankan setup & restart...',
+    installLegacyBtn: 'npm install --no-save --legacy-peer-deps',
+    installLegacyRunningBtn: 'Memasang modul legacy-peer-deps...',
+    pkgStatusInstalled: 'Modul WhatsApp terpasang',
+    pkgStatusMissing: 'Modul belum terpasang di server',
+    sessionEverConnectedQrHint: 'Sesi ini sebelumnya sudah tertaut — coba klik Segarkan QR untuk menyambung ulang, atau pindai QR bila WhatsApp meminta tautan ulang.',
     inboxNewChatFabTitle: 'Mulai Chat Baru',
     inboxNewChatPopoverTitle: 'Mulai Chat Baru',
   },
@@ -1299,6 +1313,13 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     npmUpdatingBtn: 'Updating packages...',
     npmUpdateSuccess: 'Server NPM packages updated successfully.',
     npmUpdateFailed: 'Failed to update server NPM packages.',
+    setupStartBtn: 'npm run setup && npm start',
+    setupStartingBtn: 'Running setup & restarting...',
+    installLegacyBtn: 'npm install --no-save --legacy-peer-deps',
+    installLegacyRunningBtn: 'Installing with legacy-peer-deps...',
+    pkgStatusInstalled: 'WhatsApp modules installed',
+    pkgStatusMissing: 'Modules not installed on server',
+    sessionEverConnectedQrHint: 'This session was previously linked — click Refresh QR to retry reconnecting, or scan the QR if WhatsApp asks to re-link.',
     inboxNewChatFabTitle: 'Start New Chat',
     inboxNewChatPopoverTitle: 'Start New Chat',
   },

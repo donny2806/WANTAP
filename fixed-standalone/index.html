@@ -2472,6 +2472,14 @@
             qrWrap.className = 'flex flex-col items-center justify-center py-1';
             const safeQr = s.qrCodeUrl && /^data:image\/(png|jpeg|webp);base64,/i.test(s.qrCodeUrl) ? s.qrCodeUrl : null;
             if (safeQr) {
+              if (s.everConnected) {
+                const hintPrev = document.createElement('p');
+                hintPrev.className = 'mb-2 rounded-md border border-amber-500/40 bg-amber-950/40 px-2.5 py-1.5 text-center text-[10.5px] leading-snug text-amber-200';
+                hintPrev.textContent = en
+                  ? 'Previously linked session — click Refresh QR to retry reconnecting, or scan the QR if WhatsApp asks to re-link.'
+                  : 'Sesi ini sebelumnya sudah tertaut — coba klik Segarkan QR untuk menyambung ulang, atau pindai QR bila WhatsApp meminta tautan ulang.';
+                qrWrap.appendChild(hintPrev);
+              }
               const img = document.createElement('img');
               img.src = safeQr;
               img.alt = `QR ${s.label}`;
