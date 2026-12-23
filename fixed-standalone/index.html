@@ -269,6 +269,37 @@
     html.theme-light #notifLogPanel .notif-log-msg { color: #165b36 !important; }
     html.theme-light #notifLogSubtitle,
     html.theme-light #notifLogPanel .notif-log-time { color: #266b46 !important; }
+    html.ui-custom-bg,
+    html.ui-custom-bg body,
+    html.ui-custom-bg .bg-\[\#18181b\] { background-color: var(--ui-bg) !important; }
+    html.ui-custom-bg header.sticky { background-color: color-mix(in srgb, var(--ui-bg) 92%, transparent) !important; }
+    html.ui-custom-panel .matrix-panel {
+      background-color: var(--ui-panel) !important;
+      border-color: var(--ui-panel-border) !important;
+      box-shadow: 0 2px 14px rgba(0, 0, 0, 0.14), 0 0 0 1px var(--ui-panel-border) inset !important;
+    }
+    html.ui-custom-panel .ui-custom-box-surface {
+      background-color: var(--ui-panel) !important;
+      border-color: var(--ui-panel-border) !important;
+    }
+    html.ui-custom-btn .bg-\[\#00ff66\] {
+      background-color: var(--ui-accent) !important;
+      border-color: var(--ui-accent) !important;
+      color: var(--ui-accent-text) !important;
+    }
+    html.ui-custom-btn .bg-\[\#00ff66\] .text-\[\#031207\],
+    html.ui-custom-btn .bg-\[\#00ff66\] .text-\[\#00ff66\] { color: var(--ui-accent-text) !important; }
+    html.ui-custom-btn .hover\:bg-\[\#34ff85\]:hover { background-color: var(--ui-accent-hover) !important; }
+    html.ui-custom-btn .border-\[\#00ff66\] { border-color: var(--ui-accent) !important; }
+    html.ui-custom-btn .hover\:border-\[\#00ff66\]:hover { border-color: var(--ui-accent) !important; }
+    html.ui-custom-btn .matrix-input:focus {
+      border-color: var(--ui-accent) !important;
+      box-shadow: 0 0 0 2px var(--ui-accent-soft) !important;
+    }
+    .ui-color-spectrum-input { -webkit-appearance: none; appearance: none; padding: 0; border: none; background: transparent; cursor: pointer; }
+    .ui-color-spectrum-input::-webkit-color-swatch-wrapper { padding: 0; }
+    .ui-color-spectrum-input::-webkit-color-swatch { border: none; border-radius: 6px; }
+    .ui-color-spectrum-input::-moz-color-swatch { border: none; border-radius: 6px; }
   </style>
 </head>
 <body class="min-h-screen relative overflow-x-hidden">
@@ -301,10 +332,10 @@
             <span id="notifLogBtnLabel" class="hidden sm:inline">Notifikasi</span>
             <span id="notifLogBadge" class="hidden absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full bg-red-500 px-1 py-0.5 text-center text-[10px] font-extrabold leading-none text-white shadow tabular-nums">0</span>
           </button>
-          <button id="themeToggleBtn" type="button" aria-pressed="false" title="Aktifkan mode terang"
+          <button id="themeToggleBtn" type="button" aria-expanded="false" aria-controls="uiCustomModal" title="Pengaturan Warna UI"
             class="inline-flex items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-[#07150a] px-2.5 py-1.5 text-[11px] font-bold text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66] transition-colors">
-            <span id="themeToggleIcon" aria-hidden="true">☀</span>
-            <span id="themeToggleLabel">Terang</span>
+            <span id="themeToggleIcon" aria-hidden="true">🎨</span>
+            <span id="themeToggleLabel">UI</span>
           </button>
           <div class="inline-flex items-center rounded-lg border border-[#1e5c31] bg-[#07150a] p-0.5 text-[11px] font-bold" role="group" aria-label="Language">
             <button id="langIdBtn" type="button" class="rounded-md px-2 py-1 bg-[#00ff66] text-[#031207]">ID</button>
@@ -836,7 +867,7 @@
             <p id="inboxLoadingPct" class="mt-2.5 text-[11px] font-medium text-[#00a884] tabular-nums">10%</p>
           </div>
           <div class="grid h-full min-h-0 overflow-hidden grid-cols-1 lg:grid-cols-[360px_1fr]">
-            <aside id="inboxSidebar" class="flex h-full min-h-0 overflow-hidden flex-col border-b lg:border-b-0 lg:border-r border-[#222e35] bg-[#111b21]">
+            <aside id="inboxSidebar" class="relative flex h-full min-h-0 overflow-hidden flex-col border-b lg:border-b-0 lg:border-r border-[#222e35] bg-[#111b21]">
               <div class="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#202c33] px-4">
                 <h2 class="text-[16px] font-semibold text-[#e9edef]">Chat</h2>
                 <div class="flex items-center gap-1.5">
@@ -857,9 +888,23 @@
                   <button type="button" data-inbox-filter="calls" id="inboxFilterCallsBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Panggilan</button>
                 </div>
               </div>
-              <div id="inboxChatList" class="min-h-0 flex-1 overflow-y-auto bg-[#111b21]">
+              <div id="inboxChatList" class="min-h-0 flex-1 overflow-y-auto bg-[#111b21] pb-20">
                 <p class="p-6 text-center text-[13px] text-[#8696a0]">Pindai QR Code WhatsApp untuk memuat daftar chat.</p>
               </div>
+              <div id="inboxNewChatPopover" class="hidden absolute bottom-[74px] right-4 z-30 w-[calc(100%-32px)] max-w-[300px] rounded-2xl border border-[#2a3942] bg-[#202c33] p-3.5 shadow-2xl">
+                <div class="mb-2.5 flex items-center justify-between gap-2">
+                  <span class="text-[12.5px] font-semibold text-[#e9edef]">💬 Mulai Chat Baru</span>
+                  <button id="inboxFabCloseBtn" type="button" aria-label="Tutup" class="rounded-full px-1.5 py-0.5 text-sm text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]">×</button>
+                </div>
+                <form id="inboxFabForm" class="flex gap-1.5">
+                  <input id="inboxFabPhoneInput" type="text" placeholder="+62812..." class="min-w-0 flex-1 rounded-lg border border-[#2f3d45] bg-[#111b21] px-3 py-2 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none tabular-nums" />
+                  <button type="submit" class="whitespace-nowrap rounded-lg bg-[#00a884] px-3.5 py-2 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c]">Buka</button>
+                </form>
+              </div>
+              <button id="inboxNewChatFab" type="button" title="Mulai Chat Baru" aria-label="Mulai Chat Baru" aria-expanded="false"
+                class="absolute bottom-4 right-4 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] text-xl font-bold shadow-[0_6px_18px_rgba(0,0,0,0.45)] transition-transform hover:scale-105 hover:bg-[#06cf9c] active:scale-95">
+                <span id="inboxNewChatFabIcon" aria-hidden="true">💬</span>
+              </button>
             </aside>
             <div id="inboxChatPane" class="hidden lg:flex relative h-full min-h-0 overflow-hidden flex-col bg-[#222e35]">
               <div id="inboxDropOverlay" class="hidden absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#0b141a]/92 border-2 border-dashed border-[#00a884] rounded-lg m-2 pointer-events-none text-center p-6 backdrop-blur-[1px]">
@@ -1121,6 +1166,33 @@
         <button id="notifLogClearBtn" type="button" class="hidden rounded-md border border-red-500/40 bg-red-950/40 px-2 py-1 text-[10.5px] font-semibold text-red-300 hover:bg-red-900/50">Hapus Semua</button>
       </div>
       <div id="notifLogList" class="flex-1 space-y-2 overflow-y-auto p-3"></div>
+    </div>
+  </div>
+
+  <!-- Modal Pengaturan Warna UI (Spektrum Lengkap) -->
+  <div id="uiCustomModal" class="hidden fixed inset-0 z-[9992] flex items-start justify-end bg-black/55 p-3 pt-16 backdrop-blur-[2px] sm:p-5 sm:pt-20" role="dialog" aria-modal="true" aria-labelledby="uiCustomTitle">
+    <div class="ui-custom-box-surface flex max-h-[84vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#1e5c31] bg-[#061409] shadow-2xl">
+      <div class="flex items-start justify-between gap-3 border-b border-[#184a27] px-4 py-3">
+        <div class="min-w-0">
+          <h2 id="uiCustomTitle" class="truncate text-sm font-bold text-[#ecfdf5]">🎨 Pengaturan Warna UI</h2>
+          <p id="uiCustomSubtitle" class="mt-0.5 text-[11px] text-[#6ee7a0]/75">Ubah mode terang/gelap dan pilih warna sesuka hati dari spektrum lengkap.</p>
+        </div>
+        <button id="uiCustomCloseBtn" type="button" aria-label="Tutup" class="rounded-lg px-2 py-1 text-base font-bold text-[#6ee7a0]/80 hover:bg-[#0d2814] hover:text-[#ecfdf5]">×</button>
+      </div>
+      <div class="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
+        <div class="flex items-center justify-between gap-2 rounded-xl border border-[#184a27] bg-[#040c06] p-3">
+          <span class="font-bold text-[#d1fae5]">Mode Dasar</span>
+          <div class="inline-flex rounded-lg border border-[#1e5c31] bg-[#07150a] p-0.5">
+            <button id="uiModeDarkBtn" type="button" class="rounded-md px-2.5 py-1 text-[11px] font-bold bg-[#00ff66] text-[#031207]">Gelap</button>
+            <button id="uiModeLightBtn" type="button" class="rounded-md px-2.5 py-1 text-[11px] font-bold text-[#86efac]">Terang</button>
+          </div>
+        </div>
+        <div id="uiColorControlsContainer" class="space-y-3"></div>
+      </div>
+      <div class="flex items-center justify-between gap-2 border-t border-[#184a27] px-4 py-3">
+        <button id="uiColorResetAllBtn" type="button" class="rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-1.5 text-[11px] font-bold text-red-300 hover:bg-red-900/50">↺ Reset Default</button>
+        <button id="uiCustomDoneBtn" type="button" class="rounded-lg bg-[#00ff66] px-4 py-1.5 text-[11px] font-extrabold text-[#031207] hover:bg-[#34ff85]">OK</button>
+      </div>
     </div>
   </div>
 
@@ -3151,6 +3223,12 @@
               ? 'WhatsApp Business'
               : (en ? 'Personal Account' : 'Akun Pribadi');
           badgesEl.appendChild(acctBadge);
+          if (!data.isEnterprise && !data.isBusiness) {
+            const nonBizBadge = document.createElement('span');
+            nonBizBadge.className = 'inline-flex items-center rounded-md border border-zinc-700 bg-zinc-900/60 px-2 py-0.5 text-[10.5px] font-medium text-zinc-400 line-through decoration-red-400/80';
+            nonBizBadge.textContent = 'WhatsApp Business';
+            badgesEl.appendChild(nonBizBadge);
+          }
         }
         if (data.isMyContact) {
           const cBadge = document.createElement('span');
@@ -5252,6 +5330,32 @@
       const raw = byId('inboxOpenPhoneInput').value.trim();
       if (raw) openInboxChatByPhone(raw);
     });
+    if (byId('inboxNewChatFab')) {
+      const fabBtn = byId('inboxNewChatFab');
+      const fabPopover = byId('inboxNewChatPopover');
+      const fabIcon = byId('inboxNewChatFabIcon');
+      const toggleFab = (open) => {
+        if (!fabPopover) return;
+        fabPopover.classList.toggle('hidden', !open);
+        fabBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (fabIcon) fabIcon.textContent = open ? '×' : '💬';
+        if (open && byId('inboxFabPhoneInput')) {
+          setTimeout(() => byId('inboxFabPhoneInput').focus(), 20);
+        }
+      };
+      fabBtn.addEventListener('click', () => toggleFab(fabPopover.classList.contains('hidden')));
+      if (byId('inboxFabCloseBtn')) byId('inboxFabCloseBtn').addEventListener('click', () => toggleFab(false));
+      if (byId('inboxFabForm')) {
+        byId('inboxFabForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const raw = (byId('inboxFabPhoneInput').value || '').trim();
+          if (!raw) return;
+          openInboxChatByPhone(raw);
+          byId('inboxFabPhoneInput').value = '';
+          toggleFab(false);
+        });
+      }
+    }
     byId('inboxLoadMoreBtn').addEventListener('click', () => {
       if (!inboxActiveChatId) return;
       inboxLimit = Math.min(500, inboxLimit + 40);
@@ -6084,17 +6188,28 @@
       const iconEl = byId('themeToggleIcon');
       const lblEl = byId('themeToggleLabel');
       const en = isEn();
+      const hasCustom = Boolean(uiCustomColors.boxColor || uiCustomColors.buttonColor || uiCustomColors.bgColor);
       if (btn) {
-        btn.setAttribute('aria-pressed', currentTheme === 'light' ? 'true' : 'false');
-        btn.title = currentTheme === 'light'
-          ? (en ? 'Return to original dark theme' : 'Kembali ke tema gelap asli')
-          : (en ? 'Switch to light theme' : 'Aktifkan mode terang');
-        btn.className = currentTheme === 'light'
+        btn.setAttribute('aria-expanded', isUiModalOpen ? 'true' : 'false');
+        btn.title = en ? 'UI Color Settings' : 'Pengaturan Warna UI';
+        btn.className = (isUiModalOpen || hasCustom)
           ? 'inline-flex items-center gap-1.5 rounded-lg border border-[#00ff66] bg-[#00ff66] px-2.5 py-1.5 text-[11px] font-bold text-[#031207] transition-colors'
           : 'inline-flex items-center gap-1.5 rounded-lg border border-[#1e5c31] bg-[#07150a] px-2.5 py-1.5 text-[11px] font-bold text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66] transition-colors';
       }
-      if (iconEl) iconEl.textContent = currentTheme === 'light' ? '☾' : '☀';
-      if (lblEl) lblEl.textContent = currentTheme === 'light' ? (en ? 'Dark' : 'Gelap') : (en ? 'Light' : 'Terang');
+      if (iconEl) iconEl.textContent = '🎨';
+      if (lblEl) lblEl.textContent = 'UI';
+      if (byId('uiModeDarkBtn')) {
+        byId('uiModeDarkBtn').textContent = en ? 'Dark' : 'Gelap';
+        byId('uiModeDarkBtn').className = currentTheme === 'dark'
+          ? 'rounded-md px-2.5 py-1 text-[11px] font-bold bg-[#00ff66] text-[#031207]'
+          : 'rounded-md px-2.5 py-1 text-[11px] font-bold text-[#86efac]';
+      }
+      if (byId('uiModeLightBtn')) {
+        byId('uiModeLightBtn').textContent = en ? 'Light' : 'Terang';
+        byId('uiModeLightBtn').className = currentTheme === 'light'
+          ? 'rounded-md px-2.5 py-1 text-[11px] font-bold bg-[#00ff66] text-[#031207]'
+          : 'rounded-md px-2.5 py-1 text-[11px] font-bold text-[#86efac]';
+      }
       if (byId('notifLogBtnLabel')) byId('notifLogBtnLabel').textContent = en ? 'Alerts' : 'Notifikasi';
       if (byId('notifLogBtn')) byId('notifLogBtn').title = en ? 'Notification & Error Log' : 'Log Notifikasi & Error';
       if (byId('notifLogTitle')) byId('notifLogTitle').textContent = en ? 'Notification & Error Log' : 'Log Notifikasi & Error';
@@ -6104,9 +6219,194 @@
           : 'Riwayat lengkap notifikasi, perbaikan otomatis, dan error.';
       }
     }
+    const UI_CUSTOM_KEY = 'wantap_ui_custom_v1';
+    const UI_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+    const UI_SWATCHES = [
+      '#00ff66', '#10b981', '#06b6d4', '#0ea5e9', '#3b82f6', '#6366f1',
+      '#8b5cf6', '#a855f7', '#ec4899', '#f43f5e', '#ef4444', '#f97316',
+      '#f59e0b', '#eab308', '#84cc16', '#ffffff', '#e2e8f0', '#64748b',
+      '#334155', '#18181b', '#0f172a', '#071209', '#1f1024', '#000000',
+    ];
+    let isUiModalOpen = false;
+    function sanitizeHexStandalone(v) {
+      return typeof v === 'string' && UI_HEX_RE.test(v.trim()) ? v.trim().toLowerCase() : '';
+    }
+    function hexToRgbStandalone(hex) {
+      const c = hex.replace('#', '');
+      return [parseInt(c.slice(0, 2), 16), parseInt(c.slice(2, 4), 16), parseInt(c.slice(4, 6), 16)];
+    }
+    function shiftHexStandalone(hex, delta) {
+      const [r, g, b] = hexToRgbStandalone(hex);
+      const cl = (n) => Math.max(0, Math.min(255, Math.round(n)));
+      return '#' + [cl(r + delta), cl(g + delta), cl(b + delta)].map((n) => n.toString(16).padStart(2, '0')).join('');
+    }
+    let uiCustomColors = { boxColor: '', buttonColor: '', bgColor: '' };
+    try {
+      const saved = JSON.parse(localStorage.getItem(UI_CUSTOM_KEY) || '{}');
+      uiCustomColors = {
+        boxColor: sanitizeHexStandalone(saved.boxColor),
+        buttonColor: sanitizeHexStandalone(saved.buttonColor),
+        bgColor: sanitizeHexStandalone(saved.bgColor),
+      };
+    } catch { uiCustomColors = { boxColor: '', buttonColor: '', bgColor: '' }; }
+    function applyStandaloneCustomColors() {
+      const root = document.documentElement;
+      const bg = sanitizeHexStandalone(uiCustomColors.bgColor);
+      const box = sanitizeHexStandalone(uiCustomColors.boxColor);
+      const btn = sanitizeHexStandalone(uiCustomColors.buttonColor);
+      if (bg) { root.classList.add('ui-custom-bg'); root.style.setProperty('--ui-bg', bg); }
+      else { root.classList.remove('ui-custom-bg'); root.style.removeProperty('--ui-bg'); }
+      if (box) {
+        const [r, g, b] = hexToRgbStandalone(box);
+        const light = (0.299 * r + 0.587 * g + 0.114 * b) > 155;
+        root.classList.add('ui-custom-panel');
+        root.style.setProperty('--ui-panel', box);
+        root.style.setProperty('--ui-panel-border', shiftHexStandalone(box, light ? -28 : 34));
+      } else {
+        root.classList.remove('ui-custom-panel');
+        root.style.removeProperty('--ui-panel');
+        root.style.removeProperty('--ui-panel-border');
+      }
+      if (btn) {
+        const [r, g, b] = hexToRgbStandalone(btn);
+        const light = (0.299 * r + 0.587 * g + 0.114 * b) > 155;
+        root.classList.add('ui-custom-btn');
+        root.style.setProperty('--ui-accent', btn);
+        root.style.setProperty('--ui-accent-text', light ? '#0a0f0c' : '#ffffff');
+        root.style.setProperty('--ui-accent-hover', shiftHexStandalone(btn, light ? -22 : 26));
+        root.style.setProperty('--ui-accent-soft', `rgba(${r}, ${g}, ${b}, 0.24)`);
+      } else {
+        root.classList.remove('ui-custom-btn');
+        root.style.removeProperty('--ui-accent');
+        root.style.removeProperty('--ui-accent-text');
+        root.style.removeProperty('--ui-accent-hover');
+        root.style.removeProperty('--ui-accent-soft');
+      }
+      try { localStorage.setItem(UI_CUSTOM_KEY, JSON.stringify({ boxColor: box, buttonColor: btn, bgColor: bg })); } catch {}
+    }
+    function renderUiColorControls() {
+      const container = byId('uiColorControlsContainer');
+      if (!container) return;
+      container.textContent = '';
+      const en = isEn();
+      const defs = [
+        { key: 'boxColor', label: en ? 'Box Color' : 'Warna Kotak', fallback: currentTheme === 'light' ? '#ffffff' : '#071209' },
+        { key: 'buttonColor', label: en ? 'Button Color' : 'Warna Button', fallback: currentTheme === 'light' ? '#059669' : '#00ff66' },
+        { key: 'bgColor', label: en ? 'Background Color' : 'Warna Background', fallback: currentTheme === 'light' ? '#f3f7f4' : '#18181b' },
+      ];
+      defs.forEach((def) => {
+        const card = document.createElement('div');
+        card.className = 'space-y-2.5 rounded-xl border border-[#184a27] bg-[#040c06] p-3';
+        const header = document.createElement('div');
+        header.className = 'flex items-center justify-between gap-2';
+        const lbl = document.createElement('span');
+        lbl.className = 'font-bold text-[#ecfdf5]';
+        lbl.textContent = def.label;
+        const right = document.createElement('div');
+        right.className = 'flex items-center gap-2';
+        const valSpan = document.createElement('span');
+        valSpan.className = 'text-[10.5px] font-mono text-[#6ee7a0]/80 uppercase';
+        valSpan.textContent = uiCustomColors[def.key] || 'Default';
+        right.appendChild(valSpan);
+        if (uiCustomColors[def.key]) {
+          const rst = document.createElement('button');
+          rst.type = 'button';
+          rst.className = 'rounded border border-[#1e5c31] px-1.5 py-0.5 text-[10px] text-[#86efac] hover:border-[#00ff66]';
+          rst.textContent = 'Reset';
+          rst.addEventListener('click', () => {
+            uiCustomColors[def.key] = '';
+            applyStandaloneCustomColors();
+            applyStandaloneTheme(currentTheme);
+            renderUiColorControls();
+          });
+          right.appendChild(rst);
+        }
+        header.appendChild(lbl);
+        header.appendChild(right);
+        card.appendChild(header);
+
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-2.5';
+        const pickerWrap = document.createElement('label');
+        pickerWrap.className = 'relative h-9 w-14 shrink-0 overflow-hidden rounded-lg border border-[#1e5c31] cursor-pointer';
+        const colorInput = document.createElement('input');
+        colorInput.type = 'color';
+        colorInput.value = uiCustomColors[def.key] || def.fallback;
+        colorInput.className = 'ui-color-spectrum-input h-full w-full';
+        const hexInput = document.createElement('input');
+        hexInput.type = 'text';
+        hexInput.maxLength = 7;
+        hexInput.value = uiCustomColors[def.key] || def.fallback;
+        hexInput.className = 'matrix-input min-w-0 flex-1 rounded-lg px-2.5 py-1.5 font-mono text-xs uppercase';
+        colorInput.addEventListener('input', () => {
+          const h = sanitizeHexStandalone(colorInput.value);
+          if (!h) return;
+          uiCustomColors[def.key] = h;
+          hexInput.value = h;
+          valSpan.textContent = h;
+          applyStandaloneCustomColors();
+          applyStandaloneTheme(currentTheme);
+        });
+        hexInput.addEventListener('input', () => {
+          const h = sanitizeHexStandalone(hexInput.value);
+          if (!h) return;
+          uiCustomColors[def.key] = h;
+          colorInput.value = h;
+          valSpan.textContent = h;
+          applyStandaloneCustomColors();
+          applyStandaloneTheme(currentTheme);
+        });
+        pickerWrap.appendChild(colorInput);
+        row.appendChild(pickerWrap);
+        row.appendChild(hexInput);
+        card.appendChild(row);
+
+        const grid = document.createElement('div');
+        grid.className = 'grid grid-cols-8 gap-1.5';
+        UI_SWATCHES.forEach((hex) => {
+          const sw = document.createElement('button');
+          sw.type = 'button';
+          sw.title = hex.toUpperCase();
+          sw.style.backgroundColor = hex;
+          sw.className = 'h-6 w-full rounded-md border ' + (uiCustomColors[def.key] === hex ? 'border-white ring-2 ring-[#00ff66] scale-105' : 'border-white/20');
+          sw.addEventListener('click', () => {
+            uiCustomColors[def.key] = hex;
+            applyStandaloneCustomColors();
+            applyStandaloneTheme(currentTheme);
+            renderUiColorControls();
+          });
+          grid.appendChild(sw);
+        });
+        card.appendChild(grid);
+        container.appendChild(card);
+      });
+    }
+    function setUiCustomModalOpen(open) {
+      isUiModalOpen = Boolean(open);
+      const modal = byId('uiCustomModal');
+      if (modal) modal.classList.toggle('hidden', !isUiModalOpen);
+      if (isUiModalOpen) renderUiColorControls();
+      applyStandaloneTheme(currentTheme);
+    }
+    applyStandaloneCustomColors();
     if (byId('themeToggleBtn')) {
-      byId('themeToggleBtn').addEventListener('click', () => {
-        applyStandaloneTheme(currentTheme === 'light' ? 'dark' : 'light');
+      byId('themeToggleBtn').addEventListener('click', () => setUiCustomModalOpen(!isUiModalOpen));
+    }
+    if (byId('uiCustomCloseBtn')) byId('uiCustomCloseBtn').addEventListener('click', () => setUiCustomModalOpen(false));
+    if (byId('uiCustomDoneBtn')) byId('uiCustomDoneBtn').addEventListener('click', () => setUiCustomModalOpen(false));
+    if (byId('uiCustomModal')) {
+      byId('uiCustomModal').addEventListener('click', (e) => {
+        if (e.target === byId('uiCustomModal')) setUiCustomModalOpen(false);
+      });
+    }
+    if (byId('uiModeDarkBtn')) byId('uiModeDarkBtn').addEventListener('click', () => { applyStandaloneTheme('dark'); renderUiColorControls(); });
+    if (byId('uiModeLightBtn')) byId('uiModeLightBtn').addEventListener('click', () => { applyStandaloneTheme('light'); renderUiColorControls(); });
+    if (byId('uiColorResetAllBtn')) {
+      byId('uiColorResetAllBtn').addEventListener('click', () => {
+        uiCustomColors = { boxColor: '', buttonColor: '', bgColor: '' };
+        applyStandaloneCustomColors();
+        applyStandaloneTheme(currentTheme);
+        renderUiColorControls();
       });
     }
     if (byId('notifLogBtn')) {

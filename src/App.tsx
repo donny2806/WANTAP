@@ -33,9 +33,12 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  MessageSquarePlus,
   Mic,
   MonitorDown,
   Moon,
+  PackageCheck,
+  Palette,
   Paperclip,
   Pause,
   Pencil,
@@ -48,6 +51,7 @@ import {
   QrCode,
   RefreshCw,
   Reply,
+  RotateCcw,
   Search,
   Send,
   Server,
@@ -537,9 +541,6 @@ export default function App() {
     if (typeof window === 'undefined') return 'dark';
     return window.localStorage.getItem('wantap_theme') === 'light' ? 'light' : 'dark';
   });
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
-  };
   useEffect(() => {
     if (typeof document === 'undefined') return;
     document.documentElement.classList.toggle('theme-light', theme === 'light');
@@ -549,10 +550,168 @@ export default function App() {
     }
   }, [theme]);
 
+  // Custom UI Color Spectrum (Warna Kotak, Button, Background)
+  const UI_CUSTOM_STORAGE_KEY = 'wantap_ui_custom_v1';
+  const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+  const UI_SPECTRUM_PRESETS = [
+    '#00ff66', '#10b981', '#06b6d4', '#0ea5e9', '#3b82f6', '#6366f1',
+    '#8b5cf6', '#a855f7', '#ec4899', '#f43f5e', '#ef4444', '#f97316',
+    '#f59e0b', '#eab308', '#84cc16', '#ffffff', '#e2e8f0', '#64748b',
+    '#334155', '#18181b', '#0f172a', '#071209', '#1f1024', '#000000',
+  ];
+  const sanitizeHexColor = (val: unknown): string => {
+    return typeof val === 'string' && HEX_COLOR_RE.test(val.trim()) ? val.trim().toLowerCase() : '';
+  };
+  const hexToRgb = (hex: string): [number, number, number] => {
+    const clean = hex.replace('#', '');
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  };
+  const getContrastText = (hex: string): string => {
+    const [r, g, b] = hexToRgb(hex);
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    return lum > 155 ? '#0a0f0c' : '#ffffff';
+  };
+  const adjustHexLightness = (hex: string, delta: number): string => {
+    const [r, g, b] = hexToRgb(hex);
+    const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+    const nr = clamp(r + delta);
+    const ng = clamp(g + delta);
+    const nb = clamp(b + delta);
+    return `#${nr.toString(16).padStart(2, '0')}${ng.toString(16).padStart(2, '0')}${nb.toString(16).padStart(2, '0')}`;
+  };
+  const [uiCustomColors, setUiCustomColors] = useState<{
+    boxColor: string;
+    buttonColor: string;
+    bgColor: string;
+  }>(() => {
+    if (typeof window === 'undefined') return { boxColor: '', buttonColor: '', bgColor: '' };
+    try {
+      const raw = window.localStorage.getItem(UI_CUSTOM_STORAGE_KEY);
+      if (!raw) return { boxColor: '', buttonColor: '', bgColor: '' };
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      return {
+        boxColor: sanitizeHexColor(parsed?.boxColor),
+        buttonColor: sanitizeHexColor(parsed?.buttonColor),
+        bgColor: sanitizeHexColor(parsed?.bgColor),
+      };
+    } catch {
+      return { boxColor: '', buttonColor: '', bgColor: '' };
+    }
+  });
+  const [uiPanelOpen, setUiPanelOpen] = useState(false);
+  const [uiHexDrafts, setUiHexDrafts] = useState<Partial<Record<'boxColor' | 'buttonColor' | 'bgColor', string>>>({});
+  const [showInboxFabPopover, setShowInboxFabPopover] = useState(false);
+  const [inboxFabPhone, setInboxFabPhone] = useState('');
+  const [npmUpdateState, setNpmUpdateState] = useState<{
+    running: boolean;
+    status: 'idle' | 'running' | 'done' | 'error';
+    message: string;
+    output: string;
+  }>({
+    running: false,
+    status: 'idle',
+    message: '',
+    output: '',
+  });
+  const npmUpdatePrevRunningRef = useRef(false);
+
+  const hasCustomUiColors = Boolean(
+    uiCustomColors.boxColor || uiCustomColors.buttonColor || uiCustomColors.bgColor,
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const bg = sanitizeHexColor(uiCustomColors.bgColor);
+    const box = sanitizeHexColor(uiCustomColors.boxColor);
+    const btn = sanitizeHexColor(uiCustomColors.buttonColor);
+
+    if (bg) {
+      root.classList.add('ui-custom-bg');
+      root.style.setProperty('--ui-bg', bg);
+    } else {
+      root.classList.remove('ui-custom-bg');
+      root.style.removeProperty('--ui-bg');
+    }
+
+    if (box) {
+      const [r, g, b] = hexToRgb(box);
+      const isLightBox = 0.299 * r + 0.587 * g + 0.114 * b > 155;
+      root.classList.add('ui-custom-panel');
+      root.style.setProperty('--ui-panel', box);
+      root.style.setProperty('--ui-panel-border', adjustHexLightness(box, isLightBox ? -28 : 34));
+    } else {
+      root.classList.remove('ui-custom-panel');
+      root.style.removeProperty('--ui-panel');
+      root.style.removeProperty('--ui-panel-border');
+    }
+
+    if (btn) {
+      const [r, g, b] = hexToRgb(btn);
+      const isLightBtn = 0.299 * r + 0.587 * g + 0.114 * b > 155;
+      root.classList.add('ui-custom-btn');
+      root.style.setProperty('--ui-accent', btn);
+      root.style.setProperty('--ui-accent-text', getContrastText(btn));
+      root.style.setProperty('--ui-accent-hover', adjustHexLightness(btn, isLightBtn ? -22 : 26));
+      root.style.setProperty('--ui-accent-soft', `rgba(${r}, ${g}, ${b}, 0.24)`);
+    } else {
+      root.classList.remove('ui-custom-btn');
+      root.style.removeProperty('--ui-accent');
+      root.style.removeProperty('--ui-accent-text');
+      root.style.removeProperty('--ui-accent-hover');
+      root.style.removeProperty('--ui-accent-soft');
+    }
+
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(
+          UI_CUSTOM_STORAGE_KEY,
+          JSON.stringify({ boxColor: box, buttonColor: btn, bgColor: bg }),
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  }, [uiCustomColors]);
+
   const [activePage, setActivePage] = useState<PageView>('tools');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileMenuRef = useRef<HTMLDivElement | null>(null);
   const [backendUrl, setBackendUrl] = useState<string>(getInitialBackendUrl);
+
+  useEffect(() => {
+    if (activePage !== 'fixes') return;
+    const base = (backendUrl || '').replace(/\/+$/, '');
+    let cancelled = false;
+    fetch(`${base}/api/system/npm-update/status`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: {
+        running?: boolean;
+        status?: 'idle' | 'running' | 'done' | 'error';
+        message?: string;
+        output?: string;
+      } | null) => {
+        if (cancelled || !data) return;
+        const running = Boolean(data.running);
+        npmUpdatePrevRunningRef.current = running;
+        setNpmUpdateState({
+          running,
+          status: data.status || (running ? 'running' : 'idle'),
+          message: typeof data.message === 'string' ? data.message : '',
+          output: typeof data.output === 'string' ? data.output : '',
+        });
+      })
+      .catch(() => {
+        // ignore initial status fetch errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activePage, backendUrl]);
   const [serverDraft, setServerDraft] = useState<string>(getInitialBackendUrl);
   const [serverModalOpen, setServerModalOpen] = useState(false);
   const [serverError, setServerError] = useState('');
@@ -1498,6 +1657,30 @@ export default function App() {
       const msg = data?.message || 'Menjalankan perbaikan otomatis...';
       pushToast(kind, msg, data?.title || 'Perbaikan Otomatis');
     });
+
+    socket.on(
+      'npm_update_status',
+      (data: {
+        running?: boolean;
+        status?: 'idle' | 'running' | 'done' | 'error';
+        message?: string;
+        output?: string;
+      }) => {
+        const running = Boolean(data?.running);
+        const status = data?.status || (running ? 'running' : 'idle');
+        const message = typeof data?.message === 'string' ? data.message : '';
+        const output = typeof data?.output === 'string' ? data.output : '';
+        setNpmUpdateState({ running, status, message, output });
+        if (npmUpdatePrevRunningRef.current && !running) {
+          if (status === 'done') {
+            pushToast('success', message || t.npmUpdateSuccess, 'Update NPM');
+          } else if (status === 'error') {
+            pushToast('error', message || t.npmUpdateFailed, 'Update NPM');
+          }
+        }
+        npmUpdatePrevRunningRef.current = running;
+      },
+    );
 
     socket.on('whatsapp_ready', (data: { message?: string }) => {
       setEngineAvailable(true);
@@ -3175,6 +3358,60 @@ export default function App() {
     socketRef.current.emit('inbox_open_chat_by_phone', { phoneNumber: raw });
   };
 
+  const handleRunNpmUpdate = async () => {
+    if (npmUpdateState.running) return;
+    const base = (backendUrl || '').replace(/\/+$/, '');
+    npmUpdatePrevRunningRef.current = true;
+    setNpmUpdateState({
+      running: true,
+      status: 'running',
+      message: t.npmUpdatingBtn,
+      output: '$ npm update\n',
+    });
+    try {
+      const res = await fetch(`${base}/api/system/npm-update`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        running?: boolean;
+        status?: 'idle' | 'running' | 'done' | 'error';
+        message?: string;
+        output?: string;
+      };
+      if (data.status === 'running' || res.status === 409) {
+        setNpmUpdateState((prev) => ({
+          running: true,
+          status: 'running',
+          message: data.message || prev.message || t.npmUpdatingBtn,
+          output: data.output || prev.output,
+        }));
+        return;
+      }
+      const ok = Boolean(data.ok && data.status !== 'error');
+      const finalMsg = data.message || (ok ? t.npmUpdateSuccess : t.npmUpdateFailed);
+      npmUpdatePrevRunningRef.current = false;
+      setNpmUpdateState({
+        running: false,
+        status: ok ? 'done' : 'error',
+        message: finalMsg,
+        output: data.output || '',
+      });
+      pushToast(ok ? 'success' : 'error', finalMsg, 'Update NPM');
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      npmUpdatePrevRunningRef.current = false;
+      setNpmUpdateState((prev) => ({
+        running: false,
+        status: 'error',
+        message: `${t.npmUpdateFailed} (${errMsg})`,
+        output: prev.output ? `${prev.output}\n[ERROR] ${errMsg}` : `[ERROR] ${errMsg}`,
+      }));
+      pushToast('error', `${t.npmUpdateFailed} (${errMsg})`, 'Update NPM');
+    }
+  };
+
   const handleLoadOlderMessages = () => {
     if (!activeChatId || !socketRef.current || !isSocketConnected || !isWhatsAppReady) return;
     const nextLimit = Math.min(500, inboxLimit + 40);
@@ -3775,21 +4012,17 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={toggleTheme}
-                aria-pressed={theme === 'light'}
-                title={theme === 'light' ? t.themeToggleToDark : t.themeToggleToLight}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
-                  theme === 'light'
+                onClick={() => setUiPanelOpen((v) => !v)}
+                aria-expanded={uiPanelOpen}
+                title={t.uiPanelTitle}
+                className={`relative inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                  uiPanelOpen || hasCustomUiColors
                     ? 'border-[#00ff66] bg-[#00ff66] text-[#031207]'
                     : 'border-[#1e5c31] bg-[#07150a] text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66]'
                 }`}
               >
-                {theme === 'light' ? (
-                  <Moon className="h-3.5 w-3.5 shrink-0" />
-                ) : (
-                  <Sun className="h-3.5 w-3.5 shrink-0" />
-                )}
-                <span>{theme === 'light' ? t.themeDark : t.themeLight}</span>
+                <Palette className="h-3.5 w-3.5 shrink-0" />
+                <span>{t.uiBtnLabel}</span>
               </button>
               <div
                 className="inline-flex items-center rounded-lg border border-[#1e5c31] bg-[#07150a] p-0.5 text-[11px] font-bold"
@@ -4271,13 +4504,20 @@ export default function App() {
                                 {profileResult.isRegistered ? t.registered : t.notRegistered}
                               </span>
                               {profileResult.isRegistered && (
-                                <span className="inline-flex items-center rounded-md border border-[#1e5c31] bg-[#081a0c] px-2 py-0.5 text-[10.5px] font-medium text-[#86efac]">
-                                  {profileResult.isEnterprise
-                                    ? t.profileEnterprise
-                                    : profileResult.isBusiness
-                                      ? t.profileBusiness
-                                      : t.profilePersonal}
-                                </span>
+                                <>
+                                  <span className="inline-flex items-center rounded-md border border-[#1e5c31] bg-[#081a0c] px-2 py-0.5 text-[10.5px] font-medium text-[#86efac]">
+                                    {profileResult.isEnterprise
+                                      ? t.profileEnterprise
+                                      : profileResult.isBusiness
+                                        ? t.profileBusiness
+                                        : t.profilePersonal}
+                                  </span>
+                                  {!profileResult.isBusiness && !profileResult.isEnterprise && (
+                                    <span className="inline-flex items-center rounded-md border border-zinc-700 bg-zinc-900/60 px-2 py-0.5 text-[10.5px] font-medium text-zinc-400 line-through decoration-red-400/80">
+                                      {t.profileBusiness}
+                                    </span>
+                                  )}
+                                </>
                               )}
                               {profileResult.isMyContact && (
                                 <span className="inline-flex items-center rounded-md border border-[#00a884]/50 bg-[#04231c] px-2 py-0.5 text-[10.5px] font-medium text-[#6ee7b7]">
@@ -5655,7 +5895,7 @@ export default function App() {
                   <aside
                     className={`${
                       mobileShowChatPanel ? 'hidden lg:flex' : 'flex'
-                    } h-full min-h-0 flex-col overflow-hidden border-b border-[#222e35] bg-[#111b21] lg:border-b-0 lg:border-r`}
+                    } relative h-full min-h-0 flex-col overflow-hidden border-b border-[#222e35] bg-[#111b21] lg:border-b-0 lg:border-r`}
                   >
                     {/* Header Sidebar (#202c33) */}
                     <div className="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#202c33] px-4">
@@ -5783,7 +6023,7 @@ export default function App() {
                     </div>
 
                     {/* Daftar Percakapan / Log Panggilan */}
-                    <div className="wa-scroll min-h-0 flex-1 overflow-y-auto bg-[#111b21]">
+                    <div className="wa-scroll min-h-0 flex-1 overflow-y-auto bg-[#111b21] pb-20">
                       {!isWhatsAppReady ? (
                         <div className="flex flex-col items-center justify-center gap-2 p-8 text-center text-[13px] text-[#8696a0]">
                           <QrCode className="h-8 w-8 text-[#00a884]/70" />
@@ -5944,6 +6184,67 @@ export default function App() {
                         })
                       )}
                     </div>
+
+                    {/* Floating Chat Balloon (Mulai Chat Baru ala WhatsApp Web Asli) */}
+                    {showInboxFabPopover && (
+                      <div className="absolute bottom-[74px] right-4 z-30 w-[calc(100%-32px)] max-w-[300px] rounded-2xl border border-[#2a3942] bg-[#202c33] p-3.5 shadow-2xl">
+                        <div className="mb-2.5 flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#e9edef]">
+                            <MessageSquarePlus className="h-4 w-4 text-[#00a884]" />
+                            {t.inboxNewChatPopoverTitle}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowInboxFabPopover(false)}
+                            aria-label="Tutup"
+                            className="rounded-full p-1 text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const digits = inboxFabPhone.trim();
+                            if (!digits) return;
+                            handleOpenChatByPhone(digits);
+                            setInboxFabPhone('');
+                            setShowInboxFabPopover(false);
+                          }}
+                          className="flex gap-1.5"
+                        >
+                          <input
+                            type="text"
+                            autoFocus
+                            value={inboxFabPhone}
+                            onChange={(e) => setInboxFabPhone(sanitizePrefixInput(e.target.value, true))}
+                            placeholder={t.inboxPhonePlaceholder}
+                            className="min-w-0 flex-1 rounded-lg border border-[#2f3d45] bg-[#111b21] px-3 py-2 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none tabular-nums"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!isSocketConnected || !isWhatsAppReady || !inboxFabPhone.trim()}
+                            className="whitespace-nowrap rounded-lg bg-[#00a884] px-3.5 py-2 text-xs font-semibold text-[#111b21] transition hover:bg-[#06cf9c] disabled:opacity-40"
+                          >
+                            {t.inboxOpenBtn}
+                          </button>
+                        </form>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowInboxFabPopover((v) => !v)}
+                      title={t.inboxNewChatFabTitle}
+                      aria-label={t.inboxNewChatFabTitle}
+                      aria-expanded={showInboxFabPopover}
+                      className="absolute bottom-4 right-4 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] shadow-[0_6px_18px_rgba(0,0,0,0.45)] transition-transform hover:scale-105 hover:bg-[#06cf9c] active:scale-95"
+                    >
+                      {showInboxFabPopover ? (
+                        <X className="h-5 w-5" />
+                      ) : (
+                        <MessageSquarePlus className="h-5 w-5" />
+                      )}
+                    </button>
                   </aside>
 
                   {/* Panel Percakapan Kanan Ala WhatsApp Web + Drag & Drop */}
@@ -7638,6 +7939,62 @@ export default function App() {
                 <p className="mt-3 text-xs leading-relaxed text-[#6ee7a0]/85">
                   {t.fixesStandaloneIntro}
                 </p>
+
+                {/* Update Paket NPM di Server */}
+                <div className="mt-5 rounded-xl border border-[#1a522b] bg-[#040c06] p-4 space-y-3">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <h3 className="flex items-center gap-2 text-sm font-bold text-[#ecfdf5]">
+                        <PackageCheck className="h-4 w-4 shrink-0 text-[#00ff66]" />
+                        <span>{t.npmUpdateTitle}</span>
+                      </h3>
+                      <p className="mt-0.5 text-[11.5px] leading-relaxed text-[#6ee7a0]/80">
+                        {t.npmUpdateSubtitle}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRunNpmUpdate}
+                      disabled={npmUpdateState.running}
+                      className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#00ff66] px-4 py-2.5 text-xs font-extrabold text-[#031207] transition hover:bg-[#34ff85] disabled:cursor-wait disabled:opacity-85"
+                    >
+                      {npmUpdateState.running ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <span>{t.npmUpdatingBtn}</span>
+                        </>
+                      ) : (
+                        <>
+                          <RefreshCw className="h-4 w-4" />
+                          <span>{t.npmUpdateBtn}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {(npmUpdateState.status !== 'idle' || npmUpdateState.output) && (
+                    <div className="space-y-2">
+                      {npmUpdateState.message && (
+                        <div
+                          className={`rounded-lg border px-3 py-2 text-[11.5px] font-medium ${
+                            npmUpdateState.status === 'done'
+                              ? 'border-[#00ff66]/45 bg-[#0d2814] text-[#00ff66]'
+                              : npmUpdateState.status === 'error'
+                                ? 'border-red-500/45 bg-red-950/50 text-red-300'
+                                : 'border-amber-500/45 bg-amber-950/40 text-amber-200'
+                          }`}
+                        >
+                          {npmUpdateState.message}
+                        </div>
+                      )}
+                      {npmUpdateState.output && (
+                        <pre className="max-h-52 overflow-auto rounded-lg border border-[#143d20] bg-[#020603] p-3 text-[11px] leading-relaxed text-[#a7f3d0] whitespace-pre-wrap break-words">
+                          {npmUpdateState.output}
+                        </pre>
+                      )}
+                    </div>
+                  )}
+                </div>
               </section>
 
               <section className="matrix-panel rounded-xl p-6 space-y-4">
@@ -8456,6 +8813,202 @@ export default function App() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Modal Pengaturan Warna UI (Spektrum Lengkap) */}
+      {uiPanelOpen && (
+        <div
+          className="fixed inset-0 z-[9992] flex items-start justify-end bg-black/55 p-3 pt-16 backdrop-blur-[2px] sm:p-5 sm:pt-20"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.uiPanelTitle}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setUiPanelOpen(false);
+          }}
+        >
+          <div className="ui-custom-box-surface flex max-h-[84vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#1e5c31] bg-[#061409] shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-[#184a27] px-4 py-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Palette className="h-4 w-4 text-[#00ff66]" />
+                  <h2 className="truncate text-sm font-bold text-[#ecfdf5]">{t.uiPanelTitle}</h2>
+                </div>
+                <p className="mt-0.5 text-[11px] text-[#6ee7a0]/75">{t.uiPanelSubtitle}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUiPanelOpen(false)}
+                aria-label="Tutup"
+                className="rounded-lg p-1.5 text-[#6ee7a0]/80 hover:bg-[#0d2814] hover:text-[#ecfdf5]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
+              {/* Mode Dasar Gelap / Terang */}
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#184a27] bg-[#040c06] p-3">
+                <span className="font-bold text-[#d1fae5]">{t.uiThemeModeLabel}</span>
+                <div className="inline-flex rounded-lg border border-[#1e5c31] bg-[#07150a] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setTheme('dark')}
+                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                      theme === 'dark' ? 'bg-[#00ff66] text-[#031207]' : 'text-[#86efac] hover:text-[#ecfdf5]'
+                    }`}
+                  >
+                    <Moon className="h-3 w-3" />
+                    {t.themeDark}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTheme('light')}
+                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                      theme === 'light' ? 'bg-[#00ff66] text-[#031207]' : 'text-[#86efac] hover:text-[#ecfdf5]'
+                    }`}
+                  >
+                    <Sun className="h-3 w-3" />
+                    {t.themeLight}
+                  </button>
+                </div>
+              </div>
+
+              {(
+                [
+                  {
+                    key: 'boxColor' as const,
+                    label: t.uiColorBox,
+                    fallbackHex: theme === 'light' ? '#ffffff' : '#071209',
+                  },
+                  {
+                    key: 'buttonColor' as const,
+                    label: t.uiColorButton,
+                    fallbackHex: theme === 'light' ? '#059669' : '#00ff66',
+                  },
+                  {
+                    key: 'bgColor' as const,
+                    label: t.uiColorBg,
+                    fallbackHex: theme === 'light' ? '#f3f7f4' : '#18181b',
+                  },
+                ] as const
+              ).map((item) => {
+                const activeColor = uiCustomColors[item.key];
+                const pickerVal = activeColor || item.fallbackHex;
+                return (
+                  <div
+                    key={item.key}
+                    className="space-y-2.5 rounded-xl border border-[#184a27] bg-[#040c06] p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-[#ecfdf5]">{item.label}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10.5px] font-mono text-[#6ee7a0]/80 uppercase">
+                          {activeColor || t.uiColorDefault}
+                        </span>
+                        {activeColor && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setUiCustomColors((prev) => ({ ...prev, [item.key]: '' }))
+                            }
+                            className="rounded border border-[#1e5c31] px-1.5 py-0.5 text-[10px] text-[#86efac] hover:border-[#00ff66]"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5">
+                      <label className="relative h-9 w-14 shrink-0 overflow-hidden rounded-lg border border-[#1e5c31] shadow-inner cursor-pointer">
+                        <input
+                          type="color"
+                          value={pickerVal}
+                          onChange={(e) => {
+                            const nextHex = sanitizeHexColor(e.target.value);
+                            if (nextHex) {
+                              setUiCustomColors((prev) => ({ ...prev, [item.key]: nextHex }));
+                            }
+                          }}
+                          aria-label={item.label}
+                          className="ui-color-spectrum-input h-full w-full"
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        value={uiHexDrafts[item.key] ?? pickerVal}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setUiHexDrafts((prev) => ({ ...prev, [item.key]: raw }));
+                          const trimmed = raw.trim();
+                          if (HEX_COLOR_RE.test(trimmed)) {
+                            setUiCustomColors((prev) => ({ ...prev, [item.key]: trimmed.toLowerCase() }));
+                          }
+                        }}
+                        onBlur={() => {
+                          setUiHexDrafts((prev) => {
+                            const next = { ...prev };
+                            delete next[item.key];
+                            return next;
+                          });
+                        }}
+                        maxLength={7}
+                        placeholder="#00ff66"
+                        className="matrix-input min-w-0 flex-1 rounded-lg px-2.5 py-1.5 font-mono text-xs uppercase"
+                      />
+                    </div>
+
+                    <div>
+                      <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#6ee7a0]/65">
+                        {t.uiPresetLabel}
+                      </p>
+                      <div className="grid grid-cols-8 gap-1.5">
+                        {UI_SPECTRUM_PRESETS.map((hex) => {
+                          const isSelected = activeColor.toLowerCase() === hex.toLowerCase();
+                          return (
+                            <button
+                              key={`${item.key}-${hex}`}
+                              type="button"
+                              title={hex.toUpperCase()}
+                              aria-label={`${item.label} ${hex}`}
+                              onClick={() =>
+                                setUiCustomColors((prev) => ({ ...prev, [item.key]: hex }))
+                              }
+                              className={`h-6 w-full rounded-md border transition-transform hover:scale-110 ${
+                                isSelected
+                                  ? 'border-white ring-2 ring-[#00ff66] scale-105'
+                                  : 'border-white/20'
+                              }`}
+                              style={{ backgroundColor: hex }}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 border-t border-[#184a27] px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setUiCustomColors({ boxColor: '', buttonColor: '', bgColor: '' })}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-1.5 text-[11px] font-bold text-red-300 hover:bg-red-900/50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {t.uiColorReset}
+              </button>
+              <button
+                type="button"
+                onClick={() => setUiPanelOpen(false)}
+                className="rounded-lg bg-[#00ff66] px-4 py-1.5 text-[11px] font-extrabold text-[#031207] hover:bg-[#34ff85]"
+              >
+                OK
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

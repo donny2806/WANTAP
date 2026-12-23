@@ -414,6 +414,24 @@ export interface TranslationDict {
   profileBlocked: string;
   yesWord: string;
   noWord: string;
+  uiBtnLabel: string;
+  uiPanelTitle: string;
+  uiPanelSubtitle: string;
+  uiThemeModeLabel: string;
+  uiColorBox: string;
+  uiColorButton: string;
+  uiColorBg: string;
+  uiColorReset: string;
+  uiColorDefault: string;
+  uiPresetLabel: string;
+  npmUpdateTitle: string;
+  npmUpdateSubtitle: string;
+  npmUpdateBtn: string;
+  npmUpdatingBtn: string;
+  npmUpdateSuccess: string;
+  npmUpdateFailed: string;
+  inboxNewChatFabTitle: string;
+  inboxNewChatPopoverTitle: string;
 }
 
 export const TRANSLATIONS: Record<Lang, TranslationDict> = {
@@ -830,6 +848,24 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     profileBlocked: 'Diblokir',
     yesWord: 'Ya',
     noWord: 'Tidak',
+    uiBtnLabel: 'UI',
+    uiPanelTitle: 'Pengaturan Warna UI',
+    uiPanelSubtitle: 'Ubah mode terang/gelap dan pilih warna sesuka hati dari spektrum lengkap.',
+    uiThemeModeLabel: 'Mode Dasar',
+    uiColorBox: 'Warna Kotak',
+    uiColorButton: 'Warna Button',
+    uiColorBg: 'Warna Background',
+    uiColorReset: 'Reset Default',
+    uiColorDefault: 'Default',
+    uiPresetLabel: 'Spektrum Cepat',
+    npmUpdateTitle: 'Update Paket NPM di Server',
+    npmUpdateSubtitle: 'Menjalankan perintah npm update langsung di server untuk memperbarui dependensi aplikasi.',
+    npmUpdateBtn: 'Update NPM',
+    npmUpdatingBtn: 'Sedang mengupdate packet...',
+    npmUpdateSuccess: 'Paket NPM server berhasil diperbarui.',
+    npmUpdateFailed: 'Gagal memperbarui paket NPM server.',
+    inboxNewChatFabTitle: 'Mulai Chat Baru',
+    inboxNewChatPopoverTitle: 'Mulai Chat Baru',
   },
   en: {
     brand: 'WANTAP',
@@ -1244,6 +1280,24 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     profileBlocked: 'Blocked',
     yesWord: 'Yes',
     noWord: 'No',
+    uiBtnLabel: 'UI',
+    uiPanelTitle: 'UI Color Settings',
+    uiPanelSubtitle: 'Toggle light/dark mode and customize colors freely from the full spectrum.',
+    uiThemeModeLabel: 'Base Mode',
+    uiColorBox: 'Box Color',
+    uiColorButton: 'Button Color',
+    uiColorBg: 'Background Color',
+    uiColorReset: 'Reset Default',
+    uiColorDefault: 'Default',
+    uiPresetLabel: 'Quick Spectrum',
+    npmUpdateTitle: 'Update NPM Packages on Server',
+    npmUpdateSubtitle: 'Runs npm update directly on the server to update application dependencies.',
+    npmUpdateBtn: 'Update NPM',
+    npmUpdatingBtn: 'Updating packages...',
+    npmUpdateSuccess: 'Server NPM packages updated successfully.',
+    npmUpdateFailed: 'Failed to update server NPM packages.',
+    inboxNewChatFabTitle: 'Start New Chat',
+    inboxNewChatPopoverTitle: 'Start New Chat',
   },
 };
 

@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const net = require('net');
-const { execFile, execFileSync } = require('child_process');
+const { execFile, execFileSync, spawn } = require('child_process');
 const cors = require('cors');
 const { Server } = require('socket.io');
 const qrcodeTerminal = require('qrcode-terminal');
@@ -4401,6 +4401,152 @@ app.get('/api/health', (_req, res) => {
     watchdogRepairs: serverStats.watchdogRepairs,
     scanWaitingFailover: currentScan.waitingForFailover,
   });
+});
+
+const npmUpdateState = {
+  running: false,
+  status: 'idle',
+  message: '',
+  output: '',
+  startedAt: null,
+  finishedAt: null,
+  exitCode: null,
+};
+
+const MAX_NPM_OUTPUT_CHARS = 4000;
+const NPM_UPDATE_TIMEOUT_MS = 180000;
+
+function emitNpmUpdateStatus() {
+  io.emit('npm_update_status', { ...npmUpdateState });
+}
+
+function appendNpmOutput(chunk) {
+  const text = String(chunk || '');
+  if (!text) return;
+  npmUpdateState.output = (npmUpdateState.output + text).slice(-MAX_NPM_OUTPUT_CHARS);
+}
+
+function isSameOriginRequest(req) {
+  const origin = req.headers.origin;
+  if (!origin || typeof origin !== 'string') return true;
+  const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (!hostHeader) return true;
+  try {
+    return new URL(origin).host === hostHeader;
+  } catch {
+    return false;
+  }
+}
+
+app.get('/api/system/npm-update/status', (_req, res) => {
+  res.json({ ok: true, ...npmUpdateState });
+});
+
+app.post('/api/system/npm-update', (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    return res.status(403).json({
+      ok: false,
+      status: 'error',
+      message: 'Permintaan lintas domain tidak diizinkan.',
+    });
+  }
+  if (npmUpdateState.running) {
+    return res.status(409).json({
+      ok: false,
+      ...npmUpdateState,
+      message: 'Proses npm update sedang berjalan...',
+    });
+  }
+
+  npmUpdateState.running = true;
+  npmUpdateState.status = 'running';
+  npmUpdateState.message = 'Sedang mengupdate packet...';
+  npmUpdateState.output = '$ npm update\n';
+  npmUpdateState.startedAt = Date.now();
+  npmUpdateState.finishedAt = null;
+  npmUpdateState.exitCode = null;
+  emitNpmUpdateStatus();
+
+  let settled = false;
+  let timeoutHandle = null;
+
+  const finalize = (status, exitCode, message) => {
+    if (settled) return;
+    settled = true;
+    if (timeoutHandle) {
+      clearTimeout(timeoutHandle);
+      timeoutHandle = null;
+    }
+    npmUpdateState.running = false;
+    npmUpdateState.status = status;
+    npmUpdateState.exitCode = exitCode;
+    npmUpdateState.finishedAt = Date.now();
+    npmUpdateState.message = message;
+    emitNpmUpdateStatus();
+    res.json({
+      ok: status === 'done',
+      ...npmUpdateState,
+    });
+  };
+
+  try {
+    const child =
+      process.platform === 'win32'
+        ? spawn('npm update', [], {
+            cwd: __dirname,
+            shell: true,
+            stdio: ['ignore', 'pipe', 'pipe'],
+          })
+        : spawn('npm', ['update'], {
+            cwd: __dirname,
+            shell: false,
+            stdio: ['ignore', 'pipe', 'pipe'],
+          });
+
+    timeoutHandle = setTimeout(() => {
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
+      appendNpmOutput('\n[TIMEOUT] npm update melebihi batas waktu 3 menit.\n');
+      finalize('error', null, 'Proses npm update melebihi batas waktu (3 menit).');
+    }, NPM_UPDATE_TIMEOUT_MS);
+
+    if (child.stdout) {
+      child.stdout.on('data', (chunk) => {
+        appendNpmOutput(chunk);
+        emitNpmUpdateStatus();
+      });
+    }
+
+    if (child.stderr) {
+      child.stderr.on('data', (chunk) => {
+        appendNpmOutput(chunk);
+        emitNpmUpdateStatus();
+      });
+    }
+
+    child.on('error', (err) => {
+      const errMsg = err && err.message ? err.message : String(err);
+      appendNpmOutput(`\n[ERROR] ${errMsg}\n`);
+      finalize('error', null, `Gagal menjalankan npm update: ${errMsg}`);
+    });
+
+    child.on('close', (code) => {
+      if (code === 0) {
+        appendNpmOutput('\n[SELESAI] Semua paket berhasil diperbarui.\n');
+        finalize('done', code, 'Paket server berhasil diperbarui.');
+      } else {
+        appendNpmOutput(`\n[GAGAL] npm update selesai dengan kode keluar ${code}.\n`);
+        finalize('error', code, `npm update gagal (kode ${code ?? 'unknown'}).`);
+      }
+    });
+  } catch (err) {
+    const errMsg = err && err.message ? err.message : String(err);
+    appendNpmOutput(`\n[ERROR] ${errMsg}\n`);
+    finalize('error', null, `Gagal menjalankan npm update: ${errMsg}`);
+  }
 });
 
 app.get('/api/sessions', (_req, res) => {

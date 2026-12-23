@@ -396,3 +396,79 @@ html.theme-light .wantap-toast-close:hover {
   background-color: #f3f4f6 !important;
   color: #111827 !important;
 }
+
+/* ============================================================================
+   WANTAP Custom UI Color Spectrum Overrides (Kotak / Button / Background)
+   ============================================================================ */
+html.ui-custom-bg,
+html.ui-custom-bg body,
+html.ui-custom-bg #root,
+html.ui-custom-bg .bg-\[\#18181b\] {
+  background-color: var(--ui-bg) !important;
+}
+
+html.ui-custom-bg header.sticky {
+  background-color: color-mix(in srgb, var(--ui-bg) 92%, transparent) !important;
+}
+
+html.ui-custom-panel .matrix-panel {
+  background-color: var(--ui-panel) !important;
+  border-color: var(--ui-panel-border) !important;
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.14), 0 0 0 1px var(--ui-panel-border) inset !important;
+}
+
+html.ui-custom-panel .ui-custom-box-surface {
+  background-color: var(--ui-panel) !important;
+  border-color: var(--ui-panel-border) !important;
+}
+
+html.ui-custom-btn .bg-\[\#00ff66\] {
+  background-color: var(--ui-accent) !important;
+  border-color: var(--ui-accent) !important;
+  color: var(--ui-accent-text) !important;
+}
+
+html.ui-custom-btn .bg-\[\#00ff66\] .text-\[\#031207\],
+html.ui-custom-btn .bg-\[\#00ff66\] .text-\[\#00ff66\] {
+  color: var(--ui-accent-text) !important;
+}
+
+html.ui-custom-btn .hover\:bg-\[\#34ff85\]:hover {
+  background-color: var(--ui-accent-hover) !important;
+}
+
+html.ui-custom-btn .border-\[\#00ff66\] {
+  border-color: var(--ui-accent) !important;
+}
+
+html.ui-custom-btn .hover\:border-\[\#00ff66\]:hover,
+html.ui-custom-btn .hover\:border-\[\#00ff66\]\/60:hover {
+  border-color: var(--ui-accent) !important;
+}
+
+html.ui-custom-btn .matrix-input:focus {
+  border-color: var(--ui-accent) !important;
+  box-shadow: 0 0 0 2px var(--ui-accent-soft) !important;
+}
+
+/* Keep authentic WhatsApp Web floating chat button synced only inside .wa-web-shell independently */
+.ui-color-spectrum-input {
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+.ui-color-spectrum-input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.ui-color-spectrum-input::-webkit-color-swatch {
+  border: none;
+  border-radius: 6px;
+}
+.ui-color-spectrum-input::-moz-color-swatch {
+  border: none;
+  border-radius: 6px;
+}
+
