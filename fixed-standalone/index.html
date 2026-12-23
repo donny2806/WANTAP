@@ -358,6 +358,7 @@
           <button id="tabSendBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap">Kirim Pesan</button>
           <button id="tabInboxBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap">Pesan Masuk</button>
           <button id="tabSessionsBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap">Multi Sesi</button>
+          <button id="tabFixesBtn" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap">Kode Perbaikan</button>
         </nav>
         <button id="mobileMenuBtn" type="button" aria-expanded="false" aria-controls="mobileDropdownMenu"
           class="md:hidden min-h-[38px] inline-flex items-center gap-2 rounded-lg border border-[#1e5c31] bg-[#07150a] px-3 py-1.5 text-xs font-semibold text-[#86efac] hover:border-[#00ff66]">
@@ -390,6 +391,7 @@
           <button id="mTabSendBtn" type="button" class="w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg text-[#86efac] bg-[#07150a] hover:bg-[#0d2814]">Kirim Pesan</button>
           <button id="mTabInboxBtn" type="button" class="w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg text-[#86efac] bg-[#07150a] hover:bg-[#0d2814]">Pesan Masuk</button>
           <button id="mTabSessionsBtn" type="button" class="w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg text-[#86efac] bg-[#07150a] hover:bg-[#0d2814]">Multi Sesi</button>
+          <button id="mTabFixesBtn" type="button" class="w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg text-[#86efac] bg-[#07150a] hover:bg-[#0d2814]">Kode Perbaikan</button>
         </div>
         <div class="flex items-center justify-between gap-3 pt-2 border-t border-[#184a27]/70">
           <div class="inline-flex items-center rounded-lg border border-[#1e5c31] bg-[#07150a] p-0.5 text-[11px] font-bold" role="group" aria-label="Language">
@@ -1083,6 +1085,44 @@
         </div>
         <div id="sessionsGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
       </section>
+
+      <!-- Tab: Kode Perbaikan & Monitoring Hardware + Bandwidth Sesi -->
+      <section id="fixesSection" class="hidden space-y-6">
+        <div class="matrix-panel rounded-xl p-5 sm:p-6 space-y-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 id="sysMonTitleHeading" class="text-lg font-bold text-[#00ff66]">📊 Monitoring Hardware & Bandwidth Sesi</h2>
+              <p id="sysMonSubtitleText" class="mt-1 text-xs leading-relaxed text-[#a7f3d0]/80">Pantau penggunaan CPU, Memory (RAM), VGA/GPU, Jaringan Lokal, dan bandwidth internet setiap sesi secara langsung.</p>
+            </div>
+            <span id="sysMonLiveBadge" class="inline-flex items-center gap-1.5 rounded-md border border-[#00ff66]/40 bg-[#0d2814] px-2.5 py-1 text-[11px] font-semibold text-[#00ff66]">
+              <span class="h-2 w-2 rounded-full bg-[#00ff66] animate-pulse"></span>
+              <span id="sysMonLiveText">Live (2 dtk)</span>
+            </span>
+          </div>
+          <div id="sysMonCardsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+          <div id="sysMonBandwidthBox" class="rounded-xl border border-[#184a27] bg-[#040c06] p-4 space-y-3"></div>
+        </div>
+
+        <div class="matrix-panel rounded-xl p-5 sm:p-6 space-y-4">
+          <div>
+            <h2 id="fixesNpmTitleHeading" class="text-base font-bold text-[#00ff66]">⚙️ Pembaruan & Instalasi Paket Server (NPM)</h2>
+            <p id="fixesNpmSubtitleText" class="mt-1 text-xs leading-relaxed text-[#6ee7a0]/85">Jalankan pembaruan paket, instalasi dengan legacy peer deps, atau restart setup langsung di server.</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button id="fixesSetupStartBtn" type="button" class="inline-flex items-center justify-center gap-2 rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-2.5 text-xs font-extrabold text-[#00ff66] hover:border-[#00ff66] disabled:opacity-60">
+              npm run setup &amp;&amp; npm start
+            </button>
+            <button id="fixesInstallLegacyBtn" type="button" class="inline-flex items-center justify-center gap-2 rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-2.5 text-xs font-bold text-[#a7f3d0] hover:border-[#00ff66] disabled:opacity-60">
+              npm install --no-save --legacy-peer-deps
+            </button>
+            <button id="fixesNpmUpdateBtn" type="button" class="inline-flex items-center justify-center gap-2 rounded-lg bg-[#00ff66] px-4 py-2.5 text-xs font-extrabold text-[#031207] hover:bg-[#34ff85] disabled:opacity-60">
+              Update NPM
+            </button>
+          </div>
+          <div id="fixesNpmStatusMsg" class="hidden rounded-lg border px-3 py-2 text-[11.5px] font-medium"></div>
+          <pre id="fixesNpmOutputPre" class="hidden max-h-52 overflow-auto rounded-lg border border-[#143d20] bg-[#020603] p-3 text-[11px] leading-relaxed text-[#a7f3d0] whitespace-pre-wrap break-words"></pre>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -1311,6 +1351,165 @@
       } catch {
         return null;
       }
+    }
+
+    function countryCodeToFlag(code) {
+      const cc = typeof code === 'string' ? code.trim().toUpperCase() : '';
+      if (!/^[A-Z]{2}$/.test(cc)) return '🌐';
+      const cp1 = 0x1f1e6 + (cc.charCodeAt(0) - 65);
+      const cp2 = 0x1f1e6 + (cc.charCodeAt(1) - 65);
+      return String.fromCodePoint(cp1, cp2);
+    }
+
+    function formatBytesShort(bytes) {
+      const n = Number(bytes || 0);
+      if (!Number.isFinite(n) || n <= 0) return '0 B';
+      if (n < 1024) return `${Math.round(n)} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+      if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+      return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    }
+
+    function formatRateShort(bps) {
+      const n = Number(bps || 0);
+      if (!Number.isFinite(n) || n <= 0) return '0 B/s';
+      if (n < 1024) return `${Math.round(n)} B/s`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB/s`;
+      return `${(n / (1024 * 1024)).toFixed(2)} MB/s`;
+    }
+
+    function extractFirstUrlFromText(text) {
+      if (typeof text !== 'string' || !text) return null;
+      const m = text.match(/https?:\/\/[^\s<>"'`]+/i);
+      if (!m) return null;
+      const cleaned = m[0].replace(/[),.!?;:'"\]]+$/, '');
+      return safeUrl(cleaned, false);
+    }
+
+    function appendTextWithClickableLinks(container, text) {
+      if (!container || typeof text !== 'string') return;
+      const parts = text.split(/(https?:\/\/[^\s<>"'`]+)/gi);
+      parts.forEach((part) => {
+        if (/^https?:\/\//i.test(part)) {
+          const trailingMatch = part.match(/([),.!?;:'"\]]+)$/);
+          const trailing = trailingMatch ? trailingMatch[1] : '';
+          const rawUrl = trailing ? part.slice(0, -trailing.length) : part;
+          const safeHref = safeUrl(rawUrl, false);
+          if (safeHref) {
+            const a = document.createElement('a');
+            a.href = safeHref;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.className = 'text-[#53bdeb] underline decoration-[#53bdeb]/50 underline-offset-2 hover:text-[#7cd3f7] hover:decoration-[#7cd3f7] break-all';
+            a.textContent = rawUrl;
+            container.appendChild(a);
+            if (trailing) container.appendChild(document.createTextNode(trailing));
+            return;
+          }
+        }
+        container.appendChild(document.createTextNode(part));
+      });
+    }
+
+    function createSvgSparkline(primaryValues, primaryColor, secondaryValues, secondaryColor, maxFixed) {
+      const w = 280;
+      const h = 76;
+      const padY = 6;
+      const pVals = Array.isArray(primaryValues) ? primaryValues.filter((v) => Number.isFinite(v)) : [];
+      const sVals = Array.isArray(secondaryValues) ? secondaryValues.filter((v) => Number.isFinite(v)) : [];
+      const maxVal = typeof maxFixed === 'number' ? maxFixed : Math.max(10, ...pVals, ...sVals);
+      const buildPath = (vals) => {
+        if (vals.length === 0) return '';
+        if (vals.length === 1) {
+          const y = h - padY - (Math.min(maxVal, Math.max(0, vals[0])) / maxVal) * (h - padY * 2);
+          return `M 0 ${y.toFixed(1)} L ${w} ${y.toFixed(1)}`;
+        }
+        return vals.map((val, i) => {
+          const x = (i / (vals.length - 1)) * w;
+          const clamped = Math.min(maxVal, Math.max(0, val));
+          const y = h - padY - (clamped / maxVal) * (h - padY * 2);
+          return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+        }).join(' ');
+      };
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.setAttribute('class', 'h-[72px] w-full overflow-visible rounded-lg border border-[#143d20] bg-[#020804]');
+      [0.25, 0.5, 0.75].forEach((ratio) => {
+        const line = document.createElementNS(ns, 'line');
+        line.setAttribute('x1', '0');
+        line.setAttribute('y1', String(h * ratio));
+        line.setAttribute('x2', String(w));
+        line.setAttribute('y2', String(h * ratio));
+        line.setAttribute('stroke', '#143d20');
+        line.setAttribute('stroke-dasharray', '3 3');
+        line.setAttribute('stroke-width', '1');
+        svg.appendChild(line);
+      });
+      const pLine = buildPath(pVals);
+      if (pLine) {
+        const area = document.createElementNS(ns, 'path');
+        area.setAttribute('d', `${pLine} L ${w} ${h} L 0 ${h} Z`);
+        area.setAttribute('fill', primaryColor);
+        area.setAttribute('fill-opacity', '0.16');
+        svg.appendChild(area);
+      }
+      const sLine = sVals.length > 0 ? buildPath(sVals) : '';
+      if (sLine && secondaryColor) {
+        const sPath = document.createElementNS(ns, 'path');
+        sPath.setAttribute('d', sLine);
+        sPath.setAttribute('fill', 'none');
+        sPath.setAttribute('stroke', secondaryColor);
+        sPath.setAttribute('stroke-width', '1.75');
+        sPath.setAttribute('stroke-linecap', 'round');
+        sPath.setAttribute('stroke-linejoin', 'round');
+        svg.appendChild(sPath);
+      }
+      if (pLine) {
+        const pPath = document.createElementNS(ns, 'path');
+        pPath.setAttribute('d', pLine);
+        pPath.setAttribute('fill', 'none');
+        pPath.setAttribute('stroke', primaryColor);
+        pPath.setAttribute('stroke-width', '2');
+        pPath.setAttribute('stroke-linecap', 'round');
+        pPath.setAttribute('stroke-linejoin', 'round');
+        svg.appendChild(pPath);
+      }
+      return svg;
+    }
+
+    const linkPreviewCache = {};
+    const linkPreviewInFlight = new Set();
+    let systemMetricsData = null;
+    let npmUpdateStateData = { running: false, task: null, status: 'idle', message: '', output: '' };
+
+    function ensureLinkPreviewsForMessages(msgs) {
+      if (!Array.isArray(msgs) || msgs.length === 0) return;
+      msgs.slice(-25).forEach((m) => {
+        if (!m || m.type === 'call_log') return;
+        const url = (m.linkPreview && m.linkPreview.url) || extractFirstUrlFromText(m.body);
+        if (!url || linkPreviewCache[url] || linkPreviewInFlight.has(url)) return;
+        if (m.linkPreview && m.linkPreview.title && (m.linkPreview.thumbnailUrl || m.linkPreview.imageUrl)) return;
+        linkPreviewInFlight.add(url);
+        linkPreviewCache[url] = { url, loading: true };
+        fetch(`${backendUrl}/api/link-preview?url=${encodeURIComponent(url)}`)
+          .then((r) => r.json())
+          .then((json) => {
+            if (json && json.ok) {
+              linkPreviewCache[url] = { ...(json.preview || json), loading: false };
+            } else {
+              linkPreviewCache[url] = { url, loading: false };
+            }
+          })
+          .catch(() => {
+            linkPreviewCache[url] = { url, loading: false };
+          })
+          .finally(() => {
+            linkPreviewInFlight.delete(url);
+            if (activeTab === 'inbox') renderInboxMessages(false);
+          });
+      });
     }
 
     const NOTIF_LOG_STORAGE_KEY = 'wantap_notif_log_v1';
@@ -1940,19 +2139,22 @@
       const showSend = tab === 'send';
       const showInbox = tab === 'inbox';
       const showSessions = tab === 'sessions';
-      const showTools = !showSend && !showInbox && !showSessions;
+      const showFixes = tab === 'fixes';
+      const showTools = !showSend && !showInbox && !showSessions && !showFixes;
       byId('toolsSection').classList.toggle('hidden', !showTools);
-      if (byId('toolsSessionBar')) byId('toolsSessionBar').classList.toggle('hidden', showSessions);
-      if (byId('connectionPanelSection')) byId('connectionPanelSection').classList.toggle('hidden', showSessions || showInbox);
+      if (byId('toolsSessionBar')) byId('toolsSessionBar').classList.toggle('hidden', showSessions || showFixes);
+      if (byId('connectionPanelSection')) byId('connectionPanelSection').classList.toggle('hidden', showSessions || showInbox || showFixes);
       byId('sendSection').classList.toggle('hidden', !showSend);
       byId('inboxSection').classList.toggle('hidden', !showInbox);
       if (byId('sessionsSection')) byId('sessionsSection').classList.toggle('hidden', !showSessions);
+      if (byId('fixesSection')) byId('fixesSection').classList.toggle('hidden', !showFixes);
       const activeCls = 'px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#00ff66] text-[#031207] whitespace-nowrap';
       const idleCls = 'px-3.5 py-1.5 text-xs font-semibold rounded-md text-[#86efac] hover:bg-[#0d2814] whitespace-nowrap';
       byId('tabToolsBtn').className = showTools ? activeCls : idleCls;
       byId('tabSendBtn').className = showSend ? activeCls : idleCls;
       byId('tabInboxBtn').className = showInbox ? activeCls : idleCls;
       if (byId('tabSessionsBtn')) byId('tabSessionsBtn').className = showSessions ? activeCls : idleCls;
+      if (byId('tabFixesBtn')) byId('tabFixesBtn').className = showFixes ? activeCls : idleCls;
 
       const mActiveCls = 'w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg bg-[#00ff66] text-[#031207]';
       const mIdleCls = 'w-full min-h-[44px] px-3.5 py-2 text-left text-xs font-semibold rounded-lg text-[#86efac] bg-[#07150a] hover:bg-[#0d2814]';
@@ -1960,10 +2162,17 @@
       byId('mTabSendBtn').className = showSend ? mActiveCls : mIdleCls;
       byId('mTabInboxBtn').className = showInbox ? mActiveCls : mIdleCls;
       if (byId('mTabSessionsBtn')) byId('mTabSessionsBtn').className = showSessions ? mActiveCls : mIdleCls;
+      if (byId('mTabFixesBtn')) byId('mTabFixesBtn').className = showFixes ? mActiveCls : mIdleCls;
 
       if (showSessions) {
         if (isSocketConnected) socket.emit('get_sessions');
         renderSessionsManager();
+      }
+      if (showFixes) {
+        fetchSystemMetricsOnce();
+        fetchNpmStatusOnce();
+        renderSystemMetricsMonitor();
+        renderNpmMaintenancePanel();
       }
 
       if (showInbox) {
@@ -1984,10 +2193,12 @@
     byId('tabSendBtn').addEventListener('click', () => switchTab('send'));
     byId('tabInboxBtn').addEventListener('click', () => switchTab('inbox'));
     if (byId('tabSessionsBtn')) byId('tabSessionsBtn').addEventListener('click', () => switchTab('sessions'));
+    if (byId('tabFixesBtn')) byId('tabFixesBtn').addEventListener('click', () => switchTab('fixes'));
     byId('mTabToolsBtn').addEventListener('click', () => switchTab('tools'));
     byId('mTabSendBtn').addEventListener('click', () => switchTab('send'));
     byId('mTabInboxBtn').addEventListener('click', () => switchTab('inbox'));
     if (byId('mTabSessionsBtn')) byId('mTabSessionsBtn').addEventListener('click', () => switchTab('sessions'));
+    if (byId('mTabFixesBtn')) byId('mTabFixesBtn').addEventListener('click', () => switchTab('fixes'));
     if (byId('openSessionsTabLink')) byId('openSessionsTabLink').addEventListener('click', () => switchTab('sessions'));
     if (byId('failoverNoticeCloseBtn')) {
       byId('failoverNoticeCloseBtn').addEventListener('click', () => {
@@ -2203,6 +2414,22 @@
       }));
     }
 
+    const sessionProxyOpenMap = {};
+    const sessionProxyDraftMap = {};
+    const sessionIpCheckingMap = {};
+
+    function getSessionProxyDraft(s) {
+      if (sessionProxyDraftMap[s.id]) return sessionProxyDraftMap[s.id];
+      const pc = s && s.proxyConfig;
+      return {
+        protocol: pc && pc.enabled && pc.protocol && pc.protocol !== 'direct' ? pc.protocol : 'direct',
+        host: (pc && pc.host) || '',
+        port: pc && pc.port ? String(pc.port) : '',
+        username: (pc && pc.username) || '',
+        password: '',
+      };
+    }
+
     function renderToolsSessionDropdown() {
       const menu = byId('toolsSessionDropdownMenu');
       const btnText = byId('toolsSessionDropdownText');
@@ -2214,7 +2441,11 @@
       const activePing = getSessionPingDisplay(activeObj);
 
       if (btnDot) btnDot.className = `h-2.5 w-2.5 shrink-0 rounded-full ${activeInfo.dot}`;
-      if (btnText) btnText.textContent = `${activeObj.label}${activeObj.phoneDigits ? ` · +${activeObj.phoneDigits}` : ''}`;
+      if (btnText) {
+        const flag = countryCodeToFlag(activeObj.ipInfo && activeObj.ipInfo.countryCode);
+        const pTag = activeObj.proxyConfig && activeObj.proxyConfig.enabled ? ` [${String(activeObj.proxyConfig.protocol || '').toUpperCase()}]` : '';
+        btnText.textContent = `${flag} ${activeObj.label}${activeObj.phoneDigits ? ` · +${activeObj.phoneDigits}` : ''}${pTag}`;
+      }
       if (btnPing) {
         btnPing.textContent = activePing.text;
         btnPing.className = `font-mono text-[10.5px] font-semibold tabular-nums ${activePing.cls}`;
@@ -2243,6 +2474,8 @@
         list.forEach((s) => {
           const info = getSessionStatusDisplay(s);
           const ping = getSessionPingDisplay(s);
+          const flag = countryCodeToFlag(s.ipInfo && s.ipInfo.countryCode);
+          const proxyEnabled = Boolean(s.proxyConfig && s.proxyConfig.enabled);
           const itemBtn = document.createElement('button');
           itemBtn.type = 'button';
           itemBtn.setAttribute('role', 'option');
@@ -2250,20 +2483,36 @@
           itemBtn.className = `flex w-full items-center justify-between gap-2.5 px-3 py-2.5 text-left text-xs border-b border-[#103018] last:border-b-0 ${s.id === activeSessionIdState ? 'bg-[#0d2814] text-[#ecfdf5]' : 'text-[#d1fae5] hover:bg-[#081a0c]'}`;
 
           const left = document.createElement('span');
-          left.className = 'flex min-w-0 items-center gap-2.5';
+          left.className = 'flex min-w-0 items-center gap-2';
           const d = document.createElement('span');
           d.className = `h-2.5 w-2.5 shrink-0 rounded-full ${info.dot}`;
+          const fSpan = document.createElement('span');
+          fSpan.className = 'text-base leading-none shrink-0';
+          fSpan.textContent = flag;
           const metaWrap = document.createElement('span');
           metaWrap.className = 'min-w-0';
           const l1 = document.createElement('span');
-          l1.className = 'block truncate font-semibold';
-          l1.textContent = `${s.label}${s.phoneDigits ? ` · +${s.phoneDigits}` : ''}`;
+          l1.className = 'flex items-center gap-1.5 truncate font-semibold';
+          const l1Txt = document.createElement('span');
+          l1Txt.className = 'truncate';
+          l1Txt.textContent = `${s.label}${s.phoneDigits ? ` · +${s.phoneDigits}` : ''}`;
+          const pBadge = document.createElement('span');
+          pBadge.className = proxyEnabled
+            ? 'shrink-0 rounded bg-cyan-500/20 px-1 text-[9px] font-bold uppercase text-cyan-300'
+            : 'shrink-0 rounded bg-zinc-800 px-1 text-[9px] text-zinc-400';
+          pBadge.textContent = proxyEnabled ? String(s.proxyConfig.protocol || '').toUpperCase() : 'Direct';
+          l1.appendChild(l1Txt);
+          l1.appendChild(pBadge);
           const l2 = document.createElement('span');
-          l2.className = 'block text-[10.5px] text-[#86efac]/75';
-          l2.textContent = info.label;
+          l2.className = 'block truncate text-[10.5px] text-[#86efac]/75';
+          const ipLoc = s.ipInfo && s.ipInfo.publicIp
+            ? ` · ${s.ipInfo.city ? `${s.ipInfo.city}, ` : ''}${s.ipInfo.countryCode || ''} (${s.ipInfo.publicIp})`
+            : '';
+          l2.textContent = `${info.label}${ipLoc}`;
           metaWrap.appendChild(l1);
           metaWrap.appendChild(l2);
           left.appendChild(d);
+          left.appendChild(fSpan);
           left.appendChild(metaWrap);
 
           const pSpan = document.createElement('span');
@@ -2391,6 +2640,226 @@
         phoneEl.textContent = s.phoneDigits ? `+${s.phoneDigits}${s.pushname ? ` · ${s.pushname}` : ''}` : (en ? 'No linked number yet' : 'Belum ada nomor tertaut');
         head.appendChild(phoneEl);
         card.appendChild(head);
+
+        // Exit IP, Bendera Negara, Status Proxy/Direct, Bandwidth & Setelan Proxy
+        const flag = countryCodeToFlag(s.ipInfo && s.ipInfo.countryCode);
+        const proxyEnabled = Boolean(s.proxyConfig && s.proxyConfig.enabled);
+        const isCheckingIp = Boolean(sessionIpCheckingMap[s.id]);
+        const proxyOpen = Boolean(sessionProxyOpenMap[s.id]);
+        const draft = getSessionProxyDraft(s);
+        const locationParts = [s.ipInfo && s.ipInfo.city, (s.ipInfo && (s.ipInfo.countryName || s.ipInfo.countryCode))]
+          .filter(Boolean)
+          .join(', ');
+        const rxTotal = (s.bandwidth && s.bandwidth.rxBytes) || 0;
+        const txTotal = (s.bandwidth && s.bandwidth.txBytes) || 0;
+        const rxRate = (s.bandwidth && s.bandwidth.rxBps) || 0;
+        const txRate = (s.bandwidth && s.bandwidth.txBps) || 0;
+
+        const netBox = document.createElement('div');
+        netBox.className = 'rounded-lg border border-[#184a27] bg-[#040c06] p-3 space-y-2.5';
+
+        const netTop = document.createElement('div');
+        netTop.className = 'flex flex-wrap items-center justify-between gap-2';
+
+        const netLeft = document.createElement('div');
+        netLeft.className = 'flex min-w-0 items-center gap-2';
+        const flagSpan = document.createElement('span');
+        flagSpan.className = 'text-lg leading-none';
+        flagSpan.title = (s.ipInfo && s.ipInfo.countryName) || (en ? 'Location not checked yet' : 'Lokasi belum diperiksa');
+        flagSpan.textContent = flag;
+        netLeft.appendChild(flagSpan);
+
+        const netInfoWrap = document.createElement('div');
+        netInfoWrap.className = 'min-w-0';
+        const netBadgeRow = document.createElement('div');
+        netBadgeRow.className = 'flex flex-wrap items-center gap-1.5';
+        const proxyBadge = document.createElement('span');
+        proxyBadge.className = `inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+          proxyEnabled
+            ? 'border border-cyan-400/50 bg-cyan-950/60 text-cyan-200'
+            : 'border border-zinc-600/50 bg-zinc-900/70 text-zinc-300'
+        }`;
+        proxyBadge.textContent = proxyEnabled
+          ? `🛡 PROXY · ${String((s.proxyConfig && s.proxyConfig.protocol) || '').toUpperCase()}`
+          : (en ? 'Direct (No Proxy)' : 'Direct (Tanpa Proxy)');
+        netBadgeRow.appendChild(proxyBadge);
+        if (s.ipInfo && s.ipInfo.publicIp) {
+          const ipTxt = document.createElement('span');
+          ipTxt.className = 'font-mono text-[10.5px] font-semibold text-[#ecfdf5] tabular-nums';
+          ipTxt.textContent = s.ipInfo.publicIp;
+          netBadgeRow.appendChild(ipTxt);
+        }
+        netInfoWrap.appendChild(netBadgeRow);
+
+        const locEl = document.createElement('div');
+        locEl.className = 'mt-0.5 truncate text-[10.5px] text-[#86efac]/80';
+        locEl.textContent = locationParts
+          ? `${locationParts}${s.ipInfo && s.ipInfo.isp ? ` · ${s.ipInfo.isp}` : ''}`
+          : ((s.ipInfo && s.ipInfo.error) || (en ? 'Location not checked yet' : 'Lokasi IP belum diperiksa'));
+        netInfoWrap.appendChild(locEl);
+        netLeft.appendChild(netInfoWrap);
+        netTop.appendChild(netLeft);
+
+        const netBtns = document.createElement('div');
+        netBtns.className = 'flex items-center gap-1.5';
+        const chkIpBtn = document.createElement('button');
+        chkIpBtn.type = 'button';
+        chkIpBtn.disabled = !isSocketConnected || isCheckingIp;
+        chkIpBtn.className = 'inline-flex items-center gap-1 rounded-md border border-[#1e5c31] bg-[#081a0c] px-2 py-1 text-[10.5px] font-semibold text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66] disabled:opacity-45';
+        chkIpBtn.textContent = isCheckingIp ? (en ? 'Checking...' : 'Mengecek...') : (en ? 'Check IP' : 'Cek IP');
+        chkIpBtn.addEventListener('click', () => {
+          if (!isSocketConnected) return;
+          sessionIpCheckingMap[s.id] = true;
+          renderSessionsManager();
+          socket.emit('check_session_ip', { sessionId: s.id });
+        });
+        const pxToggleBtn = document.createElement('button');
+        pxToggleBtn.type = 'button';
+        pxToggleBtn.className = `inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10.5px] font-semibold transition-colors ${
+          proxyOpen
+            ? 'border-[#00ff66] bg-[#0d2814] text-[#00ff66]'
+            : 'border-[#1e5c31] bg-[#081a0c] text-[#a7f3d0] hover:border-[#00ff66]'
+        }`;
+        pxToggleBtn.textContent = 'Proxy';
+        pxToggleBtn.addEventListener('click', () => {
+          sessionProxyOpenMap[s.id] = !sessionProxyOpenMap[s.id];
+          renderSessionsManager();
+        });
+        netBtns.appendChild(chkIpBtn);
+        netBtns.appendChild(pxToggleBtn);
+        netTop.appendChild(netBtns);
+        netBox.appendChild(netTop);
+
+        const bwRow = document.createElement('div');
+        bwRow.className = 'flex items-center justify-between gap-2 border-t border-[#103018] pt-1.5 text-[10.5px] text-[#6ee7a0]/80 tabular-nums';
+        const bwLbl = document.createElement('span');
+        bwLbl.textContent = `⇅ ${en ? 'Internet Traffic' : 'Bandwidth Sesi'}:`;
+        const bwVal = document.createElement('span');
+        bwVal.className = 'font-mono';
+        bwVal.textContent = `↓ ${formatBytesShort(rxTotal)} · ↑ ${formatBytesShort(txTotal)}${(rxRate > 0 || txRate > 0) ? ` (${formatRateShort(rxRate + txRate)})` : ''}`;
+        bwRow.appendChild(bwLbl);
+        bwRow.appendChild(bwVal);
+        netBox.appendChild(bwRow);
+
+        if (proxyOpen) {
+          const pxForm = document.createElement('div');
+          pxForm.className = 'space-y-2 border-t border-[#184a27] pt-2.5';
+          const pxTitle = document.createElement('div');
+          pxTitle.className = 'text-[11px] font-bold text-[#00ff66]';
+          pxTitle.textContent = en ? 'Session Proxy Settings' : 'Pengaturan Proxy Sesi';
+          pxForm.appendChild(pxTitle);
+
+          const row1 = document.createElement('div');
+          row1.className = 'grid grid-cols-3 gap-1.5';
+          const protoSel = document.createElement('select');
+          protoSel.className = 'matrix-input col-span-1 rounded-md px-2 py-1.5 text-[11px] font-semibold';
+          [
+            ['direct', en ? 'Direct (No Proxy)' : 'Direct (Tanpa Proxy)'],
+            ['socks5', 'SOCKS5'],
+            ['socks4', 'SOCKS4'],
+            ['http', 'HTTP'],
+            ['https', 'HTTPS'],
+          ].forEach(([val, lbl]) => {
+            const opt = document.createElement('option');
+            opt.value = val;
+            opt.textContent = lbl;
+            protoSel.appendChild(opt);
+          });
+          protoSel.value = draft.protocol;
+
+          const hostInp = document.createElement('input');
+          hostInp.type = 'text';
+          hostInp.placeholder = en ? 'Host / IP' : 'Host / IP Proxy';
+          hostInp.value = draft.host;
+          hostInp.disabled = draft.protocol === 'direct';
+          hostInp.className = 'matrix-input col-span-1 rounded-md px-2 py-1.5 text-[11px] disabled:opacity-45';
+
+          const portInp = document.createElement('input');
+          portInp.type = 'number';
+          portInp.min = '1';
+          portInp.max = '65535';
+          portInp.placeholder = 'Port (1080)';
+          portInp.value = draft.port;
+          portInp.disabled = draft.protocol === 'direct';
+          portInp.className = 'matrix-input col-span-1 rounded-md px-2 py-1.5 text-[11px] tabular-nums disabled:opacity-45';
+
+          row1.appendChild(protoSel);
+          row1.appendChild(hostInp);
+          row1.appendChild(portInp);
+          pxForm.appendChild(row1);
+
+          const authGrid = document.createElement('div');
+          authGrid.className = `grid grid-cols-2 gap-1.5 ${draft.protocol === 'direct' ? 'hidden' : ''}`;
+          const userInp = document.createElement('input');
+          userInp.type = 'text';
+          userInp.placeholder = en ? 'Username (optional)' : 'Username (opsional)';
+          userInp.value = draft.username;
+          userInp.className = 'matrix-input rounded-md px-2 py-1.5 text-[11px]';
+
+          const passInp = document.createElement('input');
+          passInp.type = 'password';
+          passInp.placeholder = s.proxyConfig && s.proxyConfig.hasPassword ? '••••••' : (en ? 'Password (optional)' : 'Password (opsional)');
+          passInp.value = draft.password;
+          passInp.className = 'matrix-input rounded-md px-2 py-1.5 text-[11px]';
+          authGrid.appendChild(userInp);
+          authGrid.appendChild(passInp);
+          pxForm.appendChild(authGrid);
+
+          const syncDraft = () => {
+            sessionProxyDraftMap[s.id] = {
+              protocol: protoSel.value,
+              host: hostInp.value,
+              port: portInp.value,
+              username: userInp.value,
+              password: passInp.value,
+            };
+          };
+          protoSel.addEventListener('change', () => {
+            syncDraft();
+            renderSessionsManager();
+          });
+          hostInp.addEventListener('input', syncDraft);
+          portInp.addEventListener('input', syncDraft);
+          userInp.addEventListener('input', syncDraft);
+          passInp.addEventListener('input', syncDraft);
+
+          const emitProxySave = (connectNow) => {
+            syncDraft();
+            const dNow = getSessionProxyDraft(s);
+            const isDirect = dNow.protocol === 'direct';
+            const payload = isDirect
+              ? { sessionId: s.id, enabled: false, protocol: 'direct', host: '', port: 0, username: '', password: '', connectNow }
+              : { sessionId: s.id, enabled: true, protocol: dNow.protocol, host: dNow.host.trim(), port: Number(dNow.port), username: dNow.username.trim(), password: dNow.password, connectNow };
+            if (!isDirect && (!payload.host || !Number.isFinite(payload.port) || payload.port < 1 || payload.port > 65535)) {
+              pushToast('error', en ? 'Enter a valid proxy host and port (1-65535).' : 'Masukkan host dan port proxy yang valid (1-65535).', 'Proxy');
+              return;
+            }
+            socket.emit('set_session_proxy', payload);
+          };
+
+          const pxBtns = document.createElement('div');
+          pxBtns.className = 'flex flex-wrap gap-1.5 pt-0.5';
+          const saveConnectBtn = document.createElement('button');
+          saveConnectBtn.type = 'button';
+          saveConnectBtn.disabled = !isSocketConnected;
+          saveConnectBtn.className = 'flex-1 rounded-md bg-[#00ff66] px-2.5 py-1.5 text-[11px] font-bold text-[#031207] hover:bg-[#34ff85] disabled:opacity-40';
+          saveConnectBtn.textContent = en ? 'Save & Connect' : 'Simpan & Hubungkan';
+          saveConnectBtn.addEventListener('click', () => emitProxySave(true));
+
+          const saveOnlyBtn = document.createElement('button');
+          saveOnlyBtn.type = 'button';
+          saveOnlyBtn.disabled = !isSocketConnected;
+          saveOnlyBtn.className = 'rounded-md border border-[#1e5c31] bg-[#081a0c] px-2.5 py-1.5 text-[11px] font-semibold text-[#86efac] hover:border-[#00ff66] disabled:opacity-40';
+          saveOnlyBtn.textContent = en ? 'Save Only' : 'Simpan Saja';
+          saveOnlyBtn.addEventListener('click', () => emitProxySave(false));
+
+          pxBtns.appendChild(saveConnectBtn);
+          pxBtns.appendChild(saveOnlyBtn);
+          pxForm.appendChild(pxBtns);
+          netBox.appendChild(pxForm);
+        }
+
+        card.appendChild(netBox);
 
         // Live Proses Menautkan / Autentikasi (tampil di kedua tab QR & Nomor HP)
         const pairLoadingNow = Boolean(sessionPairLoadingMap[s.id] || s.pairingLoading);
@@ -3021,6 +3490,34 @@
         : `"${data.fromLabel || 'Sesi sebelumnya'}" terputus (${data.reason || 'Mendadak'}). Otomatis berpindah ke "${data.toLabel || data.toSessionId}"${phoneStr}.`;
       pushToast('warning', failoverMsg, isEn() ? 'Auto Session Failover' : 'Auto-Failover Sesi');
       renderSessionsManager();
+    });
+    socket.on('session_ip_result', (data) => {
+      if (!data || !data.sessionId) return;
+      sessionIpCheckingMap[data.sessionId] = false;
+      if (data.ipInfo) {
+        sessionsListState = sessionsListState.map((s) => (s.id === data.sessionId ? { ...s, ipInfo: data.ipInfo } : s));
+      }
+      renderSessionsManager();
+      renderToolsSessionDropdown();
+    });
+    socket.on('proxy_config_result', (data) => {
+      if (!data) return;
+      pushToast(data.ok ? 'success' : 'error', data.message || (data.ok ? 'Konfigurasi proxy tersimpan.' : 'Gagal menyimpan proxy.'), 'Proxy');
+      if (data.ok && data.sessionId) {
+        sessionProxyOpenMap[data.sessionId] = false;
+      }
+      renderSessionsManager();
+      renderToolsSessionDropdown();
+    });
+    socket.on('system_metrics', (data) => {
+      if (!data) return;
+      systemMetricsData = data;
+      if (activeTab === 'fixes') renderSystemMetricsMonitor();
+    });
+    socket.on('npm_update_status', (data) => {
+      if (!data) return;
+      npmUpdateStateData = { ...npmUpdateStateData, ...data };
+      if (activeTab === 'fixes') renderNpmMaintenancePanel();
     });
     socket.on('whatsapp_ready', (data) => {
       isWhatsAppReady = true;
@@ -4886,10 +5383,74 @@
           bubble.appendChild(e);
         }
 
-        if (msg.body && msg.type !== 'call_log' && msg.type !== 'document') {
+        const detectedLinkUrl = (!isCallLog && msg.type !== 'call_log')
+          ? ((msg.linkPreview && msg.linkPreview.url) || extractFirstUrlFromText(msg.body))
+          : null;
+        if (detectedLinkUrl) {
+          const cachedLp = linkPreviewCache[detectedLinkUrl];
+          const lpTitle = (msg.linkPreview && msg.linkPreview.title) || (cachedLp && cachedLp.title) || null;
+          const lpDesc = (msg.linkPreview && msg.linkPreview.description) || (cachedLp && cachedLp.description) || null;
+          let lpDomain = (msg.linkPreview && msg.linkPreview.domain) || (cachedLp && cachedLp.domain) || '';
+          if (!lpDomain) {
+            try { lpDomain = new URL(detectedLinkUrl).hostname.replace(/^www\./i, ''); } catch { lpDomain = ''; }
+          }
+          const lpImg = safeUrl(msg.linkPreview && msg.linkPreview.thumbnailUrl, true)
+            || safeUrl((cachedLp && cachedLp.imageUrl) || (msg.linkPreview && msg.linkPreview.imageUrl), false);
+          const safeHref = safeUrl(detectedLinkUrl, false);
+          if (safeHref) {
+            const lpCard = document.createElement('a');
+            lpCard.href = safeHref;
+            lpCard.target = '_blank';
+            lpCard.rel = 'noopener noreferrer';
+            lpCard.className = `mb-1.5 block overflow-hidden rounded-lg border border-black/20 transition hover:brightness-110 ${msg.fromMe ? 'bg-[#025144]/90' : 'bg-[#182229]/90'}`;
+            if (lpImg) {
+              const lpImgWrap = document.createElement('div');
+              lpImgWrap.className = 'max-h-44 w-full overflow-hidden bg-black/30';
+              const lpImgEl = document.createElement('img');
+              lpImgEl.src = lpImg;
+              lpImgEl.alt = lpTitle || lpDomain || 'Link Preview';
+              lpImgEl.referrerPolicy = 'no-referrer';
+              lpImgEl.className = 'h-full max-h-44 w-full object-cover';
+              lpImgWrap.appendChild(lpImgEl);
+              lpCard.appendChild(lpImgWrap);
+            }
+            const lpBody = document.createElement('div');
+            lpBody.className = 'border-l-[3px] border-[#00a884] px-2.5 py-2 space-y-0.5';
+            const lpDomRow = document.createElement('div');
+            lpDomRow.className = 'flex items-center gap-1.5 text-[11px] font-medium text-[#8696a0]';
+            lpDomRow.textContent = `🔗 ${(cachedLp && cachedLp.siteName) || lpDomain || safeHref}`;
+            lpBody.appendChild(lpDomRow);
+            if (cachedLp && cachedLp.loading && !lpTitle) {
+              const lpLoad = document.createElement('div');
+              lpLoad.className = 'text-[12px] text-[#aebac1]';
+              lpLoad.textContent = isEn() ? 'Loading link preview...' : 'Memuat pratinjau tautan...';
+              lpBody.appendChild(lpLoad);
+            } else if (lpTitle) {
+              const lpTitleEl = document.createElement('div');
+              lpTitleEl.className = 'line-clamp-2 text-[13px] font-semibold leading-snug text-[#e9edef]';
+              lpTitleEl.textContent = lpTitle;
+              lpBody.appendChild(lpTitleEl);
+            }
+            if (lpDesc) {
+              const lpDescEl = document.createElement('div');
+              lpDescEl.className = 'line-clamp-2 text-[11.5px] leading-snug text-[#8696a0]';
+              lpDescEl.textContent = lpDesc;
+              lpBody.appendChild(lpDescEl);
+            }
+            const lpUrlEl = document.createElement('div');
+            lpUrlEl.className = 'truncate pt-0.5 text-[11px] text-[#53bdeb]';
+            lpUrlEl.textContent = safeHref;
+            lpBody.appendChild(lpUrlEl);
+            lpCard.appendChild(lpBody);
+            bubble.appendChild(lpCard);
+          }
+        }
+
+        const displayBodyText = (msg.body || (msg.linkPreview && msg.linkPreview.url) || '').trim();
+        if (displayBodyText && msg.type !== 'call_log' && msg.type !== 'document') {
           const txt = document.createElement('p');
           txt.className = 'whitespace-pre-wrap break-words leading-relaxed';
-          txt.textContent = msg.body;
+          appendTextWithClickableLinks(txt, msg.body || (msg.linkPreview && msg.linkPreview.url) || '');
           bubble.appendChild(txt);
         }
 
@@ -5270,6 +5831,7 @@
       if (data && data.chatId) startInboxPresencePolling(data.chatId);
       renderInboxChatList();
       renderInboxMessages(true);
+      ensureLinkPreviewsForMessages(inboxMessages);
       inboxMessages.filter((m) => (m.type === 'image' || m.type === 'sticker') && !inboxMediaCache[m.id]).slice(-12).forEach((m) => requestInboxMedia(m));
     });
     socket.on('inbox_presence_update', (data) => {
@@ -5304,12 +5866,13 @@
       inboxReplyQuotedId = null;
       byId('inboxReplyQuoteBar').classList.add('hidden');
       if (data && data.message) {
+        const previewFallback = data.message.body || (data.message.linkPreview && data.message.linkPreview.url) || `[${data.message.type}]`;
         const idx = inboxChats.findIndex((c) => c.id === data.chatId);
         if (idx >= 0) {
           inboxChats[idx] = {
             ...inboxChats[idx],
             lastMessageId: data.message.id,
-            lastMessagePreview: data.message.body || `[${data.message.type}]`,
+            lastMessagePreview: previewFallback,
             lastMessageFromMe: true,
             lastMessageAck: typeof data.message.ack === 'number' ? data.message.ack : 1,
             timestamp: data.message.timestamp || inboxChats[idx].timestamp,
@@ -5320,6 +5883,7 @@
         if (data.chatId === inboxActiveChatId && !inboxMessages.some((m) => m.id === data.message.id)) {
           inboxMessages.push(data.message);
           renderInboxMessages(true);
+          ensureLinkPreviewsForMessages([data.message]);
           if (data.message.hasMedia && (data.message.type === 'image' || data.message.type === 'sticker')) {
             requestInboxMedia(data.message);
           }
@@ -5367,18 +5931,21 @@
     socket.on('inbox_send_error', (data) => setInboxError((data && data.message) || 'Gagal mengirim pesan/media.'));
     socket.on('inbox_incoming_message', (data) => {
       if (!data || !data.chat || !data.message) return;
+      const incomingPreview = data.chat.lastMessagePreview || data.message.body || (data.message.linkPreview && data.message.linkPreview.url) || `[${data.message.type}]`;
+      const normalizedChat = { ...data.chat, lastMessagePreview: incomingPreview };
       const idx = inboxChats.findIndex((c) => c.id === data.chat.id);
       if (idx >= 0) {
         const nextUnread = data.chat.id === inboxActiveChatId ? 0 : (data.message.fromMe ? inboxChats[idx].unreadCount : inboxChats[idx].unreadCount + 1);
-        inboxChats[idx] = { ...inboxChats[idx], ...data.chat, unreadCount: nextUnread };
+        inboxChats[idx] = { ...inboxChats[idx], ...normalizedChat, unreadCount: nextUnread };
       } else {
-        inboxChats.unshift({ ...data.chat, unreadCount: data.chat.id === inboxActiveChatId || data.message.fromMe ? 0 : 1 });
+        inboxChats.unshift({ ...normalizedChat, unreadCount: data.chat.id === inboxActiveChatId || data.message.fromMe ? 0 : 1 });
       }
       inboxChats.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
       renderInboxChatList();
       if (data.chat.id === inboxActiveChatId && !inboxMessages.some((m) => m.id === data.message.id)) {
         inboxMessages.push(data.message);
         renderInboxMessages(true);
+        ensureLinkPreviewsForMessages([data.message]);
         if (data.message.hasMedia && (data.message.type === 'image' || data.message.type === 'sticker')) {
           requestInboxMedia(data.message);
         }
@@ -6052,9 +6619,11 @@
         tabSendBtn: 'Kirim Pesan',
         tabInboxBtn: 'Pesan Masuk',
         tabSessionsBtn: 'Multi Sesi',
+        tabFixesBtn: 'Kode Perbaikan',
         mTabToolsBtn: 'Semua Alat',
         mTabSendBtn: 'Kirim Pesan',
         mTabSessionsBtn: 'Multi Sesi',
+        mTabFixesBtn: 'Kode Perbaikan',
         openSessionsTabLink: 'Multi Sesi',
         toolsSessionSelectLabel: 'Pilih Sesi WhatsApp:',
         sessionsTitleHeading: 'Multi Sesi WhatsApp (Maks. 6 Sesi)',
@@ -6128,9 +6697,11 @@
         tabSendBtn: 'Send Message',
         tabInboxBtn: 'Inbox',
         tabSessionsBtn: 'Multi Session',
+        tabFixesBtn: 'Code Fixes',
         mTabToolsBtn: 'All Tools',
         mTabSendBtn: 'Send Message',
         mTabSessionsBtn: 'Multi Session',
+        mTabFixesBtn: 'Code Fixes',
         openSessionsTabLink: 'Multi Session',
         toolsSessionSelectLabel: 'Select WhatsApp Session:',
         sessionsTitleHeading: 'Multi WhatsApp Sessions (Max. 6)',
@@ -6216,7 +6787,7 @@
         byId('mLangEnBtn').className = `min-h-[36px] ${currentLang === 'en' ? 'rounded-md px-3 py-1 bg-[#00ff66] text-[#031207]' : 'rounded-md px-3 py-1 text-[#86efac] hover:text-[#ecfdf5]'}`;
       }
       [
-        'tabToolsBtn', 'tabSendBtn', 'tabInboxBtn', 'tabSessionsBtn', 'mTabToolsBtn', 'mTabSendBtn', 'mTabSessionsBtn', 'mobileMenuLabel',
+        'tabToolsBtn', 'tabSendBtn', 'tabInboxBtn', 'tabSessionsBtn', 'tabFixesBtn', 'mTabToolsBtn', 'mTabSendBtn', 'mTabSessionsBtn', 'mTabFixesBtn', 'mobileMenuLabel',
         'openSessionsTabLink', 'toolsSessionSelectLabel', 'sessionsTitleHeading', 'sessionsSubtitleText',
         'pingSessionsBtn', 'refreshSessionsBtn', 'searchWhatsappButton', 'bulkSendDelayLabel', 'bulkSendDelayUnit', 'failoverNoticeCloseBtn',
         'refreshQrButton', 'logoutWhatsappButton', 'destroySessionButton', 'clearCacheButton',
@@ -6532,10 +7103,292 @@
       });
     }
 
-    byId('langIdBtn').addEventListener('click', () => { applyStandaloneLang('id'); applyStandaloneTheme(currentTheme); renderNotifLog(); });
-    byId('langEnBtn').addEventListener('click', () => { applyStandaloneLang('en'); applyStandaloneTheme(currentTheme); renderNotifLog(); });
-    byId('mLangIdBtn').addEventListener('click', () => { applyStandaloneLang('id'); applyStandaloneTheme(currentTheme); renderNotifLog(); });
-    byId('mLangEnBtn').addEventListener('click', () => { applyStandaloneLang('en'); applyStandaloneTheme(currentTheme); renderNotifLog(); });
+    async function fetchSystemMetricsOnce() {
+      try {
+        const res = await fetch(`${backendUrl}/api/system/metrics`);
+        if (res.ok) {
+          const json = await res.json();
+          if (json && typeof json === 'object' && (json.cpu || (json.ok && json.metrics))) {
+            systemMetricsData = json.metrics || json;
+            if (activeTab === 'fixes') renderSystemMetricsMonitor();
+          }
+        }
+      } catch {}
+    }
+
+    async function fetchNpmStatusOnce() {
+      try {
+        const res = await fetch(`${backendUrl}/api/system/npm-update/status`);
+        if (res.ok) {
+          const json = await res.json();
+          if (json) {
+            npmUpdateStateData = { ...npmUpdateStateData, ...json };
+            if (activeTab === 'fixes') renderNpmMaintenancePanel();
+          }
+        }
+      } catch {}
+    }
+
+    function renderSystemMetricsMonitor() {
+      const cardsGrid = byId('sysMonCardsGrid');
+      const bwBox = byId('sysMonBandwidthBox');
+      if (!cardsGrid || !bwBox) return;
+      const en = isEn();
+      const titleH = byId('sysMonTitleHeading');
+      const subP = byId('sysMonSubtitleText');
+      const liveTxt = byId('sysMonLiveText');
+      if (titleH) titleH.textContent = en ? '📊 Hardware & Session Bandwidth Monitor' : '📊 Monitoring Hardware & Bandwidth Sesi';
+      if (subP) subP.textContent = en
+        ? 'Monitor real-time CPU, Memory (RAM), VGA/GPU, Local Network, and per-session internet bandwidth.'
+        : 'Pantau penggunaan CPU, Memory (RAM), VGA/GPU, Jaringan Lokal, dan bandwidth internet setiap sesi secara langsung.';
+      if (liveTxt) {
+        const plat = systemMetricsData && systemMetricsData.platform ? ` · ${systemMetricsData.platform}` : '';
+        liveTxt.textContent = `${en ? 'Live (2s)' : 'Live (2 dtk)'}${plat}`;
+      }
+
+      const sm = systemMetricsData;
+      const hist = (sm && sm.history) || [];
+      const cpuHist = hist.map((h) => h.cpuPct);
+      const ramHist = hist.map((h) => h.ramPct);
+      const gpuHist = hist.map((h) => (typeof h.gpuPct === 'number' ? h.gpuPct : 0));
+      const netRxHist = hist.map((h) => h.localRxBps);
+      const netTxHist = hist.map((h) => h.localTxBps);
+      const waRxHist = hist.map((h) => h.waRxBps);
+      const waTxHist = hist.map((h) => h.waTxBps);
+
+      cardsGrid.textContent = '';
+
+      const makeStatCard = (title, valueText, valueColorCls, svgEl, footLeft, footRight, placeholderText) => {
+        const card = document.createElement('div');
+        card.className = 'rounded-xl border border-[#184a27] bg-[#040c06] p-4 space-y-2.5';
+        const top = document.createElement('div');
+        top.className = 'flex items-center justify-between gap-2';
+        const tEl = document.createElement('span');
+        tEl.className = 'text-xs font-bold text-[#ecfdf5]';
+        tEl.textContent = title;
+        const vEl = document.createElement('span');
+        vEl.className = `font-mono text-base font-extrabold tabular-nums ${valueColorCls}`;
+        vEl.textContent = valueText;
+        top.appendChild(tEl);
+        top.appendChild(vEl);
+        card.appendChild(top);
+        if (svgEl) {
+          card.appendChild(svgEl);
+        } else {
+          const ph = document.createElement('div');
+          ph.className = 'flex h-[72px] items-center justify-center rounded-lg border border-dashed border-[#1e5c31] bg-[#020804] px-3 text-center text-[11px] text-[#86efac]/70';
+          ph.textContent = placeholderText || '';
+          card.appendChild(ph);
+        }
+        const foot = document.createElement('div');
+        foot.className = 'flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#86efac]/75';
+        const fl = document.createElement('span');
+        fl.className = 'truncate';
+        fl.textContent = footLeft;
+        const fr = document.createElement('span');
+        fr.className = 'shrink-0 font-mono tabular-nums';
+        fr.textContent = footRight;
+        foot.appendChild(fl);
+        foot.appendChild(fr);
+        card.appendChild(foot);
+        return card;
+      };
+
+      // 1. CPU
+      cardsGrid.appendChild(makeStatCard(
+        en ? 'CPU Usage' : 'Penggunaan CPU',
+        sm && sm.cpu ? `${Number(sm.cpu.usagePct || 0).toFixed(1)}%` : '--',
+        'text-[#00ff66]',
+        createSvgSparkline(cpuHist, '#00ff66', null, null, 100),
+        (sm && sm.cpu && sm.cpu.model) || 'CPU',
+        `${(sm && sm.cpu && sm.cpu.cores) || '--'} cores · load ${(sm && sm.cpu && sm.cpu.loadAvg1m) ?? '--'}`,
+      ));
+
+      // 2. Memory
+      const memUsedGb = sm && sm.memory ? (sm.memory.usedBytes / 1073741824).toFixed(2) : '--';
+      const memTotalGb = sm && sm.memory ? (sm.memory.totalBytes / 1073741824).toFixed(2) : '--';
+      cardsGrid.appendChild(makeStatCard(
+        en ? 'Memory (RAM)' : 'Memori (RAM)',
+        sm && sm.memory ? `${Number(sm.memory.usagePct || 0).toFixed(1)}%` : '--',
+        'text-cyan-300',
+        createSvgSparkline(ramHist, '#22d3ee', null, null, 100),
+        `${memUsedGb} GB / ${memTotalGb} GB`,
+        `Node RSS: ${sm && sm.memory ? formatBytesShort(sm.memory.processRssBytes) : '--'}`,
+      ));
+
+      // 3. VGA / GPU
+      const gpuSupported = Boolean(sm && sm.gpu && sm.gpu.supportedLiveUsage);
+      const gpuVal = gpuSupported && typeof sm.gpu.utilizationPct === 'number' ? `${sm.gpu.utilizationPct}%` : 'N/A';
+      const gpuVram = sm && sm.gpu && sm.gpu.vramTotalMb
+        ? `VRAM ${sm.gpu.vramUsedMb !== null ? `${sm.gpu.vramUsedMb}/` : ''}${sm.gpu.vramTotalMb} MB`
+        : 'VRAM N/A';
+      cardsGrid.appendChild(makeStatCard(
+        en ? 'VGA / GPU Load' : 'Grafis (VGA / GPU)',
+        gpuVal,
+        'text-purple-300',
+        gpuSupported ? createSvgSparkline(gpuHist, '#c084fc', null, null, 100) : null,
+        (sm && sm.gpu && sm.gpu.name) || '--',
+        gpuVram,
+        en ? 'OS does not expose live GPU % on this adapter' : 'OS tidak menyediakan telemetry % GPU langsung',
+      ));
+
+      // 4. Local Network
+      const netRateText = `↓ ${formatRateShort((sm && sm.localNetwork && sm.localNetwork.rxBps) || 0)} · ↑ ${formatRateShort((sm && sm.localNetwork && sm.localNetwork.txBps) || 0)}`;
+      const ifaceStr = sm && sm.localNetwork && Array.isArray(sm.localNetwork.interfaces) && sm.localNetwork.interfaces.length
+        ? sm.localNetwork.interfaces.slice(0, 2).map((i) => `${i.name}: ${i.address}`).join(' · ')
+        : 'LAN / Interface';
+      const netTotalStr = `Total ↓ ${formatBytesShort((sm && sm.localNetwork && sm.localNetwork.totalRxBytes) || 0)} · ↑ ${formatBytesShort((sm && sm.localNetwork && sm.localNetwork.totalTxBytes) || 0)}`;
+      cardsGrid.appendChild(makeStatCard(
+        en ? 'Local Network' : 'Jaringan Lokal',
+        netRateText,
+        'text-amber-300 text-xs font-bold',
+        createSvgSparkline(netRxHist, '#34d399', netTxHist, '#fbbf24'),
+        ifaceStr,
+        netTotalStr,
+      ));
+
+      // Bandwidth Seluruh Sesi
+      bwBox.textContent = '';
+      const bwHead = document.createElement('div');
+      bwHead.className = 'flex flex-wrap items-center justify-between gap-2';
+      const bwLeft = document.createElement('div');
+      const bwTitle = document.createElement('h3');
+      bwTitle.className = 'text-sm font-bold text-[#ecfdf5]';
+      bwTitle.textContent = en ? '⇅ Internet Bandwidth Across All Sessions' : '⇅ Monitoring Bandwidth Internet Seluruh Sesi';
+      const bwSub = document.createElement('p');
+      bwSub.className = 'text-[11px] text-[#86efac]/75 font-mono';
+      bwSub.textContent = `${en ? 'Download' : 'Unduh'}: ${formatRateShort((sm && sm.bandwidth && sm.bandwidth.totalRxBps) || 0)} · ${en ? 'Upload' : 'Unggah'}: ${formatRateShort((sm && sm.bandwidth && sm.bandwidth.totalTxBps) || 0)}`;
+      bwLeft.appendChild(bwTitle);
+      bwLeft.appendChild(bwSub);
+      const bwTot = document.createElement('div');
+      bwTot.className = 'text-right font-mono text-xs text-[#00ff66] tabular-nums';
+      bwTot.textContent = `${en ? 'Total Traffic' : 'Total Trafik'}: ↓ ${formatBytesShort((sm && sm.bandwidth && sm.bandwidth.totalRxBytes) || 0)} · ↑ ${formatBytesShort((sm && sm.bandwidth && sm.bandwidth.totalTxBytes) || 0)}`;
+      bwHead.appendChild(bwLeft);
+      bwHead.appendChild(bwTot);
+      bwBox.appendChild(bwHead);
+      bwBox.appendChild(createSvgSparkline(waRxHist, '#00ff66', waTxHist, '#f59e0b'));
+
+      const sessBw = (sm && sm.bandwidth && sm.bandwidth.sessions) || [];
+      const maxSessBytes = Math.max(1, ...sessBw.map((x) => (x.rxBytes || 0) + (x.txBytes || 0)));
+      const sessGrid = document.createElement('div');
+      sessGrid.className = 'grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3';
+      sessBw.forEach((sb) => {
+        const totalS = (sb.rxBytes || 0) + (sb.txBytes || 0);
+        const pct = Math.min(100, Math.round((totalS / maxSessBytes) * 100));
+        const sc = document.createElement('div');
+        sc.className = 'rounded-lg border border-[#143d20] bg-[#061409] p-2.5 space-y-1.5';
+        const r1 = document.createElement('div');
+        r1.className = 'flex items-center justify-between gap-2 text-xs';
+        const nameSp = document.createElement('span');
+        nameSp.className = 'flex min-w-0 items-center gap-1.5 font-semibold text-[#ecfdf5]';
+        nameSp.textContent = `${countryCodeToFlag(sb.countryCode)} ${sb.label}`;
+        const protoSp = document.createElement('span');
+        protoSp.className = `shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-bold uppercase ${sb.viaProxy ? 'bg-cyan-500/20 text-cyan-300' : 'bg-zinc-800 text-zinc-400'}`;
+        protoSp.textContent = sb.viaProxy ? sb.proxyProtocol : 'Direct';
+        r1.appendChild(nameSp);
+        r1.appendChild(protoSp);
+        const r2 = document.createElement('div');
+        r2.className = 'flex items-center justify-between gap-2 font-mono text-[10.5px] text-[#86efac]/85 tabular-nums';
+        const r2L = document.createElement('span');
+        r2L.textContent = `↓ ${formatBytesShort(sb.rxBytes)} · ↑ ${formatBytesShort(sb.txBytes)}`;
+        const r2R = document.createElement('span');
+        r2R.className = 'text-[#00ff66]';
+        r2R.textContent = formatRateShort((sb.rxBps || 0) + (sb.txBps || 0));
+        r2.appendChild(r2L);
+        r2.appendChild(r2R);
+        const barBg = document.createElement('div');
+        barBg.className = 'h-1.5 w-full overflow-hidden rounded-full bg-black/50';
+        const barFill = document.createElement('div');
+        barFill.className = 'h-full rounded-full bg-[#00ff66] transition-all duration-300';
+        barFill.style.width = `${totalS > 0 ? Math.max(4, pct) : 0}%`;
+        barBg.appendChild(barFill);
+        sc.appendChild(r1);
+        sc.appendChild(r2);
+        sc.appendChild(barBg);
+        sessGrid.appendChild(sc);
+      });
+      bwBox.appendChild(sessGrid);
+    }
+
+    function renderNpmMaintenancePanel() {
+      const en = isEn();
+      const sBtn = byId('fixesSetupStartBtn');
+      const lBtn = byId('fixesInstallLegacyBtn');
+      const uBtn = byId('fixesNpmUpdateBtn');
+      const msgEl = byId('fixesNpmStatusMsg');
+      const outEl = byId('fixesNpmOutputPre');
+      const running = Boolean(npmUpdateStateData && npmUpdateStateData.running);
+      if (sBtn) {
+        sBtn.disabled = running;
+        sBtn.textContent = running && npmUpdateStateData.task === 'setup'
+          ? (en ? 'Running setup & starting...' : 'Menjalankan setup & memulai...')
+          : 'npm run setup && npm start';
+      }
+      if (lBtn) {
+        lBtn.disabled = running;
+        lBtn.textContent = running && npmUpdateStateData.task === 'install_legacy'
+          ? (en ? 'Installing legacy peer deps...' : 'Menginstal modul legacy...')
+          : 'npm install --no-save --legacy-peer-deps';
+      }
+      if (uBtn) {
+        uBtn.disabled = running;
+        uBtn.textContent = running && (npmUpdateStateData.task === 'update' || !npmUpdateStateData.task)
+          ? (en ? 'Updating packages...' : 'Sedang mengupdate packet...')
+          : (en ? 'Update NPM' : 'Update NPM');
+      }
+      if (msgEl) {
+        if (npmUpdateStateData && npmUpdateStateData.message) {
+          msgEl.classList.remove('hidden');
+          msgEl.textContent = npmUpdateStateData.message;
+          msgEl.className = `rounded-lg border px-3 py-2 text-[11.5px] font-medium ${
+            npmUpdateStateData.status === 'done'
+              ? 'border-[#00ff66]/45 bg-[#0d2814] text-[#00ff66]'
+              : npmUpdateStateData.status === 'error'
+                ? 'border-red-500/45 bg-red-950/50 text-red-300'
+                : 'border-amber-500/45 bg-amber-950/40 text-amber-200'
+          }`;
+        } else {
+          msgEl.classList.add('hidden');
+        }
+      }
+      if (outEl) {
+        if (npmUpdateStateData && npmUpdateStateData.output) {
+          outEl.classList.remove('hidden');
+          outEl.textContent = npmUpdateStateData.output;
+        } else {
+          outEl.classList.add('hidden');
+        }
+      }
+    }
+
+    async function runServerFixTask(endpoint, taskName) {
+      npmUpdateStateData = { running: true, task: taskName, status: 'running', message: 'Memulai proses...', output: npmUpdateStateData.output || '' };
+      renderNpmMaintenancePanel();
+      try {
+        const res = await fetch(`${backendUrl}${endpoint}`, { method: 'POST' });
+        const json = await res.json().catch(() => null);
+        if (json) {
+          npmUpdateStateData = { ...npmUpdateStateData, ...json };
+          renderNpmMaintenancePanel();
+        }
+      } catch (err) {
+        npmUpdateStateData = { running: false, task: taskName, status: 'error', message: (err && err.message) || 'Gagal menghubungi server.', output: npmUpdateStateData.output || '' };
+        renderNpmMaintenancePanel();
+      }
+    }
+
+    if (byId('fixesSetupStartBtn')) byId('fixesSetupStartBtn').addEventListener('click', () => runServerFixTask('/api/system/setup-and-start', 'setup'));
+    if (byId('fixesInstallLegacyBtn')) byId('fixesInstallLegacyBtn').addEventListener('click', () => runServerFixTask('/api/system/install-legacy', 'install_legacy'));
+    if (byId('fixesNpmUpdateBtn')) byId('fixesNpmUpdateBtn').addEventListener('click', () => runServerFixTask('/api/system/npm-update', 'update'));
+
+    setInterval(() => {
+      if (activeTab === 'fixes') fetchSystemMetricsOnce();
+    }, 3000);
+
+    byId('langIdBtn').addEventListener('click', () => { applyStandaloneLang('id'); applyStandaloneTheme(currentTheme); renderNotifLog(); if (activeTab === 'fixes') { renderSystemMetricsMonitor(); renderNpmMaintenancePanel(); } });
+    byId('langEnBtn').addEventListener('click', () => { applyStandaloneLang('en'); applyStandaloneTheme(currentTheme); renderNotifLog(); if (activeTab === 'fixes') { renderSystemMetricsMonitor(); renderNpmMaintenancePanel(); } });
+    byId('mLangIdBtn').addEventListener('click', () => { applyStandaloneLang('id'); applyStandaloneTheme(currentTheme); renderNotifLog(); if (activeTab === 'fixes') { renderSystemMetricsMonitor(); renderNpmMaintenancePanel(); } });
+    byId('mLangEnBtn').addEventListener('click', () => { applyStandaloneLang('en'); applyStandaloneTheme(currentTheme); renderNotifLog(); if (activeTab === 'fixes') { renderSystemMetricsMonitor(); renderNpmMaintenancePanel(); } });
     applyStandaloneLang(currentLang);
     applyStandaloneTheme(currentTheme);
     updateNotifBadge();

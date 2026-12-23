@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const net = require('net');
+const dns = require('dns');
 const { execFile, execFileSync, spawn } = require('child_process');
 const cors = require('cors');
 const { Server } = require('socket.io');
@@ -76,6 +77,23 @@ function hasSavedAuthDir(sessionId) {
   }
 }
 
+const VALID_PROXY_PROTOCOLS = new Set(['direct', 'http', 'https', 'socks4', 'socks5']);
+
+function sanitizeProxyConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const rawProto = typeof src.protocol === 'string' ? src.protocol.trim().toLowerCase() : 'direct';
+  const protocol = VALID_PROXY_PROTOCOLS.has(rawProto) ? rawProto : 'direct';
+  const host = typeof src.host === 'string' ? src.host.trim().replace(/[^a-zA-Z0-9.:_-]/g, '').slice(0, 128) : '';
+  const portNum = Number(src.port);
+  const port = Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535 ? portNum : null;
+  const username = typeof src.username === 'string' ? src.username.trim().slice(0, 128) : '';
+  const password = typeof src.password === 'string' ? src.password.slice(0, 128) : '';
+  if (protocol === 'direct' || !host || !port) {
+    return { protocol: 'direct', host: '', port: null, username: '', password: '' };
+  }
+  return { protocol, host, port, username, password };
+}
+
 function createDefaultSessionMeta(sessionId, slot) {
   return {
     id: sessionId,
@@ -87,6 +105,7 @@ function createDefaultSessionMeta(sessionId, slot) {
     lastConnectedAt: null,
     lastDisconnectedAt: null,
     lastDisconnectReason: null,
+    proxyConfig: { protocol: 'direct', host: '', port: null, username: '', password: '' },
   };
 }
 
@@ -104,6 +123,15 @@ function createSessionRuntime() {
     lastAuthBroadcastAt: 0,
     latencyMs: null,
     pingCheckedAt: null,
+    ipInfo: null,
+    ipLookupPending: false,
+    rxBytes: 0,
+    txBytes: 0,
+    rxBps: 0,
+    txBps: 0,
+    lastBwRxBytes: 0,
+    lastBwTxBytes: 0,
+    lastBwSampleAt: 0,
     readyAt: 0,
     consecutiveWatchdogMisses: 0,
     lastInjectionCrashAt: 0,
@@ -170,6 +198,7 @@ function loadSessionsMetadata() {
         typeof saved.lastDisconnectedAt === 'number' ? saved.lastDisconnectedAt : null;
       base.lastDisconnectReason =
         typeof saved.lastDisconnectReason === 'string' ? saved.lastDisconnectReason : null;
+      base.proxyConfig = sanitizeProxyConfig(saved.proxyConfig);
     }
     sessionMetaMap.set(id, base);
     if (!sessionRuntimes.has(id)) {
@@ -211,8 +240,18 @@ function getSessionSnapshot(sessionId) {
   const rt = sessionRuntimes.get(sessionId);
   const hasSavedAuth = hasSavedAuthDir(sessionId);
   const healthyReady = Boolean(rt && rt.isReady && rt.instance !== null);
+  const pCfg = sanitizeProxyConfig(meta && meta.proxyConfig);
+  const proxyEnabled = Boolean(pCfg.protocol !== 'direct' && pCfg.host && pCfg.port);
   return {
-    ...meta,
+    id: meta.id,
+    slot: meta.slot,
+    label: meta.label,
+    phoneDigits: meta.phoneDigits,
+    pushname: meta.pushname,
+    everConnected: meta.everConnected,
+    lastConnectedAt: meta.lastConnectedAt,
+    lastDisconnectedAt: meta.lastDisconnectedAt,
+    lastDisconnectReason: meta.lastDisconnectReason,
     status: rt ? (healthyReady ? 'ready' : rt.status === 'ready' ? 'disconnected' : rt.status) : 'idle',
     isReady: healthyReady,
     isInitializing: healthyReady ? false : Boolean(rt && rt.isInitializing),
@@ -229,6 +268,21 @@ function getSessionSnapshot(sessionId) {
     pairingLoading: healthyReady ? false : Boolean(rt && rt.pairingPending),
     latencyMs: healthyReady ? rt.latencyMs : null,
     pingCheckedAt: rt ? rt.pingCheckedAt : null,
+    proxyConfig: {
+      protocol: pCfg.protocol,
+      host: pCfg.host,
+      port: pCfg.port,
+      username: pCfg.username || '',
+      hasPassword: Boolean(pCfg.password),
+      enabled: proxyEnabled,
+    },
+    ipInfo: rt ? rt.ipInfo : null,
+    bandwidth: {
+      rxBytes: rt ? rt.rxBytes : 0,
+      txBytes: rt ? rt.txBytes : 0,
+      rxBps: rt ? rt.rxBps : 0,
+      txBps: rt ? rt.txBps : 0,
+    },
   };
 }
 
@@ -401,6 +455,142 @@ async function measureAllSessionsLatency(forceBroadcast = false) {
     }
   } finally {
     pingCheckRunning = false;
+  }
+}
+
+function mapGeoPayload(data, viaProxy, proxyProtocol) {
+  const ip = String(data.ip || data.query || '').trim();
+  if (!ip || net.isIP(ip) === 0) return null;
+  const ccRaw = String(data.country_code || data.countryCode || '').trim().toUpperCase();
+  const connObj = data.connection && typeof data.connection === 'object' ? data.connection : null;
+  const isp = String((connObj && (connObj.isp || connObj.org)) || data.org || data.isp || '').trim() || null;
+  return {
+    publicIp: ip,
+    countryCode: /^[A-Z]{2}$/.test(ccRaw) ? ccRaw : null,
+    countryName: String(data.country || data.country_name || data.countryName || '').trim() || null,
+    city: String(data.city || '').trim() || null,
+    region: String(data.region || data.regionName || '').trim() || null,
+    isp,
+    checkedAt: Date.now(),
+    viaProxy,
+    proxyProtocol,
+    error: null,
+  };
+}
+
+async function fetchGeoViaBrowserPage(browserObj, pCfg, viaProxy) {
+  if (!browserObj || typeof browserObj.newPage !== 'function') return null;
+  let tempPage = null;
+  try {
+    tempPage = await withTimeout(browserObj.newPage(), 5000, 'newPageIp');
+    if (
+      viaProxy &&
+      (pCfg.protocol === 'http' || pCfg.protocol === 'https') &&
+      pCfg.username &&
+      typeof tempPage.authenticate === 'function'
+    ) {
+      await tempPage.authenticate({ username: pCfg.username, password: pCfg.password || '' }).catch(() => {});
+    }
+    const endpoints = [
+      'https://ipwho.is/?fields=success,ip,country_code,country,city,region,connection',
+      'https://ipapi.co/json/',
+      'https://api.ipify.org?format=json',
+    ];
+    for (const endpoint of endpoints) {
+      try {
+        await withTimeout(tempPage.goto(endpoint, { waitUntil: 'domcontentloaded', timeout: 7500 }), 8000, 'geoGoto');
+        const rawText = await withTimeout(
+          tempPage.evaluate(() => (document.body ? document.body.innerText || document.body.textContent || '' : '')),
+          2000,
+          'geoBody',
+        );
+        const parsed = JSON.parse(String(rawText || '').trim());
+        if (parsed && parsed.success !== false) {
+          const mapped = mapGeoPayload(parsed, viaProxy, pCfg.protocol);
+          if (mapped) return mapped;
+        }
+      } catch {
+        // try next endpoint
+      }
+    }
+    return null;
+  } finally {
+    if (tempPage && typeof tempPage.close === 'function') {
+      await tempPage.close().catch(() => {});
+    }
+  }
+}
+
+async function fetchDirectGeoFromNode() {
+  const endpoints = [
+    'https://ipwho.is/?fields=success,ip,country_code,country,city,region,connection',
+    'https://ipapi.co/json/',
+    'https://api.ipify.org?format=json',
+  ];
+  for (const endpoint of endpoints) {
+    try {
+      const resp = await fetch(endpoint, {
+        headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(5500),
+      });
+      if (!resp.ok) continue;
+      const parsed = await resp.json();
+      if (parsed && parsed.success !== false) {
+        const mapped = mapGeoPayload(parsed, false, 'direct');
+        if (mapped) return mapped;
+      }
+    } catch {
+      // try next endpoint
+    }
+  }
+  return null;
+}
+
+async function checkSessionPublicIp(sessionId, { broadcast = true } = {}) {
+  const rt = sessionRuntimes.get(sessionId);
+  const meta = sessionMetaMap.get(sessionId);
+  if (!rt || !meta) return null;
+  if (rt.ipLookupPending) return rt.ipInfo;
+
+  const pCfg = sanitizeProxyConfig(meta.proxyConfig);
+  const viaProxy = Boolean(pCfg.protocol !== 'direct' && pCfg.host && pCfg.port);
+  rt.ipLookupPending = true;
+  try {
+    let result = null;
+    const inst = rt.instance;
+    if (inst && !isPupPageDetached(inst)) {
+      const browserObj = inst.pupBrowser || (inst.pupPage && typeof inst.pupPage.browser === 'function' ? inst.pupPage.browser() : null);
+      if (browserObj) {
+        result = await fetchGeoViaBrowserPage(browserObj, pCfg, viaProxy).catch(() => null);
+      }
+    }
+    if (!result && !viaProxy) {
+      result = await fetchDirectGeoFromNode().catch(() => null);
+    }
+    if (!result) {
+      rt.ipInfo = {
+        publicIp: rt.ipInfo && rt.ipInfo.viaProxy === viaProxy ? rt.ipInfo.publicIp : null,
+        countryCode: rt.ipInfo && rt.ipInfo.viaProxy === viaProxy ? rt.ipInfo.countryCode : null,
+        countryName: rt.ipInfo && rt.ipInfo.viaProxy === viaProxy ? rt.ipInfo.countryName : null,
+        city: rt.ipInfo && rt.ipInfo.viaProxy === viaProxy ? rt.ipInfo.city : null,
+        region: rt.ipInfo && rt.ipInfo.viaProxy === viaProxy ? rt.ipInfo.region : null,
+        isp: rt.ipInfo && rt.ipInfo.viaProxy === viaProxy ? rt.ipInfo.isp : null,
+        checkedAt: Date.now(),
+        viaProxy,
+        proxyProtocol: pCfg.protocol,
+        error: viaProxy
+          ? inst
+            ? 'Proxy tidak merespons atau gagal terhubung ke layanan cek IP.'
+            : 'Hubungkan sesi terlebih dahulu untuk memeriksa IP keluar proxy.'
+          : 'Gagal memeriksa lokasi IP publik saat ini.',
+      };
+    } else {
+      rt.ipInfo = result;
+    }
+    if (broadcast) broadcastSessionsUpdate();
+    return rt.ipInfo;
+  } finally {
+    rt.ipLookupPending = false;
   }
 }
 
@@ -2123,9 +2313,72 @@ function extractCallInfo(msg) {
   return { isVideo, isMissed, isOutgoing, durationSec, subtype };
 }
 
+function extractFirstHttpUrl(rawText) {
+  if (typeof rawText !== 'string' || !rawText.trim()) return null;
+  const match = rawText.match(/https?:\/\/[^\s<>"'`]+/i);
+  if (!match) return null;
+  let cleaned = match[0].replace(/[),.!?;:'"\]]+$/, '');
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function extractMessageLinkPreview(msg) {
+  if (!msg) return null;
+  const data = msg._data || {};
+  const rawMatched = typeof data.matchedText === 'string' ? data.matchedText.trim() : '';
+  const rawCanonical = typeof data.canonicalUrl === 'string' ? data.canonicalUrl.trim() : '';
+  const rawBody = typeof msg.body === 'string' ? msg.body.trim() : '';
+  const rawCaption = typeof data.caption === 'string' ? data.caption.trim() : '';
+  const candidateUrl =
+    extractFirstHttpUrl(rawCanonical) ||
+    extractFirstHttpUrl(rawMatched) ||
+    extractFirstHttpUrl(rawBody) ||
+    extractFirstHttpUrl(rawCaption);
+  if (!candidateUrl) return null;
+
+  let domain = '';
+  try {
+    domain = new URL(candidateUrl).hostname.replace(/^www\./i, '');
+  } catch {
+    domain = '';
+  }
+
+  const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim().slice(0, 220) : null;
+  const description = typeof data.description === 'string' && data.description.trim() ? data.description.trim().slice(0, 420) : null;
+  let thumbnailUrl = null;
+  const rawThumbCandidate =
+    (typeof data.hqThumbnail === 'string' && data.hqThumbnail) ||
+    (typeof data.thumbnail === 'string' && data.thumbnail) ||
+    (typeof data.jpegThumbnail === 'string' && data.jpegThumbnail) ||
+    (rawMatched && typeof data.body === 'string' ? data.body : '');
+  if (rawThumbCandidate) {
+    const cleaned = rawThumbCandidate.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/i, '').replace(/\s+/g, '');
+    if (cleaned.length > 48 && /^[A-Za-z0-9+/=]+$/.test(cleaned)) {
+      thumbnailUrl = `data:image/jpeg;base64,${cleaned}`;
+    }
+  }
+  return { url: candidateUrl, domain, title, description, thumbnailUrl };
+}
+
 function getMessagePreviewText(msg) {
   if (!msg) return '';
-  const body = typeof msg.body === 'string' ? msg.body.trim() : '';
+  const data = msg._data || {};
+  const rawBodyRaw = typeof msg.body === 'string' ? msg.body.trim() : '';
+  const looksLikeBase64Blob =
+    rawBodyRaw.length > 120 && !/\s/.test(rawBodyRaw) && /^[A-Za-z0-9+/=]+$/.test(rawBodyRaw);
+  const body = looksLikeBase64Blob ? '' : rawBodyRaw;
+  const caption = typeof data.caption === 'string' ? data.caption.trim() : '';
+  const matchedUrl = typeof data.matchedText === 'string' ? data.matchedText.trim() : '';
+  const canonicalUrl = typeof data.canonicalUrl === 'string' ? data.canonicalUrl.trim() : '';
+  const linkTitle = typeof data.title === 'string' ? data.title.trim() : '';
+  const textCandidate = body || caption || matchedUrl || canonicalUrl || linkTitle;
   const type = String(msg.type || 'chat');
   if (type === 'call_log') {
     const info = extractCallInfo(msg);
@@ -2140,18 +2393,18 @@ function getMessagePreviewText(msg) {
     }
     return '[Log Panggilan]';
   }
-  if (type === 'image') return body ? `[Foto] ${body}` : '[Foto]';
-  if (type === 'video') return body ? `[Video] ${body}` : '[Video]';
+  if (type === 'image') return textCandidate ? `[Foto] ${textCandidate}` : '[Foto]';
+  if (type === 'video') return textCandidate ? `[Video] ${textCandidate}` : '[Video]';
   if (type === 'audio' || type === 'ptt') return '[Pesan Suara]';
   if (type === 'sticker') return '[Stiker]';
   if (type === 'document') {
-    const fname = (msg._data && msg._data.filename) || body;
+    const fname = data.filename || textCandidate;
     return fname ? `[Dokumen] ${fname}` : '[Dokumen]';
   }
   if (type === 'location') return '[Lokasi]';
   if (type === 'vcard' || type === 'multi_vcard') return '[Kontak]';
   if (type === 'revoked') return 'Pesan telah dihapus';
-  if (body) return body;
+  if (textCandidate) return textCandidate;
   if (msg.hasMedia) return '[Media]';
   return '';
 }
@@ -2375,10 +2628,18 @@ async function serializeMessage(msg, chatId) {
     ? extractWaveformSamples(msg._data && msg._data.waveform)
     : null;
 
+  const linkPreview = extractMessageLinkPreview(msg);
+  const resolvedBody =
+    typeof msg.body === 'string' && msg.body.trim()
+      ? msg.body
+      : msg._data && typeof msg._data.caption === 'string' && msg._data.caption.trim()
+        ? msg._data.caption
+        : (linkPreview && linkPreview.url) || '';
+
   return {
     id,
     chatId,
-    body: typeof msg.body === 'string' ? msg.body : '',
+    body: resolvedBody,
     fromMe,
     timestamp: msgTs,
     type,
@@ -2394,6 +2655,7 @@ async function serializeMessage(msg, chatId) {
     durationSec,
     waveform,
     callInfo,
+    linkPreview,
   };
 }
 
@@ -2795,6 +3057,10 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
 
   cleanStaleBrowserLocks(sessionId);
 
+  const proxyCfg = sanitizeProxyConfig(meta.proxyConfig);
+  const proxyEnabled = Boolean(proxyCfg.protocol !== 'direct' && proxyCfg.host && proxyCfg.port);
+  const proxyArgValue = proxyEnabled ? `${proxyCfg.protocol}://${proxyCfg.host}:${proxyCfg.port}` : null;
+
   // Flag Chromium ringan & hemat bandwidth agar QR cepat muncul walau jaringan lambat
   const launchArgs = [
     '--no-sandbox',
@@ -2820,7 +3086,12 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
     '--disable-background-timer-throttling',
     '--disable-backgrounding-occluded-windows',
     '--disable-renderer-backgrounding',
+    ...(proxyArgValue ? [`--proxy-server=${proxyArgValue}`] : []),
   ];
+
+  if (proxyArgValue) {
+    console.log(`[PROXY][${sessionId}] Menggunakan proxy ${proxyArgValue}${proxyCfg.username ? ' (auth)' : ''}`);
+  }
 
   const executablePath = findLocalBrowserExecutableCached();
   const puppeteerOptions = {
@@ -2974,6 +3245,17 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
           null,
         );
       }
+      if (
+        proxyEnabled &&
+        (proxyCfg.protocol === 'http' || proxyCfg.protocol === 'https') &&
+        proxyCfg.username &&
+        typeof pupPage.authenticate === 'function'
+      ) {
+        pupPage.authenticate({
+          username: proxyCfg.username,
+          password: proxyCfg.password || '',
+        }).catch(() => {});
+      }
       if (!cdpUrlsBlocked && typeof pupPage.target === 'function') {
         cdpUrlsBlocked = true;
         Promise.resolve()
@@ -2982,6 +3264,24 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
             const cdp = target && typeof target.createCDPSession === 'function' ? await target.createCDPSession() : null;
             if (cdp && typeof cdp.send === 'function') {
               cdpNetworkSession = cdp;
+              if (typeof cdp.on === 'function') {
+                cdp.on('Network.loadingFinished', (ev) => {
+                  const len = Number((ev && ev.encodedDataLength) || 0);
+                  if (Number.isFinite(len) && len > 0) rt.rxBytes += len;
+                });
+                cdp.on('Network.webSocketFrameReceived', (ev) => {
+                  const payloadLen = ev && ev.response && ev.response.payloadData ? Buffer.byteLength(ev.response.payloadData, 'utf8') : 0;
+                  if (payloadLen > 0) rt.rxBytes += payloadLen;
+                });
+                cdp.on('Network.webSocketFrameSent', (ev) => {
+                  const payloadLen = ev && ev.response && ev.response.payloadData ? Buffer.byteLength(ev.response.payloadData, 'utf8') : 0;
+                  if (payloadLen > 0) rt.txBytes += payloadLen;
+                });
+                cdp.on('Network.requestWillBeSent', (ev) => {
+                  const postLen = ev && ev.request && typeof ev.request.postData === 'string' ? Buffer.byteLength(ev.request.postData, 'utf8') : 0;
+                  rt.txBytes += 280 + postLen;
+                });
+              }
               await cdp.send('Network.enable');
               await cdp.send('Network.setBlockedURLs', {
                 urls: [
@@ -2997,6 +3297,11 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
                   '*.webm',
                 ],
               });
+              setTimeout(() => {
+                if (rt.instance === instance) {
+                  void checkSessionPublicIp(sessionId, { broadcast: true });
+                }
+              }, 2200);
             }
           })
           .catch(() => {});
@@ -3135,7 +3440,6 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
     clearInterval(bootMonitorTimer);
     if (cdpNetworkSession && typeof cdpNetworkSession.send === 'function') {
       cdpNetworkSession.send('Network.setBlockedURLs', { urls: [] }).catch(() => {});
-      cdpNetworkSession = null;
     }
     releaseInitSlot(sessionId);
     console.log(`[${sessionId}] Klien WhatsApp siap digunakan.`);
@@ -3168,6 +3472,7 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
     saveSessionsMetadata();
     attachPupPageHealthListeners(sessionId, instance);
     measureSessionLatency(sessionId).then(() => broadcastSessionsUpdate()).catch(() => {});
+    void checkSessionPublicIp(sessionId, { broadcast: true });
     setTimeout(() => {
       if (rt.instance === instance && rt.isReady) {
         inspectAndRepairPage(instance, 4000)
@@ -3219,6 +3524,7 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
     rt.pairingPending = false;
     rt.pairingWatchdogRepairing = false;
     rt.status = 'auth_failure';
+    rt.ipInfo = null;
     setSessionAuthProgress(sessionId, 'error', `Autentikasi gagal: ${reasonText.slice(0, 120)}`, null, { broadcast: false });
     meta.lastDisconnectedAt = Date.now();
     meta.lastDisconnectReason = reasonText;
@@ -3267,6 +3573,7 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
     rt.pairingPending = false;
     rt.pairingWatchdogRepairing = false;
     rt.status = 'disconnected';
+    rt.ipInfo = null;
     meta.lastDisconnectedAt = Date.now();
     meta.lastDisconnectReason = reasonText;
     saveSessionsMetadata();
@@ -3312,6 +3619,7 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
         const type = String(msg.type || 'chat');
         const cachedEntry = profilePicCache.get(chatId);
         const callInfo = extractCallInfo(msg);
+        const linkPreview = extractMessageLinkPreview(msg);
         const ack = typeof msg.ack === 'number' ? msg.ack : msg.fromMe ? 1 : 0;
         const msgId = String((msg.id && msg.id._serialized) || `${timestamp}-${Math.random().toString(36).slice(2, 8)}`);
         const ackMeta = msg.fromMe ? recordMessageAckMeta(msgId, ack, null, timestamp) : null;
@@ -3333,7 +3641,10 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
           message: {
             id: msgId,
             chatId,
-            body: typeof msg.body === 'string' ? msg.body : '',
+            body:
+              typeof msg.body === 'string' && msg.body.trim()
+                ? msg.body
+                : (linkPreview && linkPreview.url) || '',
             fromMe: Boolean(msg.fromMe),
             timestamp,
             type,
@@ -3355,6 +3666,7 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
               ? extractWaveformSamples(msg._data && msg._data.waveform)
               : null,
             callInfo,
+            linkPreview,
           },
         });
         return;
@@ -4798,6 +5110,559 @@ app.get('/api/sessions/ping', async (_req, res) => {
   res.json(getSessionsPayload());
 });
 
+// SSRF-safe Link Preview Endpoint
+const linkPreviewCache = new Map();
+
+function isPrivateOrReservedIpv4(ip) {
+  const parts = ip.split('.').map((n) => Number.parseInt(n, 10));
+  if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function isPrivateOrReservedIp(rawIp) {
+  const ip = String(rawIp || '').trim().toLowerCase();
+  if (!ip) return true;
+  if (net.isIPv4(ip)) return isPrivateOrReservedIpv4(ip);
+  if (net.isIPv6(ip)) {
+    if (ip === '::' || ip === '::1') return true;
+    if (ip.startsWith('fe80:') || ip.startsWith('fc') || ip.startsWith('fd')) return true;
+    if (ip.startsWith('::ffff:')) {
+      const mappedV4 = ip.slice('::ffff:'.length);
+      if (net.isIPv4(mappedV4)) return isPrivateOrReservedIpv4(mappedV4);
+      const hexParts = mappedV4.split(':');
+      if (hexParts.length === 2) {
+        const hi = Number.parseInt(hexParts[0], 16);
+        const lo = Number.parseInt(hexParts[1], 16);
+        if (Number.isFinite(hi) && Number.isFinite(lo)) {
+          const v4 = `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+          return isPrivateOrReservedIpv4(v4);
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+  return true;
+}
+
+async function validateSafeExternalUrl(rawUrl) {
+  if (!rawUrl || rawUrl.length > 1500) throw new Error('URL tidak valid.');
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Hanya protokol HTTP/HTTPS yang didukung.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('URL dengan kredensial tidak diizinkan.');
+  }
+  const host = parsed.hostname.trim().toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw new Error('Host lokal atau internal tidak diizinkan.');
+  }
+  if (net.isIP(host) !== 0) {
+    if (isPrivateOrReservedIp(host)) throw new Error('Alamat IP lokal atau privat tidak diizinkan.');
+    return parsed;
+  }
+  const resolved = await dns.promises.lookup(host, { all: true });
+  if (!Array.isArray(resolved) || resolved.length === 0) throw new Error('Domain tidak ditemukan.');
+  for (const addr of resolved) {
+    if (isPrivateOrReservedIp(addr.address)) {
+      throw new Error('Domain mengarah ke alamat IP internal yang tidak diizinkan.');
+    }
+  }
+  return parsed;
+}
+
+function decodeHtmlEntities(input) {
+  return String(input || '')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_m, code) => {
+      const n = Number.parseInt(code, 10);
+      return Number.isFinite(n) && n > 0 && n < 0x10ffff ? String.fromCodePoint(n) : '';
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractHtmlMetaContent(html, keys) {
+  const metaTags = html.match(/<meta\b[^>]*>/gi) || [];
+  for (const key of keys) {
+    const target = key.toLowerCase();
+    for (const tag of metaTags) {
+      const attrMatch = tag.match(/\b(?:property|name)\s*=\s*["']([^"']+)["']/i);
+      if (!attrMatch || attrMatch[1].trim().toLowerCase() !== target) continue;
+      const contentMatch = tag.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+      const val = contentMatch ? (contentMatch[1] ?? contentMatch[2] ?? '') : '';
+      if (val.trim()) return decodeHtmlEntities(val).slice(0, 320);
+    }
+  }
+  return null;
+}
+
+app.get('/api/link-preview', async (req, res) => {
+  const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+  let validatedUrl;
+  try {
+    validatedUrl = await validateSafeExternalUrl(rawUrl);
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err && err.message ? err.message : 'URL tidak valid.' });
+    return;
+  }
+
+  const cacheKey = validatedUrl.href;
+  const cached = linkPreviewCache.get(cacheKey);
+  if (cached && Date.now() - cached.fetchedAt < 15 * 60 * 1000) {
+    res.json(cached);
+    return;
+  }
+
+  try {
+    let currentUrl = validatedUrl;
+    let finalResponse = null;
+    for (let hop = 0; hop <= 3; hop += 1) {
+      const resp = await fetch(currentUrl.href, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(4500),
+        headers: {
+          'User-Agent': 'WhatsApp/2.2412.54 N',
+          Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
+          'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+        },
+      });
+      if (resp.status >= 300 && resp.status < 400) {
+        const location = resp.headers.get('location');
+        if (!location || hop === 3) throw new Error('Terlalu banyak pengalihan URL.');
+        currentUrl = await validateSafeExternalUrl(new URL(location, currentUrl).href);
+        continue;
+      }
+      finalResponse = resp;
+      break;
+    }
+    if (!finalResponse || !finalResponse.ok) throw new Error(`HTTP ${(finalResponse && finalResponse.status) || 502}`);
+
+    const contentType = String(finalResponse.headers.get('content-type') || '').toLowerCase();
+    let title = null;
+    let description = null;
+    let imageUrl = null;
+    let siteName = null;
+
+    if (contentType.includes('text/html') || contentType.includes('application/xhtml+xml')) {
+      const reader = finalResponse.body && typeof finalResponse.body.getReader === 'function' ? finalResponse.body.getReader() : null;
+      let rawHtml = '';
+      if (reader) {
+        const decoder = new TextDecoder('utf-8', { fatal: false });
+        let totalBytes = 0;
+        const MAX_BYTES = 300 * 1024;
+        while (totalBytes < MAX_BYTES) {
+          const { done, value } = await reader.read();
+          if (done || !value) break;
+          totalBytes += value.byteLength;
+          rawHtml += decoder.decode(value, { stream: true });
+          if (rawHtml.includes('</head>')) break;
+        }
+        rawHtml += decoder.decode();
+        await reader.cancel().catch(() => {});
+      } else {
+        rawHtml = (await finalResponse.text()).slice(0, 300 * 1024);
+      }
+      title =
+        extractHtmlMetaContent(rawHtml, ['og:title', 'twitter:title']) ||
+        (() => {
+          const m = rawHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+          return m && m[1] ? decodeHtmlEntities(m[1]).slice(0, 200) : null;
+        })();
+      description = extractHtmlMetaContent(rawHtml, ['og:description', 'twitter:description', 'description']);
+      siteName = extractHtmlMetaContent(rawHtml, ['og:site_name', 'application-name']);
+      const rawImage = extractHtmlMetaContent(rawHtml, ['og:image', 'og:image:url', 'twitter:image']);
+      if (rawImage) {
+        try {
+          const resolvedImg = new URL(rawImage, currentUrl);
+          if (resolvedImg.protocol === 'http:' || resolvedImg.protocol === 'https:') imageUrl = resolvedImg.href;
+        } catch {
+          imageUrl = null;
+        }
+      }
+    }
+
+    const payload = {
+      ok: true,
+      url: currentUrl.href,
+      domain: currentUrl.hostname.replace(/^www\./i, ''),
+      title: title || currentUrl.hostname.replace(/^www\./i, ''),
+      description,
+      imageUrl,
+      siteName,
+      fetchedAt: Date.now(),
+    };
+    if (linkPreviewCache.size >= 200) {
+      const oldestKey = linkPreviewCache.keys().next().value;
+      if (oldestKey) linkPreviewCache.delete(oldestKey);
+    }
+    linkPreviewCache.set(cacheKey, payload);
+    res.json(payload);
+  } catch (err) {
+    res.json({
+      ok: false,
+      url: validatedUrl.href,
+      domain: validatedUrl.hostname.replace(/^www\./i, ''),
+      title: validatedUrl.hostname.replace(/^www\./i, ''),
+      description: null,
+      imageUrl: null,
+      siteName: null,
+      error: err && err.message ? err.message : 'Gagal mengambil pratinjau tautan.',
+    });
+  }
+});
+
+// Real OS Hardware (CPU, RAM, VGA/GPU, Local Network) & Multi-Session Bandwidth Monitor
+function readCpuTotals() {
+  const cpus = os.cpus();
+  let idle = 0;
+  let total = 0;
+  for (const cpu of cpus) {
+    const t = cpu.times;
+    idle += t.idle;
+    total += t.user + t.nice + t.sys + t.idle + t.irq;
+  }
+  return { idle, total };
+}
+
+let prevCpuTick = readCpuTotals();
+let lastCpuUsagePct = 0;
+let prevLocalNetSample = null;
+let cachedGpuAdapterName = null;
+let cachedGpuAdapterVramMb = null;
+let gpuStaticCheckedAt = 0;
+const systemMetricsHistory = [];
+let latestSystemMetricsPayload = null;
+let metricsCollectPending = false;
+
+function execCommandText(cmd, args, timeoutMs = 2000) {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout: timeoutMs }, (err, stdout) => {
+      if (err && !stdout) {
+        resolve(null);
+        return;
+      }
+      const txt = String(stdout || '').trim();
+      resolve(txt || null);
+    });
+  });
+}
+
+async function readGpuInfo() {
+  const nvOut = await execCommandText('nvidia-smi', [
+    '--query-gpu=name,utilization.gpu,memory.used,memory.total',
+    '--format=csv,noheader,nounits',
+  ]);
+  if (nvOut) {
+    const cols = (nvOut.split(/\r?\n/)[0] || '').split(',').map((s) => s.trim());
+    if (cols.length >= 4) {
+      const util = Number.parseFloat(cols[1]);
+      const memUsed = Number.parseFloat(cols[2]);
+      const memTotal = Number.parseFloat(cols[3]);
+      cachedGpuAdapterName = cols[0] || cachedGpuAdapterName;
+      if (Number.isFinite(memTotal)) cachedGpuAdapterVramMb = Math.round(memTotal);
+      return {
+        name: cols[0] || 'NVIDIA GPU',
+        utilizationPct: Number.isFinite(util) ? Math.min(100, Math.max(0, Math.round(util))) : null,
+        vramUsedMb: Number.isFinite(memUsed) ? Math.round(memUsed) : null,
+        vramTotalMb: Number.isFinite(memTotal) ? Math.round(memTotal) : null,
+        supportedLiveUsage: Number.isFinite(util),
+      };
+    }
+  }
+
+  if (process.platform === 'linux') {
+    try {
+      const drmCards = fs.existsSync('/sys/class/drm')
+        ? fs.readdirSync('/sys/class/drm').filter((d) => /^card\d+$/.test(d))
+        : [];
+      for (const card of drmCards) {
+        const busyPath = `/sys/class/drm/${card}/device/gpu_busy_percent`;
+        if (fs.existsSync(busyPath)) {
+          const pct = Number.parseFloat(fs.readFileSync(busyPath, 'utf8').trim());
+          let vramUsedMb = null;
+          let vramTotalMb = null;
+          const vUsedPath = `/sys/class/drm/${card}/device/mem_info_vram_used`;
+          const vTotPath = `/sys/class/drm/${card}/device/mem_info_vram_total`;
+          if (fs.existsSync(vUsedPath)) {
+            const b = Number.parseInt(fs.readFileSync(vUsedPath, 'utf8').trim(), 10);
+            if (Number.isFinite(b)) vramUsedMb = Math.round(b / (1024 * 1024));
+          }
+          if (fs.existsSync(vTotPath)) {
+            const b = Number.parseInt(fs.readFileSync(vTotPath, 'utf8').trim(), 10);
+            if (Number.isFinite(b)) vramTotalMb = Math.round(b / (1024 * 1024));
+          }
+          if (!cachedGpuAdapterName || Date.now() - gpuStaticCheckedAt > 300000) {
+            gpuStaticCheckedAt = Date.now();
+            const lspci = await execCommandText('sh', ['-c', 'lspci | grep -iE "vga|3d|display" | head -n 1']);
+            if (lspci) cachedGpuAdapterName = lspci.replace(/^[^:]+:\s*(?:VGA compatible controller|3D controller|Display controller):\s*/i, '').trim();
+          }
+          return {
+            name: cachedGpuAdapterName || `Linux DRM (${card})`,
+            utilizationPct: Number.isFinite(pct) ? Math.min(100, Math.max(0, Math.round(pct))) : null,
+            vramUsedMb,
+            vramTotalMb,
+            supportedLiveUsage: Number.isFinite(pct),
+          };
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (!cachedGpuAdapterName || Date.now() - gpuStaticCheckedAt > 300000) {
+    gpuStaticCheckedAt = Date.now();
+    if (process.platform === 'win32') {
+      const wmic = await execCommandText('wmic', ['path', 'win32_VideoController', 'get', 'Name,AdapterRAM', '/format:csv']);
+      if (wmic) {
+        const lines = wmic.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('Node,'));
+        for (const line of lines) {
+          const parts = line.split(',');
+          if (parts.length >= 3 && parts[2]) {
+            const ramBytes = Number.parseInt(parts[1], 10);
+            cachedGpuAdapterName = parts[2].trim();
+            cachedGpuAdapterVramMb = Number.isFinite(ramBytes) && ramBytes > 0 ? Math.round(ramBytes / (1024 * 1024)) : null;
+            break;
+          }
+        }
+      }
+    } else if (process.platform === 'darwin') {
+      const sp = await execCommandText('system_profiler', ['SPDisplaysDataType'], 3000);
+      if (sp) {
+        const m = sp.match(/Chipset Model:\s*(.+)/i);
+        if (m && m[1]) cachedGpuAdapterName = m[1].trim();
+        const vm = sp.match(/VRAM(?:\s*\([^)]+\))?:\s*(\d+)\s*(MB|GB)/i);
+        if (vm) {
+          const val = Number.parseInt(vm[1], 10);
+          cachedGpuAdapterVramMb = vm[2].toUpperCase() === 'GB' ? val * 1024 : val;
+        }
+      }
+    } else {
+      const lspci = await execCommandText('sh', ['-c', 'lspci | grep -iE "vga|3d|display" | head -n 1']);
+      if (lspci) cachedGpuAdapterName = lspci.replace(/^[^:]+:\s*(?:VGA compatible controller|3D controller|Display controller):\s*/i, '').trim();
+    }
+    if (!cachedGpuAdapterName) cachedGpuAdapterName = 'Virtual / Headless Display Adapter';
+  }
+
+  return {
+    name: cachedGpuAdapterName,
+    utilizationPct: null,
+    vramUsedMb: null,
+    vramTotalMb: cachedGpuAdapterVramMb,
+    supportedLiveUsage: false,
+  };
+}
+
+async function readLocalNetworkBytes() {
+  if (process.platform === 'linux') {
+    try {
+      const raw = fs.readFileSync('/proc/net/dev', 'utf8');
+      let rxBytes = 0;
+      let txBytes = 0;
+      for (const line of raw.split(/\r?\n/)) {
+        const colonIdx = line.indexOf(':');
+        if (colonIdx === -1) continue;
+        const iface = line.slice(0, colonIdx).trim();
+        if (!iface || iface === 'lo') continue;
+        const nums = line.slice(colonIdx + 1).trim().split(/\s+/);
+        if (nums.length >= 9) {
+          const r = Number.parseInt(nums[0], 10);
+          const t = Number.parseInt(nums[8], 10);
+          if (Number.isFinite(r)) rxBytes += r;
+          if (Number.isFinite(t)) txBytes += t;
+        }
+      }
+      return { rxBytes, txBytes };
+    } catch {
+      return { rxBytes: 0, txBytes: 0 };
+    }
+  }
+  if (process.platform === 'win32') {
+    const out = await execCommandText('netstat', ['-e']);
+    if (out) {
+      const line = out.split(/\r?\n/).find((l) => /^\s*Bytes/i.test(l));
+      if (line) {
+        const nums = line.trim().split(/\s+/);
+        const r = Number.parseInt(nums[1] || '0', 10);
+        const t = Number.parseInt(nums[2] || '0', 10);
+        return { rxBytes: Number.isFinite(r) ? r : 0, txBytes: Number.isFinite(t) ? t : 0 };
+      }
+    }
+    return { rxBytes: 0, txBytes: 0 };
+  }
+  if (process.platform === 'darwin') {
+    const out = await execCommandText('netstat', ['-ib']);
+    if (out) {
+      let rxBytes = 0;
+      let txBytes = 0;
+      const seen = new Set();
+      for (const line of out.split(/\r?\n/)) {
+        if (!line.includes('<Link#')) continue;
+        const cols = line.trim().split(/\s+/);
+        const iface = cols[0];
+        if (!iface || iface === 'lo0' || seen.has(iface)) continue;
+        seen.add(iface);
+        const r = Number.parseInt(cols[6] || '0', 10);
+        const t = Number.parseInt(cols[9] || '0', 10);
+        if (Number.isFinite(r)) rxBytes += r;
+        if (Number.isFinite(t)) txBytes += t;
+      }
+      return { rxBytes, txBytes };
+    }
+  }
+  return { rxBytes: 0, txBytes: 0 };
+}
+
+function getActiveLocalInterfaces() {
+  const ifaces = os.networkInterfaces();
+  const list = [];
+  for (const [name, entries] of Object.entries(ifaces)) {
+    if (!entries) continue;
+    for (const e of entries) {
+      if (e.family === 'IPv4' && !e.internal) list.push({ name, address: e.address });
+    }
+  }
+  return list;
+}
+
+async function collectSystemMetricsSnapshot() {
+  if (metricsCollectPending) return latestSystemMetricsPayload;
+  metricsCollectPending = true;
+  try {
+    const now = Date.now();
+    const curCpu = readCpuTotals();
+    const totalDiff = curCpu.total - prevCpuTick.total;
+    const idleDiff = curCpu.idle - prevCpuTick.idle;
+    if (totalDiff > 0) {
+      lastCpuUsagePct = Math.min(100, Math.max(0, Math.round(((totalDiff - idleDiff) / totalDiff) * 1000) / 10));
+    }
+    prevCpuTick = curCpu;
+
+    const cpus = os.cpus();
+    const totalMem = os.totalmem();
+    const freeMem = os.freemem();
+    const usedMem = Math.max(0, totalMem - freeMem);
+    const ramPct = totalMem > 0 ? Math.min(100, Math.max(0, Math.round((usedMem / totalMem) * 1000) / 10)) : 0;
+
+    const [gpuInfo, localBytes] = await Promise.all([readGpuInfo(), readLocalNetworkBytes()]);
+
+    let localRxBps = 0;
+    let localTxBps = 0;
+    if (prevLocalNetSample && now > prevLocalNetSample.ts) {
+      const dtSec = (now - prevLocalNetSample.ts) / 1000;
+      if (dtSec > 0.1) {
+        localRxBps = Math.max(0, Math.round((localBytes.rxBytes - prevLocalNetSample.rxBytes) / dtSec));
+        localTxBps = Math.max(0, Math.round((localBytes.txBytes - prevLocalNetSample.txBytes) / dtSec));
+      }
+    }
+    prevLocalNetSample = { rxBytes: localBytes.rxBytes, txBytes: localBytes.txBytes, ts: now };
+
+    let totalWaRxBytes = 0;
+    let totalWaTxBytes = 0;
+    let totalWaRxBps = 0;
+    let totalWaTxBps = 0;
+    const perSessionBandwidth = SESSION_IDS.map((sid) => {
+      const rt = sessionRuntimes.get(sid);
+      const meta = sessionMetaMap.get(sid);
+      const pCfg = sanitizeProxyConfig(meta && meta.proxyConfig);
+      if (rt.lastBwSampleAt > 0 && now > rt.lastBwSampleAt) {
+        const dtSec = (now - rt.lastBwSampleAt) / 1000;
+        if (dtSec > 0.1) {
+          rt.rxBps = Math.max(0, Math.round((rt.rxBytes - rt.lastBwRxBytes) / dtSec));
+          rt.txBps = Math.max(0, Math.round((rt.txBytes - rt.lastBwTxBytes) / dtSec));
+        }
+      }
+      rt.lastBwRxBytes = rt.rxBytes;
+      rt.lastBwTxBytes = rt.txBytes;
+      rt.lastBwSampleAt = now;
+      totalWaRxBytes += rt.rxBytes;
+      totalWaTxBytes += rt.txBytes;
+      totalWaRxBps += rt.rxBps;
+      totalWaTxBps += rt.txBps;
+      return {
+        sessionId: sid,
+        label: meta.label,
+        status: rt.isReady ? 'ready' : rt.status,
+        viaProxy: Boolean(pCfg.protocol !== 'direct' && pCfg.host && pCfg.port),
+        proxyProtocol: pCfg.protocol,
+        publicIp: rt.ipInfo ? rt.ipInfo.publicIp : null,
+        countryCode: rt.ipInfo ? rt.ipInfo.countryCode : null,
+        rxBytes: rt.rxBytes,
+        txBytes: rt.txBytes,
+        rxBps: rt.rxBps,
+        txBps: rt.txBps,
+      };
+    });
+
+    systemMetricsHistory.push({
+      ts: now,
+      cpuPct: lastCpuUsagePct,
+      ramPct,
+      gpuPct: gpuInfo.utilizationPct,
+      localRxBps,
+      localTxBps,
+      waRxBps: totalWaRxBps,
+      waTxBps: totalWaTxBps,
+    });
+    if (systemMetricsHistory.length > 60) systemMetricsHistory.shift();
+
+    latestSystemMetricsPayload = {
+      ts: now,
+      platform: process.platform,
+      cpu: {
+        usagePct: lastCpuUsagePct,
+        cores: cpus.length,
+        model: (cpus[0] && cpus[0].model) || 'CPU',
+        loadAvg1m: Math.round((os.loadavg()[0] || 0) * 100) / 100,
+      },
+      memory: {
+        usedBytes: usedMem,
+        totalBytes: totalMem,
+        usagePct: ramPct,
+        processRssBytes: process.memoryUsage().rss,
+      },
+      gpu: gpuInfo,
+      localNetwork: {
+        rxBps: localRxBps,
+        txBps: localTxBps,
+        totalRxBytes: localBytes.rxBytes,
+        totalTxBytes: localBytes.txBytes,
+        interfaces: getActiveLocalInterfaces(),
+      },
+      bandwidth: {
+        totalRxBytes: totalWaRxBytes,
+        totalTxBytes: totalWaTxBytes,
+        totalRxBps: totalWaRxBps,
+        totalTxBps: totalWaTxBps,
+        sessions: perSessionBandwidth,
+      },
+      history: systemMetricsHistory.slice(),
+    };
+    return latestSystemMetricsPayload;
+  } finally {
+    metricsCollectPending = false;
+  }
+}
+
+app.get('/api/system/metrics', async (_req, res) => {
+  const payload = await collectSystemMetricsSnapshot();
+  res.json(payload);
+});
+
 app.get('/api/contacts', async (req, res) => {
   const rawSession = typeof req.query.session === 'string' ? req.query.session : activeSessionId;
   const targetSessionId = isValidSessionId(rawSession) ? rawSession : activeSessionId;
@@ -5375,6 +6240,50 @@ io.on('connection', (socket) => {
     meta.label = rawLabel;
     saveSessionsMetadata();
     broadcastSessionsUpdate();
+  });
+
+  socket.on('set_session_proxy', async (payload = {}) => {
+    if (!isValidSessionId(payload.sessionId)) {
+      socket.emit('scan_status', { status: 'error', message: 'ID sesi tidak valid.' });
+      return;
+    }
+    const targetId = payload.sessionId;
+    const meta = sessionMetaMap.get(targetId);
+    const rt = sessionRuntimes.get(targetId);
+    if (!meta || !rt) return;
+    const prevCfg = sanitizeProxyConfig(meta.proxyConfig);
+    const nextCfg = sanitizeProxyConfig({
+      protocol: payload.protocol,
+      host: payload.host,
+      port: payload.port,
+      username: payload.username,
+      password:
+        payload.protocol === 'direct' || payload.clearPassword
+          ? ''
+          : typeof payload.password === 'string' && payload.password.length > 0
+            ? payload.password
+            : prevCfg.password,
+    });
+    if (nextCfg.protocol !== 'direct' && (!nextCfg.host || !nextCfg.port)) {
+      socket.emit('scan_status', {
+        status: 'error',
+        message: `Konfigurasi proxy ${meta.label} tidak lengkap: isi Host dan Port terlebih dahulu.`,
+      });
+      return;
+    }
+    meta.proxyConfig = nextCfg;
+    rt.ipInfo = null;
+    saveSessionsMetadata();
+    broadcastSessionsUpdate();
+
+    if (payload.connect === true) {
+      await initializeSessionClient(targetId, { forceRestart: true, priority: true });
+    }
+  });
+
+  socket.on('check_session_ip', async (payload = {}) => {
+    if (!isValidSessionId(payload.sessionId)) return;
+    await checkSessionPublicIp(payload.sessionId, { broadcast: true });
   });
 
   socket.on('request_session_pairing_code', async (payload = {}) => {
@@ -6122,6 +7031,17 @@ io.on('connection', (socket) => {
       rawMessages.sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
       const messages = await Promise.all(rawMessages.map((m) => serializeMessage(m, chatId)));
       await enrichVideoThumbnails(messages);
+      if (!chatSummary.lastMessagePreview && rawMessages.length > 0) {
+        const newestRaw = rawMessages[rawMessages.length - 1];
+        const newestSerialized = messages[messages.length - 1];
+        chatSummary.lastMessagePreview =
+          getMessagePreviewText(newestRaw) ||
+          (newestSerialized && newestSerialized.linkPreview && newestSerialized.linkPreview.url) ||
+          (newestSerialized && newestSerialized.body) ||
+          '';
+        chatSummary.lastMessageId = (newestSerialized && newestSerialized.id) || chatSummary.lastMessageId;
+        chatSummary.timestamp = Math.max(chatSummary.timestamp || 0, (newestSerialized && newestSerialized.timestamp) || 0);
+      }
       const newestOutgoingRaw = [...rawMessages].reverse().find((m) => m.fromMe);
       if (newestOutgoingRaw) {
         const infoRes = await extractMetaFromMsgInfo(newestOutgoingRaw);
@@ -6634,7 +7554,7 @@ io.on('connection', (socket) => {
       const sentRaw = await client.sendMessage(chatId, text, options);
       const sentMsg = sentRaw && typeof sentRaw === 'object'
         ? await serializeMessage(sentRaw, chatId)
-        : { id: `local-${Date.now()}`, chatId, body: text, fromMe: true, timestamp: Math.floor(Date.now() / 1000), type: 'chat', ack: 1, hasMedia: false, senderName: '', senderPhone: '', quotedBody: null, quotedId: quotedMessageId || null, filename: null, callInfo: null };
+        : { id: `local-${Date.now()}`, chatId, body: text, fromMe: true, timestamp: Math.floor(Date.now() / 1000), type: 'chat', ack: 1, hasMedia: false, senderName: '', senderPhone: '', quotedBody: null, quotedId: quotedMessageId || null, filename: null, callInfo: null, linkPreview: extractMessageLinkPreview({ body: text }) };
       socket.emit('inbox_message_sent', { chatId, message: sentMsg });
     } catch (err) {
       socket.emit('inbox_send_error', { chatId, message: `Gagal mengirim balasan: ${err.message}` });
@@ -6805,6 +7725,12 @@ io.on('connection', (socket) => {
     meta.lastConnectedAt = null;
     meta.lastDisconnectedAt = Date.now();
     meta.lastDisconnectReason = 'Dihapus oleh pengguna';
+    meta.proxyConfig = { protocol: 'direct', host: '', port: null, username: '', password: '' };
+    rt.ipInfo = null;
+    rt.rxBytes = 0;
+    rt.txBytes = 0;
+    rt.rxBps = 0;
+    rt.txBps = 0;
     saveSessionsMetadata();
     if (sessionId === activeSessionId) {
       syncActiveSessionPointers();
@@ -6905,6 +7831,18 @@ io.on('connection', (socket) => {
 app.get('/', (_req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
+
+void collectSystemMetricsSnapshot();
+const systemMetricsInterval = setInterval(() => {
+  if (io.engine.clientsCount > 0) {
+    collectSystemMetricsSnapshot()
+      .then((payload) => {
+        if (payload) io.emit('system_metrics', payload);
+      })
+      .catch(() => {});
+  }
+}, 2000);
+if (typeof systemMetricsInterval.unref === 'function') systemMetricsInterval.unref();
 
 // Pengukuran ping/latency per sesi engine tiap 15 detik
 const pingInterval = setInterval(() => {

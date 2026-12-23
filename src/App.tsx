@@ -10,9 +10,11 @@ import {
 } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import {
+  Activity,
   AlertCircle,
   AlertTriangle,
   ArrowRight,
+  ArrowUpDown,
   Bell,
   Check,
   CheckCheck,
@@ -21,22 +23,27 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Cpu,
   Download,
   ExternalLink,
   FileCode2,
   FileText,
   Film,
+  HardDrive,
   Image as ImageIcon,
   Info,
   Layers,
+  Link2,
   Loader2,
   LogOut,
   Menu,
   MessageSquare,
   MessageSquarePlus,
   Mic,
+  Monitor,
   MonitorDown,
   Moon,
+  Network,
   PackageCheck,
   Palette,
   Paperclip,
@@ -55,6 +62,7 @@ import {
   Search,
   Send,
   Server,
+  Shield,
   Smartphone,
   Smile,
   Square,
@@ -115,6 +123,37 @@ type SessionAuthStage =
   | 'ready'
   | 'error';
 
+type ProxyProtocol = 'direct' | 'http' | 'https' | 'socks4' | 'socks5';
+
+interface SessionProxyConfigSnapshot {
+  protocol: ProxyProtocol;
+  host: string;
+  port: number | null;
+  username: string;
+  hasPassword: boolean;
+  enabled: boolean;
+}
+
+interface SessionGeoInfo {
+  publicIp: string | null;
+  countryCode: string | null;
+  countryName: string | null;
+  city: string | null;
+  region: string | null;
+  isp: string | null;
+  checkedAt: number | null;
+  viaProxy: boolean;
+  proxyProtocol: ProxyProtocol;
+  error: string | null;
+}
+
+interface SessionBandwidthSnapshot {
+  rxBytes: number;
+  txBytes: number;
+  rxBps: number;
+  txBps: number;
+}
+
 interface SessionSnapshot {
   id: string;
   slot: number;
@@ -141,6 +180,71 @@ interface SessionSnapshot {
   pairingLoading?: boolean;
   latencyMs?: number | null;
   pingCheckedAt?: number | null;
+  proxyConfig?: SessionProxyConfigSnapshot;
+  ipInfo?: SessionGeoInfo | null;
+  bandwidth?: SessionBandwidthSnapshot;
+}
+
+interface SystemMetricHistoryPoint {
+  ts: number;
+  cpuPct: number;
+  ramPct: number;
+  gpuPct: number | null;
+  localRxBps: number;
+  localTxBps: number;
+  waRxBps: number;
+  waTxBps: number;
+}
+
+interface SystemMetricsPayload {
+  ts: number;
+  platform: string;
+  cpu: {
+    usagePct: number;
+    cores: number;
+    model: string;
+    loadAvg1m: number;
+  };
+  memory: {
+    usedBytes: number;
+    totalBytes: number;
+    usagePct: number;
+    processRssBytes: number;
+  };
+  gpu: {
+    name: string;
+    utilizationPct: number | null;
+    vramUsedMb: number | null;
+    vramTotalMb: number | null;
+    supportedLiveUsage: boolean;
+  };
+  localNetwork: {
+    rxBps: number;
+    txBps: number;
+    totalRxBytes: number;
+    totalTxBytes: number;
+    interfaces: Array<{ name: string; address: string }>;
+  };
+  bandwidth: {
+    totalRxBytes: number;
+    totalTxBytes: number;
+    totalRxBps: number;
+    totalTxBps: number;
+    sessions: Array<{
+      sessionId: string;
+      label: string;
+      status: string;
+      viaProxy: boolean;
+      proxyProtocol: ProxyProtocol;
+      publicIp: string | null;
+      countryCode: string | null;
+      rxBytes: number;
+      txBytes: number;
+      rxBps: number;
+      txBps: number;
+    }>;
+  };
+  history: SystemMetricHistoryPoint[];
 }
 
 interface FailoverNotice {
@@ -399,6 +503,17 @@ function getBusinessOpenState(hours: ParsedBusinessHours): {
   return { todayKey, isOpenNow: openNow, is24h: false, isAppointment: false, todaySummary };
 }
 
+interface MessageLinkPreview {
+  url: string;
+  domain: string;
+  title: string | null;
+  description: string | null;
+  thumbnailUrl?: string | null;
+  imageUrl?: string | null;
+  siteName?: string | null;
+  loading?: boolean;
+}
+
 interface InboxMessage {
   id: string;
   chatId: string;
@@ -418,6 +533,7 @@ interface InboxMessage {
   durationSec?: number | null;
   waveform?: number[] | null;
   callInfo?: InboxCallInfo | null;
+  linkPreview?: MessageLinkPreview | null;
 }
 
 interface InboxMediaItem {
@@ -445,6 +561,126 @@ function getSafePreviewUrl(url: unknown, allowDataImage = false): string | null 
     }
   }
   return getSafeExternalUrl(url);
+}
+
+function countryCodeToFlag(code?: string | null): string {
+  const cc = typeof code === 'string' ? code.trim().toUpperCase() : '';
+  if (!/^[A-Z]{2}$/.test(cc)) return '🌐';
+  const cp1 = 0x1f1e6 + (cc.charCodeAt(0) - 65);
+  const cp2 = 0x1f1e6 + (cc.charCodeAt(1) - 65);
+  return String.fromCodePoint(cp1, cp2);
+}
+
+function formatBytesShort(bytes: number): string {
+  const n = Number(bytes || 0);
+  if (!Number.isFinite(n) || n <= 0) return '0 B';
+  if (n < 1024) return `${Math.round(n)} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatRateShort(bps: number): string {
+  const n = Number(bps || 0);
+  if (!Number.isFinite(n) || n <= 0) return '0 B/s';
+  if (n < 1024) return `${Math.round(n)} B/s`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB/s`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB/s`;
+}
+
+function extractFirstUrlFromText(text?: string | null): string | null {
+  if (!text || typeof text !== 'string') return null;
+  const m = text.match(/https?:\/\/[^\s<>"'`]+/i);
+  if (!m) return null;
+  const cleaned = m[0].replace(/[),.!?;:'"\]]+$/, '');
+  return getSafeExternalUrl(cleaned);
+}
+
+function renderTextWithClickableLinks(text: string) {
+  const urlRegex = /(https?:\/\/[^\s<>"'`]+)/gi;
+  const parts = text.split(urlRegex);
+  return parts.map((part, idx) => {
+    if (/^https?:\/\//i.test(part)) {
+      const trailingMatch = part.match(/([),.!?;:'"\]]+)$/);
+      const trailing = trailingMatch ? trailingMatch[1] : '';
+      const rawUrl = trailing ? part.slice(0, -trailing.length) : part;
+      const safeHref = getSafeExternalUrl(rawUrl);
+      if (safeHref) {
+        return (
+          <span key={`lnk-${idx}`}>
+            <a
+              href={safeHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#53bdeb] underline decoration-[#53bdeb]/50 underline-offset-2 hover:text-[#7cd3f7] hover:decoration-[#7cd3f7] break-all"
+            >
+              {rawUrl}
+            </a>
+            {trailing}
+          </span>
+        );
+      }
+    }
+    return <span key={`txt-${idx}`}>{part}</span>;
+  });
+}
+
+function MetricSparklineChart({
+  primaryValues,
+  primaryColor,
+  secondaryValues,
+  secondaryColor,
+  maxFixed,
+}: {
+  primaryValues: number[];
+  primaryColor: string;
+  secondaryValues?: number[];
+  secondaryColor?: string;
+  maxFixed?: number;
+}) {
+  const w = 280;
+  const h = 76;
+  const padY = 6;
+  const allVals = [...primaryValues, ...(secondaryValues || [])].filter((v) => Number.isFinite(v));
+  const maxVal = maxFixed ?? Math.max(10, ...allVals);
+  const buildPath = (vals: number[]) => {
+    if (vals.length === 0) return '';
+    if (vals.length === 1) {
+      const y = h - padY - (Math.min(maxVal, Math.max(0, vals[0])) / maxVal) * (h - padY * 2);
+      return `M 0 ${y.toFixed(1)} L ${w} ${y.toFixed(1)}`;
+    }
+    return vals
+      .map((val, i) => {
+        const x = (i / (vals.length - 1)) * w;
+        const clamped = Math.min(maxVal, Math.max(0, val));
+        const y = h - padY - (clamped / maxVal) * (h - padY * 2);
+        return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+      })
+      .join(' ');
+  };
+
+  const pLine = buildPath(primaryValues);
+  const pArea = pLine ? `${pLine} L ${w} ${h} L 0 ${h} Z` : '';
+  const sLine = secondaryValues && secondaryValues.length > 0 ? buildPath(secondaryValues) : '';
+
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${h}`}
+      preserveAspectRatio="none"
+      className="h-[72px] w-full overflow-visible rounded-lg border border-[#143d20] bg-[#020804]"
+    >
+      <line x1="0" y1={h * 0.25} x2={w} y2={h * 0.25} stroke="#143d20" strokeDasharray="3 3" strokeWidth="1" />
+      <line x1="0" y1={h * 0.5} x2={w} y2={h * 0.5} stroke="#143d20" strokeDasharray="3 3" strokeWidth="1" />
+      <line x1="0" y1={h * 0.75} x2={w} y2={h * 0.75} stroke="#143d20" strokeDasharray="3 3" strokeWidth="1" />
+      {pArea && <path d={pArea} fill={primaryColor} fillOpacity="0.16" />}
+      {sLine && secondaryColor && (
+        <path d={sLine} fill="none" stroke={secondaryColor} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+      )}
+      {pLine && (
+        <path d={pLine} fill="none" stroke={primaryColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      )}
+    </svg>
+  );
 }
 
 function formatChatTimestamp(unixSec: number): string {
@@ -1021,6 +1257,23 @@ export default function App() {
   const [openSessionDropdownId, setOpenSessionDropdownId] = useState<string | null>(null);
   const [contactsExportLoading, setContactsExportLoading] = useState(false);
   const [sessionsNotice, setSessionsNotice] = useState<Notice | null>(null);
+  const [proxyOpenMap, setProxyOpenMap] = useState<Record<string, boolean>>({});
+  const [proxyDraftMap, setProxyDraftMap] = useState<
+    Record<
+      string,
+      {
+        protocol: ProxyProtocol;
+        host: string;
+        port: string;
+        username: string;
+        password: string;
+      }
+    >
+  >({});
+  const [ipCheckingMap, setIpCheckingMap] = useState<Record<string, boolean>>({});
+  const [systemMetrics, setSystemMetrics] = useState<SystemMetricsPayload | null>(null);
+  const [linkPreviewCache, setLinkPreviewCache] = useState<Record<string, MessageLinkPreview>>({});
+  const linkPreviewInFlightRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (generalNotice?.text) pushToast(generalNotice.type, generalNotice.text);
@@ -1563,8 +1816,15 @@ export default function App() {
           }
         }
         setPingRefreshing(false);
+        setIpCheckingMap({});
       },
     );
+
+    socket.on('system_metrics', (payload: SystemMetricsPayload) => {
+      if (payload && typeof payload === 'object') {
+        setSystemMetrics(payload);
+      }
+    });
 
     socket.on(
       'saved_contacts_result',
@@ -2330,6 +2590,7 @@ export default function App() {
         if (!existing) return prev;
         const preview =
           msg.body ||
+          msg.linkPreview?.url ||
           (msg.type === 'image'
             ? '[Foto]'
             : msg.type === 'video'
@@ -2507,7 +2768,11 @@ export default function App() {
           ...safeChat,
           unreadCount: nextUnread,
           timestamp: Math.max(existing?.timestamp ?? 0, safeChat.timestamp, msg.timestamp),
-          lastMessagePreview: safeChat.lastMessagePreview || msg.body || (msg.hasMedia ? '[Media]' : ''),
+          lastMessagePreview:
+            safeChat.lastMessagePreview ||
+            msg.body ||
+            msg.linkPreview?.url ||
+            (msg.hasMedia ? '[Media]' : ''),
           lastMessageFromMe: msg.fromMe,
           lastMessageAck: msg.fromMe ? (msg.ack ?? safeChat.lastMessageAck ?? 1) : null,
         };
@@ -2530,16 +2795,87 @@ export default function App() {
     };
   }, [backendUrl]);
 
-  // Load fixed files metadata when opening fixes page
+  // Lazy-fetch link metadata (/api/link-preview) for messages with HTTP/HTTPS links missing rich preview fields
+  useEffect(() => {
+    if (activePage !== 'inbox' || inboxMessages.length === 0) return;
+    const baseApi = (backendUrl || '').replace(/\/+$/, '');
+    const candidates = inboxMessages
+      .map((m) => m.linkPreview?.url || extractFirstUrlFromText(m.body))
+      .filter((u): u is string => Boolean(u));
+    const uniqueUrls = Array.from(new Set(candidates)).slice(-12);
+    for (const url of uniqueUrls) {
+      if (linkPreviewCache[url] || linkPreviewInFlightRef.current.has(url)) continue;
+      linkPreviewInFlightRef.current.add(url);
+      setLinkPreviewCache((prev) => ({
+        ...prev,
+        [url]: {
+          url,
+          domain: (() => {
+            try {
+              return new URL(url).hostname.replace(/^www\./i, '');
+            } catch {
+              return '';
+            }
+          })(),
+          title: null,
+          description: null,
+          loading: true,
+        },
+      }));
+      fetch(`${baseApi}/api/link-preview?url=${encodeURIComponent(url)}`)
+        .then((r) => r.json())
+        .then((data) => {
+          setLinkPreviewCache((prev) => ({
+            ...prev,
+            [url]: {
+              url: data?.url || url,
+              domain: data?.domain || prev[url]?.domain || '',
+              title: data?.title || null,
+              description: data?.description || null,
+              imageUrl: getSafeExternalUrl(data?.imageUrl),
+              siteName: data?.siteName || null,
+              loading: false,
+            },
+          }));
+        })
+        .catch(() => {
+          setLinkPreviewCache((prev) => ({
+            ...prev,
+            [url]: {
+              ...prev[url],
+              loading: false,
+            },
+          }));
+        })
+        .finally(() => {
+          linkPreviewInFlightRef.current.delete(url);
+        });
+    }
+  }, [activePage, inboxMessages, backendUrl, linkPreviewCache]);
+
+  // Load fixed files metadata & initial system hardware metrics when opening fixes page
   useEffect(() => {
     if (activePage !== 'fixes') return;
+    const baseApi = (backendUrl || '').replace(/\/+$/, '');
     fetch('/api/fixed-files')
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data.files)) setFixedFiles(data.files);
       })
       .catch(() => setFixedFiles([]));
-  }, [activePage]);
+
+    const pullMetrics = () => {
+      fetch(`${baseApi}/api/system/metrics`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data && typeof data === 'object') setSystemMetrics(data as SystemMetricsPayload);
+        })
+        .catch(() => {});
+    };
+    pullMetrics();
+    const timer = window.setInterval(pullMetrics, 3000);
+    return () => window.clearInterval(timer);
+  }, [activePage, backendUrl]);
 
   useEffect(() => {
     if (activePage !== 'fixes') return;
@@ -2840,6 +3176,61 @@ export default function App() {
     setSessionLabelDraft('');
   };
 
+  const getProxyDraft = (s: SessionSnapshot) => {
+    const existing = proxyDraftMap[s.id];
+    if (existing) return existing;
+    return {
+      protocol: (s.proxyConfig?.protocol || 'direct') as ProxyProtocol,
+      host: s.proxyConfig?.host || '',
+      port: s.proxyConfig?.port ? String(s.proxyConfig.port) : '',
+      username: s.proxyConfig?.username || '',
+      password: '',
+    };
+  };
+
+  const handleSaveSessionProxy = (s: SessionSnapshot, connectAfterSave: boolean) => {
+    if (!socketRef.current || !isSocketConnected) {
+      setSessionsNotice({ type: 'error', text: 'Belum terhubung ke server Socket.IO.' });
+      return;
+    }
+    const draft = getProxyDraft(s);
+    const portNum = Number.parseInt(draft.port, 10);
+    if (draft.protocol !== 'direct' && (!draft.host.trim() || !Number.isInteger(portNum) || portNum < 1 || portNum > 65535)) {
+      setSessionsNotice({
+        type: 'error',
+        text: `Isi Host dan Port (1–65535) yang valid untuk proxy ${s.label}.`,
+      });
+      return;
+    }
+    socketRef.current.emit('set_session_proxy', {
+      sessionId: s.id,
+      protocol: draft.protocol,
+      host: draft.host.trim(),
+      port: Number.isInteger(portNum) ? portNum : null,
+      username: draft.username.trim(),
+      password: draft.password,
+      clearPassword: draft.protocol === 'direct',
+      connect: connectAfterSave,
+    });
+    setProxyOpenMap((prev) => ({ ...prev, [s.id]: false }));
+    setSessionsNotice({
+      type: 'success',
+      text:
+        draft.protocol === 'direct'
+          ? `${s.label} disetel ke koneksi Direct (tanpa proxy).`
+          : `${s.label} disetel ke ${draft.protocol.toUpperCase()} (${draft.host.trim()}:${portNum})${connectAfterSave ? ' & mulai menghubungkan...' : '.'}`,
+    });
+  };
+
+  const handleCheckSessionIp = (sessionId: string) => {
+    if (!socketRef.current || !isSocketConnected) return;
+    setIpCheckingMap((prev) => ({ ...prev, [sessionId]: true }));
+    socketRef.current.emit('check_session_ip', { sessionId });
+    window.setTimeout(() => {
+      setIpCheckingMap((prev) => ({ ...prev, [sessionId]: false }));
+    }, 9000);
+  };
+
   const hasAnyActivePairingClock =
     pairingLoading ||
     Boolean(pairingCode) ||
@@ -3040,35 +3431,43 @@ export default function App() {
               onClick={() => setOpenSessionDropdownId(isOpen ? null : selectId)}
               className="matrix-input flex min-w-[235px] max-w-[320px] items-center justify-between gap-2.5 rounded-lg px-3 py-1.5 text-left text-xs font-semibold text-[#ecfdf5] disabled:opacity-50"
             >
-              <span className="flex min-w-0 items-center gap-2">
-                <span
-                  className={`h-2.5 w-2.5 shrink-0 rounded-full ${currentInfo.dot}`}
-                  aria-hidden="true"
-                />
-                <span className="truncate">
-                  {currentItem.label}
-                  {currentItem.phoneDigits ? ` · +${currentItem.phoneDigits}` : ''}
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${currentInfo.dot}`}
+                    aria-hidden="true"
+                  />
+                  <span className="text-sm leading-none" title={currentItem.ipInfo?.countryName || currentItem.ipInfo?.publicIp || t.sessionIpUnknown}>
+                    {countryCodeToFlag(currentItem.ipInfo?.countryCode)}
+                  </span>
+                  <span className="truncate">
+                    {currentItem.label}
+                    {currentItem.phoneDigits ? ` · +${currentItem.phoneDigits}` : ''}
+                  </span>
+                  {currentItem.proxyConfig?.enabled && (
+                    <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-300">
+                      {currentItem.proxyConfig.protocol}
+                    </span>
+                  )}
                 </span>
-              </span>
-              <span className="flex shrink-0 items-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1 text-[10.5px] font-mono font-semibold tabular-nums ${currentPing.tone}`}
-                  title={currentPing.title}
-                >
-                  <Wifi className="h-3 w-3" />
-                  {currentPing.text}
+                <span className="flex shrink-0 items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1 text-[10.5px] font-mono font-semibold tabular-nums ${currentPing.tone}`}
+                    title={currentPing.title}
+                  >
+                    <Wifi className="h-3 w-3" />
+                    {currentPing.text}
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 text-[#86efac] transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                  />
                 </span>
-                <ChevronDown
-                  className={`h-3.5 w-3.5 text-[#86efac] transition-transform ${isOpen ? 'rotate-180' : ''}`}
-                />
-              </span>
-            </button>
+              </button>
 
             {isOpen && (
               <div
                 role="listbox"
                 aria-labelledby={selectId}
-                className="absolute right-0 z-50 mt-1.5 w-[310px] max-w-[90vw] overflow-hidden rounded-xl border border-[#1e5c31] bg-[#040c06] shadow-[0_14px_38px_rgba(0,0,0,0.68)]"
+                className="absolute right-0 z-50 mt-1.5 w-[335px] max-w-[92vw] overflow-hidden rounded-xl border border-[#1e5c31] bg-[#040c06] shadow-[0_14px_38px_rgba(0,0,0,0.68)]"
               >
                 <div className="flex items-center justify-between border-b border-[#184a27] px-3 py-2 text-[10.5px] text-[#86efac]">
                   <span className="font-semibold">Pilih Sesi (Ping 8.8.8.8)</span>
@@ -3090,6 +3489,7 @@ export default function App() {
                     const info = getSessionStatusInfo(s);
                     const ping = getPingBadgeInfo(s);
                     const selected = s.id === activeSessionId;
+                    const flag = countryCodeToFlag(s.ipInfo?.countryCode);
                     return (
                       <button
                         key={s.id}
@@ -3111,13 +3511,30 @@ export default function App() {
                             className={`h-2.5 w-2.5 shrink-0 rounded-full ${info.dot}`}
                             aria-hidden="true"
                           />
+                          <span className="text-base leading-none shrink-0" title={s.ipInfo?.countryName || ''}>
+                            {flag}
+                          </span>
                           <span className="min-w-0">
-                            <span className="block truncate font-semibold">
-                              {s.label}
-                              {s.phoneDigits ? ` · +${s.phoneDigits}` : ''}
+                            <span className="flex items-center gap-1.5 truncate font-semibold">
+                              <span className="truncate">
+                                {s.label}
+                                {s.phoneDigits ? ` · +${s.phoneDigits}` : ''}
+                              </span>
+                              {s.proxyConfig?.enabled ? (
+                                <span className="shrink-0 rounded bg-cyan-500/20 px-1 py-0.2 text-[9px] font-bold uppercase text-cyan-300">
+                                  {s.proxyConfig.protocol}
+                                </span>
+                              ) : (
+                                <span className="shrink-0 rounded bg-zinc-800 px-1 py-0.2 text-[9px] text-zinc-400">
+                                  Direct
+                                </span>
+                              )}
                             </span>
-                            <span className="block text-[10.5px] text-[#86efac]/75">
+                            <span className="block truncate text-[10.5px] text-[#86efac]/75">
                               {info.label}
+                              {s.ipInfo?.publicIp
+                                ? ` · ${s.ipInfo.city ? `${s.ipInfo.city}, ` : ''}${s.ipInfo.countryCode || ''} (${s.ipInfo.publicIp})`
+                                : ''}
                             </span>
                           </span>
                         </span>
@@ -7077,8 +7494,74 @@ export default function App() {
                                         </div>
                                       )}
 
-                                      {!isCallLog && msg.body && (
-                                        <p className="whitespace-pre-wrap break-words">{msg.body}</p>
+                                      {!isCallLog && (() => {
+                                        const detectedUrl = msg.linkPreview?.url || extractFirstUrlFromText(msg.body);
+                                        if (!detectedUrl) return null;
+                                        const cached = linkPreviewCache[detectedUrl];
+                                        const lpTitle = msg.linkPreview?.title || cached?.title || null;
+                                        const lpDesc = msg.linkPreview?.description || cached?.description || null;
+                                        const lpDomain = msg.linkPreview?.domain || cached?.domain || (() => {
+                                          try {
+                                            return new URL(detectedUrl).hostname.replace(/^www\./i, '');
+                                          } catch {
+                                            return '';
+                                          }
+                                        })();
+                                        const lpImg =
+                                          getSafePreviewUrl(msg.linkPreview?.thumbnailUrl, true) ||
+                                          getSafeExternalUrl(cached?.imageUrl || msg.linkPreview?.imageUrl);
+                                        const safeHref = getSafeExternalUrl(detectedUrl);
+                                        if (!safeHref) return null;
+                                        return (
+                                          <a
+                                            href={safeHref}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className={`mb-1.5 block overflow-hidden rounded-lg border border-black/20 transition hover:brightness-110 ${
+                                              msg.fromMe ? 'bg-[#025144]/90' : 'bg-[#182229]/90'
+                                            }`}
+                                          >
+                                            {lpImg && (
+                                              <div className="max-h-44 w-full overflow-hidden bg-black/30">
+                                                <img
+                                                  src={lpImg}
+                                                  alt={lpTitle || lpDomain || t.inboxOpenLink}
+                                                  referrerPolicy="no-referrer"
+                                                  className="h-full max-h-44 w-full object-cover"
+                                                />
+                                              </div>
+                                            )}
+                                            <div className="border-l-[3px] border-[#00a884] px-2.5 py-2 space-y-0.5">
+                                              <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#8696a0]">
+                                                <Link2 className="h-3 w-3 shrink-0 text-[#00a884]" />
+                                                <span className="truncate">{cached?.siteName || lpDomain || safeHref}</span>
+                                              </div>
+                                              {cached?.loading && !lpTitle ? (
+                                                <div className="text-[12px] text-[#aebac1]">{t.inboxLinkPreviewLoading}</div>
+                                              ) : (
+                                                lpTitle && (
+                                                  <div className="line-clamp-2 text-[13px] font-semibold leading-snug text-[#e9edef]">
+                                                    {lpTitle}
+                                                  </div>
+                                                )
+                                              )}
+                                              {lpDesc && (
+                                                <div className="line-clamp-2 text-[11.5px] leading-snug text-[#8696a0]">
+                                                  {lpDesc}
+                                                </div>
+                                              )}
+                                              <div className="truncate pt-0.5 text-[11px] text-[#53bdeb]">
+                                                {safeHref}
+                                              </div>
+                                            </div>
+                                          </a>
+                                        );
+                                      })()}
+
+                                      {!isCallLog && (msg.body || msg.linkPreview?.url) && (
+                                        <p className="whitespace-pre-wrap break-words">
+                                          {renderTextWithClickableLinks(msg.body || msg.linkPreview?.url || '')}
+                                        </p>
                                       )}
 
                                         <div
@@ -7749,6 +8232,208 @@ export default function App() {
                         </div>
                       </div>
 
+                      {/* Lokasi IP, Bendera & Status Proxy/Direct + Bandwidth Sesi */}
+                      {(() => {
+                        const flag = countryCodeToFlag(s.ipInfo?.countryCode);
+                        const proxyEnabled = Boolean(s.proxyConfig?.enabled);
+                        const isCheckingIp = Boolean(ipCheckingMap[s.id]);
+                        const proxyOpen = Boolean(proxyOpenMap[s.id]);
+                        const draft = getProxyDraft(s);
+                        const locationParts = [s.ipInfo?.city, s.ipInfo?.countryName || s.ipInfo?.countryCode]
+                          .filter(Boolean)
+                          .join(', ');
+                        const rxTotal = s.bandwidth?.rxBytes || 0;
+                        const txTotal = s.bandwidth?.txBytes || 0;
+                        const rxRate = s.bandwidth?.rxBps || 0;
+                        const txRate = s.bandwidth?.txBps || 0;
+
+                        return (
+                          <div className="rounded-lg border border-[#184a27] bg-[#040c06] p-3 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex min-w-0 items-center gap-2">
+                                <span
+                                  className="text-lg leading-none"
+                                  title={s.ipInfo?.countryName || t.sessionIpUnknown}
+                                >
+                                  {flag}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span
+                                      className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                        proxyEnabled
+                                          ? 'border border-cyan-400/50 bg-cyan-950/60 text-cyan-200'
+                                          : 'border border-zinc-600/50 bg-zinc-900/70 text-zinc-300'
+                                      }`}
+                                    >
+                                      <Shield className="h-2.5 w-2.5" />
+                                      {proxyEnabled
+                                        ? `${t.sessionProxyActiveBadge} · ${s.proxyConfig?.protocol}`
+                                        : t.sessionDirectBadge}
+                                    </span>
+                                    {s.ipInfo?.publicIp && (
+                                      <span className="font-mono text-[10.5px] font-semibold text-[#ecfdf5] tabular-nums">
+                                        {s.ipInfo.publicIp}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="mt-0.5 truncate text-[10.5px] text-[#86efac]/80">
+                                    {locationParts
+                                      ? `${locationParts}${s.ipInfo?.isp ? ` · ${s.ipInfo.isp}` : ''}`
+                                      : s.ipInfo?.error || t.sessionIpUnknown}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={!isSocketConnected || isCheckingIp}
+                                  onClick={() => handleCheckSessionIp(s.id)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#1e5c31] bg-[#081a0c] px-2 py-1 text-[10.5px] font-semibold text-[#86efac] hover:border-[#00ff66] hover:text-[#00ff66] disabled:opacity-45"
+                                >
+                                  <Globe className={`h-3 w-3 ${isCheckingIp ? 'animate-spin text-[#00ff66]' : ''}`} />
+                                  {isCheckingIp ? t.sessionCheckingIp : t.sessionCheckIpBtn}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setProxyOpenMap((prev) => ({ ...prev, [s.id]: !prev[s.id] }))
+                                  }
+                                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10.5px] font-semibold transition-colors ${
+                                    proxyOpen
+                                      ? 'border-[#00ff66] bg-[#0d2814] text-[#00ff66]'
+                                      : 'border-[#1e5c31] bg-[#081a0c] text-[#a7f3d0] hover:border-[#00ff66]'
+                                  }`}
+                                >
+                                  <Network className="h-3 w-3" />
+                                  Proxy
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 border-t border-[#103018] pt-1.5 text-[10.5px] text-[#6ee7a0]/80 tabular-nums">
+                              <span className="inline-flex items-center gap-1">
+                                <ArrowUpDown className="h-3 w-3 text-[#00ff66]" />
+                                {t.sessionBandwidthLabel}:
+                              </span>
+                              <span className="font-mono">
+                                ↓ {formatBytesShort(rxTotal)} · ↑ {formatBytesShort(txTotal)}
+                                {(rxRate > 0 || txRate > 0) && (
+                                  <span className="ml-1.5 text-[#00ff66]">
+                                    ({formatRateShort(rxRate + txRate)})
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+
+                            {proxyOpen && (
+                              <div className="space-y-2 border-t border-[#184a27] pt-2.5">
+                                <div className="text-[11px] font-bold text-[#00ff66]">
+                                  {t.sessionProxyTitle}
+                                </div>
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  <select
+                                    value={draft.protocol}
+                                    onChange={(e) =>
+                                      setProxyDraftMap((prev) => ({
+                                        ...prev,
+                                        [s.id]: { ...draft, protocol: e.target.value as ProxyProtocol },
+                                      }))
+                                    }
+                                    className="matrix-input col-span-1 rounded-md px-2 py-1.5 text-[11px] font-semibold"
+                                  >
+                                    <option value="direct">{t.sessionProxyDirect}</option>
+                                    <option value="socks5">SOCKS5</option>
+                                    <option value="socks4">SOCKS4</option>
+                                    <option value="http">HTTP</option>
+                                    <option value="https">HTTPS</option>
+                                  </select>
+                                  <input
+                                    type="text"
+                                    disabled={draft.protocol === 'direct'}
+                                    value={draft.host}
+                                    onChange={(e) =>
+                                      setProxyDraftMap((prev) => ({
+                                        ...prev,
+                                        [s.id]: { ...draft, host: e.target.value },
+                                      }))
+                                    }
+                                    placeholder={t.sessionProxyHostPlaceholder}
+                                    className="matrix-input col-span-1 rounded-md px-2 py-1.5 text-[11px] disabled:opacity-45"
+                                  />
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={65535}
+                                    disabled={draft.protocol === 'direct'}
+                                    value={draft.port}
+                                    onChange={(e) =>
+                                      setProxyDraftMap((prev) => ({
+                                        ...prev,
+                                        [s.id]: { ...draft, port: e.target.value },
+                                      }))
+                                    }
+                                    placeholder={t.sessionProxyPortPlaceholder}
+                                    className="matrix-input col-span-1 rounded-md px-2 py-1.5 text-[11px] tabular-nums disabled:opacity-45"
+                                  />
+                                </div>
+                                {draft.protocol !== 'direct' && (
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    <input
+                                      type="text"
+                                      value={draft.username}
+                                      onChange={(e) =>
+                                        setProxyDraftMap((prev) => ({
+                                          ...prev,
+                                          [s.id]: { ...draft, username: e.target.value },
+                                        }))
+                                      }
+                                      placeholder={t.sessionProxyUserPlaceholder}
+                                      className="matrix-input rounded-md px-2 py-1.5 text-[11px]"
+                                    />
+                                    <input
+                                      type="password"
+                                      value={draft.password}
+                                      onChange={(e) =>
+                                        setProxyDraftMap((prev) => ({
+                                          ...prev,
+                                          [s.id]: { ...draft, password: e.target.value },
+                                        }))
+                                      }
+                                      placeholder={
+                                        s.proxyConfig?.hasPassword
+                                          ? '•••••• (kosongkan jika tetap)'
+                                          : t.sessionProxyPassPlaceholder
+                                      }
+                                      className="matrix-input rounded-md px-2 py-1.5 text-[11px]"
+                                    />
+                                  </div>
+                                )}
+                                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                  <button
+                                    type="button"
+                                    disabled={!isSocketConnected}
+                                    onClick={() => handleSaveSessionProxy(s, true)}
+                                    className="flex-1 rounded-md bg-[#00ff66] px-2.5 py-1.5 text-[11px] font-bold text-[#031207] hover:bg-[#34ff85] disabled:opacity-40"
+                                  >
+                                    {t.sessionProxySaveConnect}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!isSocketConnected}
+                                    onClick={() => handleSaveSessionProxy(s, false)}
+                                    className="rounded-md border border-[#1e5c31] bg-[#081a0c] px-2.5 py-1.5 text-[11px] font-semibold text-[#86efac] hover:border-[#00ff66]"
+                                  >
+                                    {t.sessionProxySaveOnly}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       {/* Live Proses Menautkan / Autentikasi (tampil di kedua tab QR & Nomor HP) */}
                       {!s.isReady &&
                         (s.isInitializing ||
@@ -8067,8 +8752,231 @@ export default function App() {
               </div>
             </div>
           ) : (
-            /* Halaman Terpisah: Kode Perbaikan */
+            /* Halaman Terpisah: Kode Perbaikan & Monitoring Hardware */
             <div className="space-y-6">
+              {/* Monitoring Real-Time CPU, Memory, VGA/GPU, Jaringan Lokal & Bandwidth Seluruh Sesi */}
+              <section className="matrix-panel rounded-xl p-5 sm:p-6 space-y-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="flex items-center gap-2 text-lg font-bold text-[#00ff66]">
+                      <Activity className="h-5 w-5 shrink-0" />
+                      <span>{t.sysMonTitle}</span>
+                    </h2>
+                    <p className="mt-1 text-xs leading-relaxed text-[#a7f3d0]/80">{t.sysMonSubtitle}</p>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-[#00ff66]/40 bg-[#0d2814] px-2.5 py-1 text-[11px] font-semibold text-[#00ff66]">
+                    <span className="h-2 w-2 rounded-full bg-[#00ff66] animate-pulse" />
+                    {t.sysMonLive}
+                    {systemMetrics?.platform ? ` · ${systemMetrics.platform}` : ''}
+                  </span>
+                </div>
+
+                {(() => {
+                  const hist = systemMetrics?.history || [];
+                  const cpuHist = hist.map((h) => h.cpuPct);
+                  const ramHist = hist.map((h) => h.ramPct);
+                  const gpuHist = hist.map((h) => (typeof h.gpuPct === 'number' ? h.gpuPct : 0));
+                  const netRxHist = hist.map((h) => h.localRxBps);
+                  const netTxHist = hist.map((h) => h.localTxBps);
+                  const waRxHist = hist.map((h) => h.waRxBps);
+                  const waTxHist = hist.map((h) => h.waTxBps);
+                  const memUsedGb = systemMetrics ? (systemMetrics.memory.usedBytes / 1024 ** 3).toFixed(2) : '--';
+                  const memTotalGb = systemMetrics ? (systemMetrics.memory.totalBytes / 1024 ** 3).toFixed(2) : '--';
+                  const gpuSupported = Boolean(systemMetrics?.gpu?.supportedLiveUsage);
+                  const gpuPctVal = systemMetrics?.gpu?.utilizationPct;
+                  const maxSessionTotalBytes = Math.max(
+                    1,
+                    ...(systemMetrics?.bandwidth?.sessions || []).map((x) => x.rxBytes + x.txBytes),
+                  );
+
+                  return (
+                    <>
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        {/* CPU */}
+                        <div className="rounded-xl border border-[#184a27] bg-[#040c06] p-4 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-2 text-xs font-bold text-[#ecfdf5]">
+                              <Cpu className="h-4 w-4 text-[#00ff66]" />
+                              {t.sysMonCpu}
+                            </span>
+                            <span className="font-mono text-base font-extrabold text-[#00ff66] tabular-nums">
+                              {systemMetrics ? `${systemMetrics.cpu.usagePct.toFixed(1)}%` : '--'}
+                            </span>
+                          </div>
+                          <MetricSparklineChart primaryValues={cpuHist} primaryColor="#00ff66" maxFixed={100} />
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#86efac]/75">
+                            <span className="truncate">{systemMetrics?.cpu?.model || 'CPU'}</span>
+                            <span className="shrink-0 font-mono tabular-nums">
+                              {systemMetrics?.cpu?.cores || '--'} cores · load {systemMetrics?.cpu?.loadAvg1m ?? '--'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Memory (RAM) */}
+                        <div className="rounded-xl border border-[#184a27] bg-[#040c06] p-4 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-2 text-xs font-bold text-[#ecfdf5]">
+                              <HardDrive className="h-4 w-4 text-cyan-400" />
+                              {t.sysMonMemory}
+                            </span>
+                            <span className="font-mono text-base font-extrabold text-cyan-300 tabular-nums">
+                              {systemMetrics ? `${systemMetrics.memory.usagePct.toFixed(1)}%` : '--'}
+                            </span>
+                          </div>
+                          <MetricSparklineChart primaryValues={ramHist} primaryColor="#22d3ee" maxFixed={100} />
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#86efac]/75 tabular-nums">
+                            <span>
+                              {memUsedGb} GB / {memTotalGb} GB
+                            </span>
+                            <span className="font-mono">
+                              Node RSS: {systemMetrics ? formatBytesShort(systemMetrics.memory.processRssBytes) : '--'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* VGA / GPU */}
+                        <div className="rounded-xl border border-[#184a27] bg-[#040c06] p-4 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-2 text-xs font-bold text-[#ecfdf5]">
+                              <Monitor className="h-4 w-4 text-purple-400" />
+                              {t.sysMonGpu}
+                            </span>
+                            <span className="font-mono text-base font-extrabold text-purple-300 tabular-nums">
+                              {gpuSupported && typeof gpuPctVal === 'number' ? `${gpuPctVal}%` : 'N/A'}
+                            </span>
+                          </div>
+                          {gpuSupported ? (
+                            <MetricSparklineChart primaryValues={gpuHist} primaryColor="#c084fc" maxFixed={100} />
+                          ) : (
+                            <div className="flex h-[72px] items-center justify-center rounded-lg border border-dashed border-[#1e5c31] bg-[#020804] px-3 text-center text-[11px] text-[#86efac]/70">
+                              {t.sysMonGpuUnsupported}
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#86efac]/75">
+                            <span className="truncate">{systemMetrics?.gpu?.name || '--'}</span>
+                            <span className="shrink-0 font-mono tabular-nums">
+                              {systemMetrics?.gpu?.vramTotalMb
+                                ? `VRAM ${systemMetrics.gpu.vramUsedMb !== null ? `${systemMetrics.gpu.vramUsedMb}/` : ''}${systemMetrics.gpu.vramTotalMb} MB`
+                                : 'VRAM N/A'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Jaringan Lokal */}
+                        <div className="rounded-xl border border-[#184a27] bg-[#040c06] p-4 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-2 text-xs font-bold text-[#ecfdf5]">
+                              <Network className="h-4 w-4 text-amber-400" />
+                              {t.sysMonLocalNet}
+                            </span>
+                            <span className="font-mono text-xs font-bold text-amber-300 tabular-nums">
+                              ↓ {formatRateShort(systemMetrics?.localNetwork?.rxBps || 0)} · ↑{' '}
+                              {formatRateShort(systemMetrics?.localNetwork?.txBps || 0)}
+                            </span>
+                          </div>
+                          <MetricSparklineChart
+                            primaryValues={netRxHist}
+                            primaryColor="#34d399"
+                            secondaryValues={netTxHist}
+                            secondaryColor="#fbbf24"
+                          />
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#86efac]/75">
+                            <span className="truncate">
+                              {systemMetrics?.localNetwork?.interfaces?.length
+                                ? systemMetrics.localNetwork.interfaces
+                                    .slice(0, 2)
+                                    .map((i) => `${i.name}: ${i.address}`)
+                                    .join(' · ')
+                                : 'LAN / Interface'}
+                            </span>
+                            <span className="shrink-0 font-mono tabular-nums">
+                              Total ↓ {formatBytesShort(systemMetrics?.localNetwork?.totalRxBytes || 0)} · ↑{' '}
+                              {formatBytesShort(systemMetrics?.localNetwork?.totalTxBytes || 0)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Monitoring Bandwidth Internet Seluruh Sesi */}
+                      <div className="rounded-xl border border-[#184a27] bg-[#040c06] p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="flex items-center gap-2 text-sm font-bold text-[#ecfdf5]">
+                              <ArrowUpDown className="h-4 w-4 text-[#00ff66]" />
+                              {t.sysMonSessionBw}
+                            </h3>
+                            <p className="text-[11px] text-[#86efac]/75">
+                              {t.sysMonDownloadRate}:{' '}
+                              <span className="font-mono font-semibold text-emerald-300">
+                                {formatRateShort(systemMetrics?.bandwidth?.totalRxBps || 0)}
+                              </span>{' '}
+                              · {t.sysMonUploadRate}:{' '}
+                              <span className="font-mono font-semibold text-amber-300">
+                                {formatRateShort(systemMetrics?.bandwidth?.totalTxBps || 0)}
+                              </span>
+                            </p>
+                          </div>
+                          <div className="text-right font-mono text-xs text-[#00ff66] tabular-nums">
+                            {t.sysMonTotalTraffic}: ↓ {formatBytesShort(systemMetrics?.bandwidth?.totalRxBytes || 0)} · ↑{' '}
+                            {formatBytesShort(systemMetrics?.bandwidth?.totalTxBytes || 0)}
+                          </div>
+                        </div>
+
+                        <MetricSparklineChart
+                          primaryValues={waRxHist}
+                          primaryColor="#00ff66"
+                          secondaryValues={waTxHist}
+                          secondaryColor="#f59e0b"
+                        />
+
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                          {(systemMetrics?.bandwidth?.sessions || []).map((sb) => {
+                            const totalS = sb.rxBytes + sb.txBytes;
+                            const barPct = Math.min(100, Math.round((totalS / maxSessionTotalBytes) * 100));
+                            return (
+                              <div
+                                key={sb.sessionId}
+                                className="rounded-lg border border-[#143d20] bg-[#061409] p-2.5 space-y-1.5"
+                              >
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                  <span className="flex min-w-0 items-center gap-1.5 font-semibold text-[#ecfdf5]">
+                                    <span>{countryCodeToFlag(sb.countryCode)}</span>
+                                    <span className="truncate">{sb.label}</span>
+                                  </span>
+                                  <span
+                                    className={`shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-bold uppercase ${
+                                      sb.viaProxy
+                                        ? 'bg-cyan-500/20 text-cyan-300'
+                                        : 'bg-zinc-800 text-zinc-400'
+                                    }`}
+                                  >
+                                    {sb.viaProxy ? sb.proxyProtocol : 'Direct'}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] text-[#86efac]/85 tabular-nums">
+                                  <span>
+                                    ↓ {formatBytesShort(sb.rxBytes)} · ↑ {formatBytesShort(sb.txBytes)}
+                                  </span>
+                                  <span className="text-[#00ff66]">
+                                    {formatRateShort(sb.rxBps + sb.txBps)}
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/50">
+                                  <div
+                                    className="h-full rounded-full bg-[#00ff66] transition-all duration-300"
+                                    style={{ width: `${totalS > 0 ? Math.max(4, barPct) : 0}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
+              </section>
+
               <section className="matrix-panel rounded-xl p-6">
                 <h2 className="text-lg font-bold text-[#00ff66]">{t.fixesRunTitle}</h2>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#a7f3d0]/85">

@@ -440,6 +440,34 @@ export interface TranslationDict {
   sessionEverConnectedQrHint: string;
   inboxNewChatFabTitle: string;
   inboxNewChatPopoverTitle: string;
+  sessionProxyTitle: string;
+  sessionProxyDirect: string;
+  sessionProxyHostPlaceholder: string;
+  sessionProxyPortPlaceholder: string;
+  sessionProxyUserPlaceholder: string;
+  sessionProxyPassPlaceholder: string;
+  sessionProxySaveConnect: string;
+  sessionProxySaveOnly: string;
+  sessionProxyActiveBadge: string;
+  sessionDirectBadge: string;
+  sessionCheckIpBtn: string;
+  sessionCheckingIp: string;
+  sessionIpUnknown: string;
+  sessionBandwidthLabel: string;
+  inboxLinkPreviewLoading: string;
+  inboxOpenLink: string;
+  sysMonTitle: string;
+  sysMonSubtitle: string;
+  sysMonLive: string;
+  sysMonCpu: string;
+  sysMonMemory: string;
+  sysMonGpu: string;
+  sysMonLocalNet: string;
+  sysMonSessionBw: string;
+  sysMonGpuUnsupported: string;
+  sysMonDownloadRate: string;
+  sysMonUploadRate: string;
+  sysMonTotalTraffic: string;
 }
 
 export const TRANSLATIONS: Record<Lang, TranslationDict> = {
@@ -882,6 +910,34 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     sessionEverConnectedQrHint: 'Sesi ini sebelumnya sudah tertaut — coba klik Segarkan QR untuk menyambung ulang, atau pindai QR bila WhatsApp meminta tautan ulang.',
     inboxNewChatFabTitle: 'Mulai Chat Baru',
     inboxNewChatPopoverTitle: 'Mulai Chat Baru',
+    sessionProxyTitle: 'Setelan Proxy Sesi',
+    sessionProxyDirect: 'Direct (Tanpa Proxy)',
+    sessionProxyHostPlaceholder: 'Host / IP Proxy (mis. 127.0.0.1)',
+    sessionProxyPortPlaceholder: 'Port',
+    sessionProxyUserPlaceholder: 'Username (opsional)',
+    sessionProxyPassPlaceholder: 'Password (opsional)',
+    sessionProxySaveConnect: 'Simpan & Hubungkan',
+    sessionProxySaveOnly: 'Simpan Proxy',
+    sessionProxyActiveBadge: 'PROXY',
+    sessionDirectBadge: 'Direct / Tanpa Proxy',
+    sessionCheckIpBtn: 'Cek IP',
+    sessionCheckingIp: 'Mengecek...',
+    sessionIpUnknown: 'Lokasi IP belum diperiksa',
+    sessionBandwidthLabel: 'Pemakaian Data',
+    inboxLinkPreviewLoading: 'Memuat pratinjau tautan...',
+    inboxOpenLink: 'Buka Tautan',
+    sysMonTitle: 'Monitoring Hardware & Bandwidth Sesi',
+    sysMonSubtitle: 'Statistik real-time CPU, Memory, VGA/GPU, Jaringan Lokal, serta penggunaan internet per seluruh sesi WhatsApp.',
+    sysMonLive: 'Live 2s',
+    sysMonCpu: 'Penggunaan CPU',
+    sysMonMemory: 'Memory (RAM)',
+    sysMonGpu: 'VGA / GPU',
+    sysMonLocalNet: 'Jaringan Lokal',
+    sysMonSessionBw: 'Bandwidth Internet Seluruh Sesi',
+    sysMonGpuUnsupported: 'Sensor beban % GPU tidak diekspos oleh OS/driver',
+    sysMonDownloadRate: 'Unduh (RX)',
+    sysMonUploadRate: 'Unggah (TX)',
+    sysMonTotalTraffic: 'Total Trafik',
   },
   en: {
     brand: 'WANTAP',
@@ -1322,6 +1378,34 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     sessionEverConnectedQrHint: 'This session was previously linked — click Refresh QR to retry reconnecting, or scan the QR if WhatsApp asks to re-link.',
     inboxNewChatFabTitle: 'Start New Chat',
     inboxNewChatPopoverTitle: 'Start New Chat',
+    sessionProxyTitle: 'Session Proxy Settings',
+    sessionProxyDirect: 'Direct (No Proxy)',
+    sessionProxyHostPlaceholder: 'Proxy Host / IP (e.g. 127.0.0.1)',
+    sessionProxyPortPlaceholder: 'Port',
+    sessionProxyUserPlaceholder: 'Username (optional)',
+    sessionProxyPassPlaceholder: 'Password (optional)',
+    sessionProxySaveConnect: 'Save & Connect',
+    sessionProxySaveOnly: 'Save Proxy',
+    sessionProxyActiveBadge: 'PROXY',
+    sessionDirectBadge: 'Direct / No Proxy',
+    sessionCheckIpBtn: 'Check IP',
+    sessionCheckingIp: 'Checking...',
+    sessionIpUnknown: 'Exit IP not checked yet',
+    sessionBandwidthLabel: 'Data Usage',
+    inboxLinkPreviewLoading: 'Loading link preview...',
+    inboxOpenLink: 'Open Link',
+    sysMonTitle: 'Hardware & Multi-Session Bandwidth Monitor',
+    sysMonSubtitle: 'Real-time CPU, Memory, GPU/VGA, Local Network graphs and live internet bandwidth usage across all WhatsApp sessions.',
+    sysMonLive: 'Live 2s',
+    sysMonCpu: 'CPU Usage',
+    sysMonMemory: 'Memory (RAM)',
+    sysMonGpu: 'GPU / VGA',
+    sysMonLocalNet: 'Local Network',
+    sysMonSessionBw: 'Per-Session Internet Bandwidth',
+    sysMonGpuUnsupported: 'Live GPU utilization % is not exposed by OS/driver',
+    sysMonDownloadRate: 'Download (RX)',
+    sysMonUploadRate: 'Upload (TX)',
+    sysMonTotalTraffic: 'Total Traffic',
   },
 };
 
