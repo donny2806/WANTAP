@@ -117,6 +117,7 @@ export interface TranslationDict {
   notRegisteredPlaceholder: string;
   statusExists: string;
   statusNotExists: string;
+  statusError: string;
   massTitle: string;
   massSubtitle: string;
   pickTxtFile: string;
@@ -184,6 +185,20 @@ export interface TranslationDict {
   sessionAutoFailoverNote: string;
   sessionWaitingQrHint: string;
   sessionRefreshQr: string;
+  sessionAuthProgressTitle: string;
+  sessionAuthStageStarting: string;
+  sessionAuthStageLoadingWa: string;
+  sessionAuthStageQrReady: string;
+  sessionAuthStagePairingReq: string;
+  sessionAuthStagePairingReady: string;
+  sessionAuthStageAuthenticated: string;
+  sessionAuthStageSyncing: string;
+  sessionAuthStageReconnecting: string;
+  sessionAuthStageError: string;
+  toastDefaultTitleSuccess: string;
+  toastDefaultTitleInfo: string;
+  toastDefaultTitleWarning: string;
+  toastDefaultTitleError: string;
   inboxLoadingTitle: string;
   inboxLoadingDefault: string;
   inboxChatUnit: string;
@@ -495,6 +510,7 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     notRegisteredPlaceholder: 'Nomor tidak terdaftar...',
     statusExists: 'Ada',
     statusNotExists: 'Tidak Ada',
+    statusError: 'Error / Gagal Cek',
     massTitle: 'Pemeriksa File Massal (.txt)',
     massSubtitle: 'Unggah file .txt berisi satu nomor per baris untuk pemindaian massal otomatis.',
     pickTxtFile: 'Pilih file daftar nomor (.txt)...',
@@ -564,6 +580,20 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     sessionAutoFailoverNote: 'Auto-failover aktif: saat akun aktif putus mendadak, sistem otomatis pindah ke akun lain yang siap atau pernah terhubung.',
     sessionWaitingQrHint: 'Klik "Mulai / Tautkan" untuk memunculkan QR Code atau gunakan tautan nomor HP.',
     sessionRefreshQr: 'Segarkan QR',
+    sessionAuthProgressTitle: 'Proses Menautkan',
+    sessionAuthStageStarting: 'Membuka browser Chromium...',
+    sessionAuthStageLoadingWa: 'Memuat WhatsApp Web...',
+    sessionAuthStageQrReady: 'Kode QR siap dipindai',
+    sessionAuthStagePairingReq: 'Meminta kode tautan nomor HP...',
+    sessionAuthStagePairingReady: 'Kode tautan 8 karakter siap',
+    sessionAuthStageAuthenticated: 'Terautentikasi di HP — menyiapkan sesi...',
+    sessionAuthStageSyncing: 'Menyinkronkan WhatsApp Web...',
+    sessionAuthStageReconnecting: 'Menyambungkan ulang otomatis...',
+    sessionAuthStageError: 'Gagal menautkan',
+    toastDefaultTitleSuccess: 'Berhasil',
+    toastDefaultTitleInfo: 'Pemberitahuan',
+    toastDefaultTitleWarning: 'Perbaikan Otomatis',
+    toastDefaultTitleError: 'Terjadi Kesalahan',
     inboxLoadingTitle: 'WhatsApp Web',
     inboxLoadingDefault: 'Menghubungkan dan memuat data percakapan...',
     inboxChatUnit: 'chat',
@@ -873,6 +903,7 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     notRegisteredPlaceholder: 'Unregistered numbers...',
     statusExists: 'Available',
     statusNotExists: 'Not Found',
+    statusError: 'Error / Check Failed',
     massTitle: 'Bulk File Checker (.txt)',
     massSubtitle: 'Upload a .txt file with one phone number per line for automated bulk scanning.',
     pickTxtFile: 'Choose number list file (.txt)...',
@@ -942,6 +973,20 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     sessionAutoFailoverNote: 'Auto-failover enabled: on sudden disconnect, the app switches to another ready or previously connected account.',
     sessionWaitingQrHint: 'Click "Start / Link" to generate a QR Code or use phone number pairing.',
     sessionRefreshQr: 'Refresh QR',
+    sessionAuthProgressTitle: 'Linking Progress',
+    sessionAuthStageStarting: 'Opening Chromium browser...',
+    sessionAuthStageLoadingWa: 'Loading WhatsApp Web...',
+    sessionAuthStageQrReady: 'QR code ready to scan',
+    sessionAuthStagePairingReq: 'Requesting phone pairing code...',
+    sessionAuthStagePairingReady: '8-character pairing code ready',
+    sessionAuthStageAuthenticated: 'Authenticated on phone — preparing session...',
+    sessionAuthStageSyncing: 'Syncing WhatsApp Web...',
+    sessionAuthStageReconnecting: 'Reconnecting automatically...',
+    sessionAuthStageError: 'Linking failed',
+    toastDefaultTitleSuccess: 'Success',
+    toastDefaultTitleInfo: 'Notification',
+    toastDefaultTitleWarning: 'Auto Recovery',
+    toastDefaultTitleError: 'Error',
     inboxLoadingTitle: 'WhatsApp Web',
     inboxLoadingDefault: 'Connecting and loading conversations...',
     inboxChatUnit: 'chats',

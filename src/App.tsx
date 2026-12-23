@@ -11,6 +11,7 @@ import {
 import { io, type Socket } from 'socket.io-client';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
   Check,
   CheckCheck,
@@ -90,6 +91,18 @@ type FileFilter = 'semua' | 'server.js' | 'index.html' | 'package.json';
 type StandaloneName = 'server.js' | 'index.html' | 'package.json';
 type SendStatus = 'pending' | 'waiting' | 'sending' | 'sent' | 'failed';
 type SessionStatus = 'idle' | 'initializing' | 'qr' | 'ready' | 'disconnected' | 'auth_failure';
+type SessionAuthStage =
+  | 'idle'
+  | 'starting'
+  | 'loading_wa'
+  | 'qr_ready'
+  | 'pairing_requesting'
+  | 'pairing_code_ready'
+  | 'authenticated'
+  | 'syncing'
+  | 'reconnecting'
+  | 'ready'
+  | 'error';
 
 interface SessionSnapshot {
   id: string;
@@ -106,6 +119,10 @@ interface SessionSnapshot {
   isInitializing: boolean;
   isActive: boolean;
   hasSavedAuth: boolean;
+  hasAuthenticated?: boolean;
+  authStage?: SessionAuthStage;
+  authMessage?: string | null;
+  authProgress?: number | null;
   qrCodeUrl: string | null;
   pairingCode: string | null;
   pairingPhone: string | null;
@@ -144,6 +161,7 @@ interface ScanRow {
   originalNumber: string;
   waLinkDigits: string;
   isRegistered: boolean;
+  isError?: boolean;
   detail: string;
   profilePicUrl: string | null;
 }
@@ -162,8 +180,15 @@ interface FileMeta {
 }
 
 interface Notice {
-  type: 'info' | 'success' | 'error';
+  type: 'info' | 'success' | 'error' | 'warning';
   text: string;
+}
+
+interface FloatingToast {
+  id: number;
+  type: 'info' | 'success' | 'warning' | 'error';
+  title: string;
+  message: string;
 }
 
 interface PhotoPreviewItem {
@@ -450,6 +475,80 @@ export default function App() {
   const [activeScanType, setActiveScanType] = useState<ScanType>(null);
   const [generalNotice, setGeneralNotice] = useState<Notice | null>(null);
 
+  // Floating Facebook-style toast notifications (auto-dismiss after 5s)
+  const [toasts, setToasts] = useState<FloatingToast[]>([]);
+  const toastSeqRef = useRef(0);
+  const toastTimersRef = useRef<Map<number, number>>(new Map());
+  const lastToastDedupRef = useRef<{ key: string; at: number }>({ key: '', at: 0 });
+  const toastDefaultTitlesRef = useRef({
+    success: 'Berhasil',
+    info: 'Pemberitahuan',
+    warning: 'Perbaikan Otomatis',
+    error: 'Terjadi Kesalahan',
+  });
+  toastDefaultTitlesRef.current = {
+    success: t.toastDefaultTitleSuccess,
+    info: t.toastDefaultTitleInfo,
+    warning: t.toastDefaultTitleWarning,
+    error: t.toastDefaultTitleError,
+  };
+
+  const dismissToast = useCallback((id: number) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (type: FloatingToast['type'], message: string, title?: string) => {
+      const cleanMsg = String(message || '').trim();
+      if (!cleanMsg) return;
+      const dedupKey = `${type}:${cleanMsg}`;
+      const now = Date.now();
+      if (lastToastDedupRef.current.key === dedupKey && now - lastToastDedupRef.current.at < 2500) {
+        return;
+      }
+      lastToastDedupRef.current = { key: dedupKey, at: now };
+      toastSeqRef.current += 1;
+      const id = toastSeqRef.current;
+      const resolvedTitle = title?.trim() || toastDefaultTitlesRef.current[type];
+      setToasts((prev) => {
+        const next = [...prev, { id, type, title: resolvedTitle, message: cleanMsg }];
+        if (next.length > 5) {
+          const evicted = next.slice(0, next.length - 5);
+          for (const e of evicted) {
+            const tm = toastTimersRef.current.get(e.id);
+            if (tm !== undefined) {
+              window.clearTimeout(tm);
+              toastTimersRef.current.delete(e.id);
+            }
+          }
+          return next.slice(next.length - 5);
+        }
+        return next;
+      });
+      const timerId = window.setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+      }, 5000);
+      toastTimersRef.current.set(id, timerId);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      for (const tm of timers.values()) {
+        window.clearTimeout(tm);
+      }
+      timers.clear();
+    };
+  }, []);
+
   // Instant scan state
   const [instantInput, setInstantInput] = useState('+6281234567890\n08765432100\n00628111222333');
   const [instantScanPct, setInstantScanPct] = useState(0);
@@ -551,6 +650,28 @@ export default function App() {
   const [openSessionDropdownId, setOpenSessionDropdownId] = useState<string | null>(null);
   const [contactsExportLoading, setContactsExportLoading] = useState(false);
   const [sessionsNotice, setSessionsNotice] = useState<Notice | null>(null);
+
+  useEffect(() => {
+    if (generalNotice?.text) pushToast(generalNotice.type, generalNotice.text);
+  }, [generalNotice, pushToast]);
+  useEffect(() => {
+    if (instantNotice?.text) pushToast(instantNotice.type, instantNotice.text);
+  }, [instantNotice, pushToast]);
+  useEffect(() => {
+    if (searchNotice?.text) pushToast(searchNotice.type, searchNotice.text);
+  }, [searchNotice, pushToast]);
+  useEffect(() => {
+    if (localNotice?.text) pushToast(localNotice.type, localNotice.text);
+  }, [localNotice, pushToast]);
+  useEffect(() => {
+    if (intNotice?.text) pushToast(intNotice.type, intNotice.text);
+  }, [intNotice, pushToast]);
+  useEffect(() => {
+    if (sendNotice?.text) pushToast(sendNotice.type, sendNotice.text);
+  }, [sendNotice, pushToast]);
+  useEffect(() => {
+    if (sessionsNotice?.text) pushToast(sessionsNotice.type, sessionsNotice.text);
+  }, [sessionsNotice, pushToast]);
   const [pingRefreshing, setPingRefreshing] = useState(false);
 
   // Fixes view state
@@ -1024,12 +1145,15 @@ export default function App() {
             : Date.now(),
         );
         setLinkMethod('phone');
+        pushToast('success', `Kode tautan WhatsApp siap: ${cleanCode}`, 'Kode Tautan Siap');
       }
     });
 
     socket.on('pairing_code_error', (data: { message?: string }) => {
       setPairingLoading(false);
-      setPairingError(data?.message || 'Gagal meminta kode tautan WhatsApp.');
+      const errMsg = data?.message || 'Gagal meminta kode tautan WhatsApp.';
+      setPairingError(errMsg);
+      pushToast('error', errMsg, 'Gagal Membuat Kode');
     });
 
     socket.on(
@@ -1140,6 +1264,7 @@ export default function App() {
             ),
           );
           setSessionLinkTab((prev) => ({ ...prev, [sid]: 'phone' }));
+          pushToast('success', `Kode tautan (${sid}): ${cleanCode}`, 'Kode Tautan Siap');
         }
       },
     );
@@ -1151,11 +1276,12 @@ export default function App() {
         setSessionPairLoading((prev) => ({ ...prev, [sid]: false }));
         setSessionPairError((prev) => ({ ...prev, [sid]: msg }));
       }
+      pushToast('error', msg, sid ? `Gagal Kode (${sid})` : 'Gagal Membuat Kode');
     });
 
     socket.on('session_failover', (data: Partial<FailoverNotice>) => {
       if (!data?.toSessionId) return;
-      setFailoverNotice({
+      const noticeObj = {
         fromSessionId: String(data.fromSessionId || ''),
         fromLabel: String(data.fromLabel || 'Sesi Sebelumnya'),
         toSessionId: String(data.toSessionId),
@@ -1163,8 +1289,20 @@ export default function App() {
         toPhone: data.toPhone ? String(data.toPhone) : null,
         reason: String(data.reason || 'Terputus mendadak'),
         timestamp: Date.now(),
-      });
+      };
+      setFailoverNotice(noticeObj);
       setActiveSessionId(String(data.toSessionId));
+      pushToast(
+        'warning',
+        `${noticeObj.fromLabel} terputus (${noticeObj.reason}). Beralih otomatis ke ${noticeObj.toLabel}.`,
+        'Auto-Failover Sesi',
+      );
+    });
+
+    socket.on('self_heal_notice', (data: { type?: FloatingToast['type']; title?: string; message?: string }) => {
+      const kind = data?.type === 'success' || data?.type === 'error' || data?.type === 'info' ? data.type : 'warning';
+      const msg = data?.message || 'Menjalankan perbaikan otomatis...';
+      pushToast(kind, msg, data?.title || 'Perbaikan Otomatis');
     });
 
     socket.on('whatsapp_ready', (data: { message?: string }) => {
@@ -1177,7 +1315,9 @@ export default function App() {
       setPairingError('');
       setConnectionLabel('Terhubung');
       setConnectionTone('ready');
-      setStatusMessage(data?.message || 'Sesi WhatsApp aktif dan siap memeriksa nomor.');
+      const readyMsg = data?.message || 'Sesi WhatsApp aktif dan siap memeriksa nomor.';
+      setStatusMessage(readyMsg);
+      pushToast('success', readyMsg, 'WhatsApp Terhubung');
     });
 
     socket.on('whatsapp_disconnected', (data: { reason?: string }) => {
@@ -1193,7 +1333,9 @@ export default function App() {
       setIsSending(false);
       setConnectionLabel('Terputus');
       setConnectionTone('error');
-      setStatusMessage(data?.reason || 'Koneksi WhatsApp terputus. Menunggu inisialisasi ulang.');
+      const reasonMsg = data?.reason || 'Koneksi WhatsApp terputus. Menunggu inisialisasi ulang.';
+      setStatusMessage(reasonMsg);
+      pushToast('warning', reasonMsg, 'Koneksi Terputus');
     });
 
     socket.on('auth_failure', (data: { message?: string }) => {
@@ -1203,10 +1345,12 @@ export default function App() {
       setPairingLoading(false);
       setIsScanActive(false);
       setActiveScanType(null);
+      const authMsg = `Autentikasi WhatsApp gagal: ${data?.message || 'Silakan pindai ulang QR Code.'}`;
       setGeneralNotice({
         type: 'error',
-        text: `Autentikasi WhatsApp gagal: ${data?.message || 'Silakan pindai ulang QR Code.'}`,
+        text: authMsg,
       });
+      pushToast('error', authMsg, 'Autentikasi Gagal');
     });
 
     socket.on('mass_scan_started', (data: { message?: string; total?: number }) => {
@@ -1289,6 +1433,8 @@ export default function App() {
         currentNumber?: string;
         formattedNumber?: string;
         isRegistered?: boolean;
+        isError?: boolean;
+        error?: string | null;
         profilePicUrl?: string | null;
         processed?: number;
         total?: number;
@@ -1301,6 +1447,7 @@ export default function App() {
         const num = String(data.currentNumber ?? '');
         const pct = Math.min(100, Math.max(0, Number(data.percentage ?? 0)));
         const safePic = getSafeExternalUrl(data.profilePicUrl);
+        const rowIsError = Boolean(data.isError || data.error);
         if (typeof data.processed === 'number') setMassScanProcessed(data.processed);
         else setMassScanProcessed((p) => p + 1);
         if (typeof data.total === 'number' && data.total > 0) setMassScanTotal(data.total);
@@ -1312,11 +1459,16 @@ export default function App() {
             index: prev.length + 1,
             originalNumber: num,
             waLinkDigits: String(data.formattedNumber ?? '').replace(/[^0-9]/g, ''),
-            isRegistered: Boolean(data.isRegistered),
-            detail: String(data.debug_info || 'OK'),
+            isRegistered: !rowIsError && Boolean(data.isRegistered),
+            isError: rowIsError,
+            detail: rowIsError ? String(data.error || data.debug_info || 'Error pemeriksaan') : String(data.debug_info || 'OK'),
             profilePicUrl: safePic,
           },
         ]);
+        if (rowIsError) {
+          // Jangan masukkan nomor yang error ke daftar Tidak Ditemukan
+          return;
+        }
         if (data.isRegistered) {
           if (safePic) setMassFoundWithPhoto((prev) => [...prev, num]);
           else setMassFoundWithoutPhoto((prev) => [...prev, num]);
@@ -1332,6 +1484,7 @@ export default function App() {
         originalNumber?: string;
         formattedNumberForLink?: string;
         isRegistered?: boolean;
+        isError?: boolean;
         profilePicUrl?: string | null;
         processed?: number;
         total?: number;
@@ -1343,6 +1496,7 @@ export default function App() {
         setActiveScanType('instant');
         const num = String(data.originalNumber ?? '');
         const safePic = getSafeExternalUrl(data.profilePicUrl);
+        const rowIsError = Boolean(data.isError || data.error);
         if (typeof data.total === 'number' && data.total > 0) setInstantScanTotal(data.total);
         setInstantScanProcessed((prev) => {
           const nextProcessed = typeof data.processed === 'number' ? data.processed : prev + 1;
@@ -1365,11 +1519,16 @@ export default function App() {
             index: prev.length + 1,
             originalNumber: num,
             waLinkDigits: String(data.formattedNumberForLink ?? '').replace(/[^0-9]/g, ''),
-            isRegistered: Boolean(data.isRegistered),
-            detail: data.error ? String(data.error) : String(data.debug_info || 'OK'),
+            isRegistered: !rowIsError && Boolean(data.isRegistered),
+            isError: rowIsError,
+            detail: rowIsError ? String(data.error || data.debug_info || 'Error pemeriksaan') : String(data.debug_info || 'OK'),
             profilePicUrl: safePic,
           },
         ]);
+        if (rowIsError) {
+          // Jangan masukkan nomor yang error ke daftar Tidak Ditemukan
+          return;
+        }
         if (data.isRegistered) {
           if (safePic) setInstantFoundWithPhoto((prev) => [...prev, num]);
           else setInstantFoundWithoutPhoto((prev) => [...prev, num]);
@@ -2619,8 +2778,17 @@ export default function App() {
                       row.originalNumber
                     )}
                   </td>
-                  <td className={`whitespace-nowrap px-3 py-2 font-semibold ${row.isRegistered ? 'text-[#00ff66]' : 'text-red-400'}`}>
-                    {row.isRegistered ? t.statusExists : t.statusNotExists}
+                  <td
+                    title={row.detail || undefined}
+                    className={`whitespace-nowrap px-3 py-2 font-semibold ${
+                      row.isError
+                        ? 'text-amber-300'
+                        : row.isRegistered
+                          ? 'text-[#00ff66]'
+                          : 'text-red-400'
+                    }`}
+                  >
+                    {row.isError ? t.statusError : row.isRegistered ? t.statusExists : t.statusNotExists}
                   </td>
                 </tr>
               );
@@ -6720,6 +6888,81 @@ export default function App() {
                         </div>
                       </div>
 
+                      {/* Live Proses Menautkan / Autentikasi (tampil di kedua tab QR & Nomor HP) */}
+                      {!s.isReady &&
+                        (s.isInitializing ||
+                          s.hasAuthenticated ||
+                          pairLoadingVal ||
+                          (s.authStage && s.authStage !== 'idle' && s.authStage !== 'ready')) && (() => {
+                          const stage = pairLoadingVal ? 'pairing_requesting' : s.authStage || (s.isInitializing ? 'starting' : 'idle');
+                          const stageLabel =
+                            stage === 'authenticated'
+                              ? t.sessionAuthStageAuthenticated
+                              : stage === 'syncing'
+                                ? t.sessionAuthStageSyncing
+                                : stage === 'loading_wa'
+                                  ? t.sessionAuthStageLoadingWa
+                                  : stage === 'qr_ready'
+                                    ? t.sessionAuthStageQrReady
+                                    : stage === 'pairing_requesting'
+                                      ? t.sessionAuthStagePairingReq
+                                      : stage === 'pairing_code_ready'
+                                        ? t.sessionAuthStagePairingReady
+                                        : stage === 'reconnecting'
+                                          ? t.sessionAuthStageReconnecting
+                                          : stage === 'error'
+                                            ? t.sessionAuthStageError
+                                            : t.sessionAuthStageStarting;
+                          const isErrStage = stage === 'error';
+                          const isReadyHintStage = stage === 'qr_ready' || stage === 'pairing_code_ready';
+                          const isSyncOrAuth = stage === 'syncing' || stage === 'authenticated';
+                          const pctVal =
+                            typeof s.authProgress === 'number' && Number.isFinite(s.authProgress)
+                              ? Math.min(100, Math.max(0, Math.round(s.authProgress)))
+                              : null;
+                          const boxCls = isErrStage
+                            ? 'border-red-500/45 bg-red-950/35 text-red-200'
+                            : isReadyHintStage
+                              ? 'border-amber-400/45 bg-amber-950/30 text-amber-100'
+                              : isSyncOrAuth
+                                ? 'border-[#00ff66]/50 bg-[#052611]/75 text-[#d1fae5]'
+                                : 'border-[#1d5b30] bg-[#06180a] text-[#a7f3d0]';
+                          return (
+                            <div className={`rounded-lg border px-3 py-2.5 space-y-1.5 ${boxCls}`}>
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+                                <span className="inline-flex min-w-0 items-center gap-1.5">
+                                  {isErrStage ? (
+                                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-400" />
+                                  ) : isReadyHintStage ? (
+                                    <QrCode className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                                  ) : (
+                                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#00ff66]" />
+                                  )}
+                                  <span className="truncate">{stageLabel}</span>
+                                </span>
+                                {pctVal !== null && (
+                                  <span className="shrink-0 font-mono text-[10.5px] font-bold tabular-nums text-[#00ff66]">
+                                    {pctVal}%
+                                  </span>
+                                )}
+                              </div>
+                              {s.authMessage && (
+                                <p className="text-[10.5px] leading-snug opacity-85">{s.authMessage}</p>
+                              )}
+                              {!isErrStage && !isReadyHintStage && (
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/35">
+                                  <div
+                                    className={`h-full rounded-full bg-[#00ff66] transition-all duration-300 ${
+                                      pctVal === null ? 'w-2/3 progress-bar-animated' : ''
+                                    }`}
+                                    style={pctVal !== null ? { width: `${Math.max(6, pctVal)}%` } : undefined}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+
                       {/* Panel Autentikasi QR / Nomor HP untuk sesi yang belum ready */}
                       {!s.isReady ? (
                         <div className="rounded-lg border border-[#184a27] bg-[#040c06] p-3 space-y-3">
@@ -7590,6 +7833,74 @@ export default function App() {
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Floating Facebook-style Toast Notifications (5 detik otomatis hilang) */}
+      {toasts.length > 0 && (
+        <div
+          className="pointer-events-none fixed bottom-4 left-3 right-3 z-[9999] flex flex-col gap-2.5 sm:bottom-5 sm:left-5 sm:right-auto sm:w-full sm:max-w-[360px]"
+          aria-live="polite"
+          aria-atomic="false"
+        >
+          {toasts.map((toast) => {
+            const badgeStyle =
+              toast.type === 'success'
+                ? 'bg-emerald-500 text-white'
+                : toast.type === 'warning'
+                  ? 'bg-amber-500 text-white'
+                  : toast.type === 'error'
+                    ? 'bg-red-500 text-white'
+                    : 'bg-sky-500 text-white';
+            const barStyle =
+              toast.type === 'success'
+                ? 'bg-emerald-400'
+                : toast.type === 'warning'
+                  ? 'bg-amber-400'
+                  : toast.type === 'error'
+                    ? 'bg-red-400'
+                    : 'bg-sky-400';
+            return (
+              <div
+                key={toast.id}
+                role="status"
+                className="wantap-toast pointer-events-auto relative overflow-hidden rounded-xl border border-[#1e5c31] bg-[#07150b]/95 p-3 shadow-[0_14px_34px_rgba(0,0,0,0.52)] backdrop-blur-md"
+              >
+                <div className="flex items-start gap-3">
+                  <div className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm ${badgeStyle}`}>
+                    {toast.type === 'success' ? (
+                      <Check className="h-4 w-4" />
+                    ) : toast.type === 'warning' ? (
+                      <AlertTriangle className="h-4 w-4" />
+                    ) : toast.type === 'error' ? (
+                      <AlertCircle className="h-4 w-4" />
+                    ) : (
+                      <Info className="h-4 w-4" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 pr-1">
+                    <p className="wantap-toast-title text-[12.5px] font-bold leading-tight text-[#ecfdf5]">
+                      {toast.title}
+                    </p>
+                    <p className="wantap-toast-msg mt-0.5 break-words text-[11.5px] leading-snug text-[#bbf7d0]/90">
+                      {toast.message}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => dismissToast(toast.id)}
+                    aria-label="Tutup notifikasi"
+                    className="wantap-toast-close -mr-1 -mt-0.5 shrink-0 rounded-full p-1 text-[#6ee7a0]/70 transition hover:bg-[#0d2814] hover:text-[#ecfdf5]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/10">
+                  <div className={`wantap-toast-progress h-full ${barStyle}`} />
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 

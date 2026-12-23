@@ -338,3 +338,56 @@ html.theme-light .wa-web-shell .hover\:text-\[\#e9edef\]:hover { color: #111b21 
 html.theme-light .wa-web-shell .placeholder-\[\#8696a0\]::placeholder { color: #667781 !important; }
 html.theme-light .wa-web-shell .text-\[\#53bdeb\] { color: #0284c7 !important; }
 
+/* Facebook-style Floating Toast Notifications (5s auto-dismiss) */
+@keyframes wantapToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes wantapToastShrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.wantap-toast {
+  animation: wantapToastIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.wantap-toast-progress {
+  transform-origin: left center;
+  animation: wantapToastShrink 5s linear forwards;
+}
+
+html.theme-light .wantap-toast {
+  background-color: rgba(255, 255, 255, 0.98) !important;
+  border-color: #d1d5db !important;
+  color: #111827 !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.14) !important;
+}
+
+html.theme-light .wantap-toast-title {
+  color: #0f172a !important;
+}
+
+html.theme-light .wantap-toast-msg {
+  color: #374151 !important;
+}
+
+html.theme-light .wantap-toast-close {
+  color: #6b7280 !important;
+}
+
+html.theme-light .wantap-toast-close:hover {
+  background-color: #f3f4f6 !important;
+  color: #111827 !important;
+}

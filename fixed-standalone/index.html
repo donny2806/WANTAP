@@ -239,6 +239,26 @@
     html.theme-light .wa-web-shell .hover\:text-\[\#e9edef\]:hover { color: #111b21 !important; }
     html.theme-light .wa-web-shell .placeholder-\[\#8696a0\]::placeholder { color: #667781 !important; }
     html.theme-light .wa-web-shell .text-\[\#53bdeb\] { color: #0284c7 !important; }
+    @keyframes wantapToastIn {
+      from { opacity: 0; transform: translateY(14px) scale(0.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes wantapToastShrink {
+      from { transform: scaleX(1); }
+      to { transform: scaleX(0); }
+    }
+    .wantap-toast { animation: wantapToastIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    .wantap-toast-progress { transform-origin: left center; animation: wantapToastShrink 5s linear forwards; }
+    html.theme-light .wantap-toast {
+      background-color: rgba(255, 255, 255, 0.98) !important;
+      border-color: #d1d5db !important;
+      color: #111827 !important;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.14) !important;
+    }
+    html.theme-light .wantap-toast-title { color: #0f172a !important; }
+    html.theme-light .wantap-toast-msg { color: #374151 !important; }
+    html.theme-light .wantap-toast-close { color: #6b7280 !important; }
+    html.theme-light .wantap-toast-close:hover { background-color: #f3f4f6 !important; color: #111827 !important; }
   </style>
 </head>
 <body class="min-h-screen relative overflow-x-hidden">
@@ -1135,14 +1155,116 @@
       }
     }
 
+    let lastToastDedupKey = '';
+    let lastToastDedupAt = 0;
+
+    function pushToast(type, message, title) {
+      const cleanMsg = String(message || '').trim();
+      if (!cleanMsg) return;
+      const safeType = type === 'success' || type === 'warning' || type === 'error' ? type : 'info';
+      const dedupKey = `${safeType}:${cleanMsg}`;
+      const now = Date.now();
+      if (lastToastDedupKey === dedupKey && now - lastToastDedupAt < 2500) return;
+      lastToastDedupKey = dedupKey;
+      lastToastDedupAt = now;
+
+      let container = byId('wantapToastStack');
+      if (!container) {
+        container = document.createElement('div');
+        container.id = 'wantapToastStack';
+        container.setAttribute('aria-live', 'polite');
+        container.className = 'pointer-events-none fixed bottom-4 left-3 right-3 z-[9999] flex flex-col gap-2.5 sm:bottom-5 sm:left-5 sm:right-auto sm:w-full sm:max-w-[360px]';
+        document.body.appendChild(container);
+      }
+
+      while (container.children.length >= 5) {
+        container.removeChild(container.firstChild);
+      }
+
+      const defaultTitles = {
+        success: isEn() ? 'Success' : 'Berhasil',
+        info: isEn() ? 'Notification' : 'Pemberitahuan',
+        warning: isEn() ? 'Auto Recovery' : 'Perbaikan Otomatis',
+        error: isEn() ? 'Error' : 'Terjadi Kesalahan',
+      };
+      const badgeCls =
+        safeType === 'success' ? 'bg-emerald-500 text-white' :
+        safeType === 'warning' ? 'bg-amber-500 text-white' :
+        safeType === 'error' ? 'bg-red-500 text-white' :
+        'bg-sky-500 text-white';
+      const badgeGlyph =
+        safeType === 'success' ? '✓' :
+        safeType === 'warning' ? '!' :
+        safeType === 'error' ? '×' : 'i';
+      const barCls =
+        safeType === 'success' ? 'bg-emerald-400' :
+        safeType === 'warning' ? 'bg-amber-400' :
+        safeType === 'error' ? 'bg-red-400' :
+        'bg-sky-400';
+
+      const card = document.createElement('div');
+      card.setAttribute('role', 'status');
+      card.className = 'wantap-toast pointer-events-auto relative overflow-hidden rounded-xl border border-[#1e5c31] bg-[#07150b]/95 p-3 shadow-[0_14px_34px_rgba(0,0,0,0.52)] backdrop-blur-md';
+
+      const row = document.createElement('div');
+      row.className = 'flex items-start gap-3';
+
+      const iconCircle = document.createElement('div');
+      iconCircle.className = `mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-extrabold shadow-sm ${badgeCls}`;
+      iconCircle.textContent = badgeGlyph;
+
+      const textCol = document.createElement('div');
+      textCol.className = 'min-w-0 flex-1 pr-1';
+      const titleEl = document.createElement('p');
+      titleEl.className = 'wantap-toast-title text-[12.5px] font-bold leading-tight text-[#ecfdf5]';
+      titleEl.textContent = (title && String(title).trim()) || defaultTitles[safeType];
+      const msgEl = document.createElement('p');
+      msgEl.className = 'wantap-toast-msg mt-0.5 break-words text-[11.5px] leading-snug text-[#bbf7d0]/90';
+      msgEl.textContent = cleanMsg;
+      textCol.appendChild(titleEl);
+      textCol.appendChild(msgEl);
+
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.setAttribute('aria-label', 'Tutup notifikasi');
+      closeBtn.className = 'wantap-toast-close -mr-1 -mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 text-sm font-bold text-[#6ee7a0]/70 transition hover:bg-[#0d2814] hover:text-[#ecfdf5]';
+      closeBtn.textContent = '×';
+
+      const barTrack = document.createElement('div');
+      barTrack.className = 'absolute bottom-0 left-0 right-0 h-[3px] bg-white/10';
+      const barFill = document.createElement('div');
+      barFill.className = `wantap-toast-progress h-full ${barCls}`;
+      barTrack.appendChild(barFill);
+
+      row.appendChild(iconCircle);
+      row.appendChild(textCol);
+      row.appendChild(closeBtn);
+      card.appendChild(row);
+      card.appendChild(barTrack);
+      container.appendChild(card);
+
+      let removed = false;
+      const removeCard = () => {
+        if (removed) return;
+        removed = true;
+        if (card.parentNode) card.parentNode.removeChild(card);
+      };
+      const timerId = window.setTimeout(removeCard, 5000);
+      closeBtn.addEventListener('click', () => {
+        window.clearTimeout(timerId);
+        removeCard();
+      });
+    }
+
     function setBoxMessage(el, text, variant) {
       if (!text) {
         el.classList.add('hidden');
         el.textContent = '';
         return;
       }
-      el.className = `p-3 rounded-lg text-xs ${variant === 'success' ? 'msg-success' : variant === 'error' ? 'msg-error' : 'msg-info'}`;
+      el.className = `p-3 rounded-lg text-xs ${variant === 'success' ? 'msg-success' : variant === 'error' ? 'msg-error' : variant === 'warning' ? 'msg-info border border-amber-400/50 text-amber-200' : 'msg-info'}`;
       el.textContent = String(text);
+      pushToast(variant || 'info', String(text));
     }
 
     function downloadTxt(filename, content, msgEl) {
@@ -1344,7 +1466,7 @@
     byId('downloadMassFoundNoPhotoBtn').addEventListener('click', () => downloadTxt('wa_ditemukan_tanpa_foto_massal.txt', byId('numbersFoundWithoutPhoto').value, byId('generalMessageBox')));
     byId('downloadMassNotFoundBtn').addEventListener('click', () => downloadTxt('wa_tidak_ditemukan_massal.txt', byId('numbersNotFound').value, byId('generalMessageBox')));
 
-    function appendResultRow(tbody, indexNum, originalNumber, waLinkDigits, isRegistered, detailText, profilePicUrl) {
+    function appendResultRow(tbody, indexNum, originalNumber, waLinkDigits, isRegistered, detailText, profilePicUrl, isError) {
       const tr = document.createElement('tr');
       tr.className = 'hover:bg-[#0b2010]';
 
@@ -1410,8 +1532,15 @@
       }
 
       const tdStatus = document.createElement('td');
-      tdStatus.className = `py-2 px-3 text-xs font-semibold whitespace-nowrap ${isRegistered ? 'text-[#00ff66]' : 'text-red-400'}`;
-      tdStatus.textContent = isRegistered ? 'Ada' : 'Tidak Ada';
+      tdStatus.className = `py-2 px-3 text-xs font-semibold whitespace-nowrap ${
+        isError ? 'text-amber-300' : isRegistered ? 'text-[#00ff66]' : 'text-red-400'
+      }`;
+      tdStatus.textContent = isError
+        ? (isEn() ? 'Error / Check Failed' : 'Error / Gagal Cek')
+        : isRegistered
+          ? (isEn() ? 'Exists' : 'Ada')
+          : (isEn() ? 'Not Found' : 'Tidak Ada');
+      if (detailText) tdStatus.title = String(detailText);
 
       tr.appendChild(tdNo);
       tr.appendChild(tdPic);
@@ -1960,6 +2089,72 @@
         head.appendChild(phoneEl);
         card.appendChild(head);
 
+        // Live Proses Menautkan / Autentikasi (tampil di kedua tab QR & Nomor HP)
+        const pairLoadingNow = Boolean(sessionPairLoadingMap[s.id] || s.pairingLoading);
+        const authStageNow = pairLoadingNow
+          ? 'pairing_requesting'
+          : (s.authStage && s.authStage !== 'idle' && s.authStage !== 'ready'
+              ? s.authStage
+              : (s.isInitializing ? 'starting' : 'idle'));
+        if (!s.isReady && (s.isInitializing || s.hasAuthenticated || pairLoadingNow || (authStageNow !== 'idle' && authStageNow !== 'ready'))) {
+          const stageLabels = {
+            starting: en ? 'Opening Chromium browser...' : 'Membuka browser Chromium...',
+            loading_wa: en ? 'Loading WhatsApp Web...' : 'Memuat WhatsApp Web...',
+            qr_ready: en ? 'QR code ready to scan' : 'Kode QR siap dipindai',
+            pairing_requesting: en ? 'Requesting phone pairing code...' : 'Meminta kode tautan nomor HP...',
+            pairing_code_ready: en ? '8-character pairing code ready' : 'Kode tautan 8 karakter siap',
+            authenticated: en ? 'Authenticated on phone — preparing session...' : 'Terautentikasi di HP — menyiapkan sesi...',
+            syncing: en ? 'Syncing WhatsApp Web...' : 'Menyinkronkan WhatsApp Web...',
+            reconnecting: en ? 'Reconnecting automatically...' : 'Menyambungkan ulang otomatis...',
+            error: en ? 'Linking failed' : 'Gagal menautkan',
+          };
+          const isErrSt = authStageNow === 'error';
+          const isReadyHintSt = authStageNow === 'qr_ready' || authStageNow === 'pairing_code_ready';
+          const isSyncSt = authStageNow === 'syncing' || authStageNow === 'authenticated';
+          const pctNum = typeof s.authProgress === 'number' && Number.isFinite(s.authProgress)
+            ? Math.min(100, Math.max(0, Math.round(s.authProgress)))
+            : null;
+          const progBox = document.createElement('div');
+          progBox.className = `rounded-lg border px-3 py-2.5 space-y-1.5 ${
+            isErrSt
+              ? 'border-red-500/45 bg-red-950/35 text-red-200'
+              : isReadyHintSt
+                ? 'border-amber-400/45 bg-amber-950/30 text-amber-100'
+                : isSyncSt
+                  ? 'border-[#00ff66]/50 bg-[#052611]/75 text-[#d1fae5]'
+                  : 'border-[#1d5b30] bg-[#06180a] text-[#a7f3d0]'
+          }`;
+          const topRow = document.createElement('div');
+          topRow.className = 'flex items-center justify-between gap-2 text-[11px] font-semibold';
+          const labelSpan = document.createElement('span');
+          labelSpan.className = 'truncate';
+          labelSpan.textContent = `${isErrSt ? '⚠ ' : isReadyHintSt ? '▣ ' : '⟳ '}${stageLabels[authStageNow] || stageLabels.starting}`;
+          topRow.appendChild(labelSpan);
+          if (pctNum !== null) {
+            const pctSpan = document.createElement('span');
+            pctSpan.className = 'shrink-0 font-mono text-[10.5px] font-bold tabular-nums text-[#00ff66]';
+            pctSpan.textContent = `${pctNum}%`;
+            topRow.appendChild(pctSpan);
+          }
+          progBox.appendChild(topRow);
+          if (s.authMessage) {
+            const descP = document.createElement('p');
+            descP.className = 'text-[10.5px] leading-snug opacity-85';
+            descP.textContent = String(s.authMessage);
+            progBox.appendChild(descP);
+          }
+          if (!isErrSt && !isReadyHintSt) {
+            const track = document.createElement('div');
+            track.className = 'h-1.5 w-full overflow-hidden rounded-full bg-black/35';
+            const fill = document.createElement('div');
+            fill.className = `h-full rounded-full bg-[#00ff66] transition-all duration-300 ${pctNum === null ? 'w-2/3 progress-bar-animated' : ''}`;
+            if (pctNum !== null) fill.style.width = `${Math.max(6, pctNum)}%`;
+            track.appendChild(fill);
+            progBox.appendChild(track);
+          }
+          card.appendChild(progBox);
+        }
+
         // Auth panel or Connected box
         if (!s.isReady) {
           const authBox = document.createElement('div');
@@ -2466,6 +2661,7 @@
       if (data.code) {
         sessionsListState = sessionsListState.map((s) => (s.id === sid ? { ...s, pairingCode: data.code, pairingPhone: data.phoneNumber || s.pairingPhone } : s));
         sessionLinkTabs[sid] = 'phone';
+        pushToast('success', `Kode tautan (${sid}): ${data.code}`, 'Kode Tautan Siap');
       }
       renderSessionsManager();
     });
@@ -2473,8 +2669,14 @@
       const sid = data && data.sessionId ? String(data.sessionId) : '';
       if (!sid) return;
       sessionPairLoadingMap[sid] = false;
-      sessionPairErrorMap[sid] = (data && data.message) || (isEn() ? 'Failed to get code.' : 'Gagal meminta kode.');
+      const errTxt = (data && data.message) || (isEn() ? 'Failed to get code.' : 'Gagal meminta kode.');
+      sessionPairErrorMap[sid] = errTxt;
+      pushToast('error', errTxt, `Gagal Kode (${sid})`);
       renderSessionsManager();
+    });
+    socket.on('self_heal_notice', (data) => {
+      const kind = data && (data.type === 'success' || data.type === 'error' || data.type === 'info') ? data.type : 'warning';
+      pushToast(kind, (data && data.message) || 'Menjalankan perbaikan otomatis...', (data && data.title) || 'Perbaikan Otomatis');
     });
     socket.on('session_failover', (data) => {
       if (!data || !data.toSessionId) return;
@@ -2482,17 +2684,19 @@
       const banner = byId('failoverNoticeBanner');
       const title = byId('failoverNoticeTitle');
       const text = byId('failoverNoticeText');
+      const phoneStr = data.toPhone ? ` (+${data.toPhone})` : '';
+      const failoverMsg = isEn()
+        ? `"${data.fromLabel || 'Previous session'}" disconnected (${data.reason || 'Unexpected'}). Switched to "${data.toLabel || data.toSessionId}"${phoneStr}.`
+        : `"${data.fromLabel || 'Sesi sebelumnya'}" terputus (${data.reason || 'Mendadak'}). Otomatis berpindah ke "${data.toLabel || data.toSessionId}"${phoneStr}.`;
       if (banner && title && text) {
         title.textContent = isEn() ? 'Automatic Session Failover' : 'Pengalihan Sesi Otomatis';
-        const phoneStr = data.toPhone ? ` (+${data.toPhone})` : '';
-        text.textContent = isEn()
-          ? `"${data.fromLabel || 'Previous session'}" disconnected (${data.reason || 'Unexpected'}). Switched to "${data.toLabel || data.toSessionId}"${phoneStr}.`
-          : `"${data.fromLabel || 'Sesi sebelumnya'}" terputus (${data.reason || 'Mendadak'}). Otomatis berpindah ke "${data.toLabel || data.toSessionId}"${phoneStr}.`;
+        text.textContent = failoverMsg;
         banner.classList.remove('hidden');
       }
+      pushToast('warning', failoverMsg, isEn() ? 'Auto Session Failover' : 'Auto-Failover Sesi');
       renderSessionsManager();
     });
-    socket.on('whatsapp_ready', () => {
+    socket.on('whatsapp_ready', (data) => {
       isWhatsAppReady = true;
       standalonePairingCode = '';
       standalonePairingRequestedAt = 0;
@@ -2500,7 +2704,9 @@
       if (byId('linkMethodTabs')) byId('linkMethodTabs').classList.add('hidden');
       setStandaloneLinkMethod('qr');
       updateStandalonePairingTimerUi();
-      setConnectionDisplay('Terhubung', 'text-[#00ff66]', null, 'WhatsApp Terhubung', 'Sesi WhatsApp aktif dan siap digunakan.');
+      const readyMsg = (data && data.message) || 'Sesi WhatsApp aktif dan siap digunakan.';
+      setConnectionDisplay('Terhubung', 'text-[#00ff66]', null, 'WhatsApp Terhubung', readyMsg);
+      pushToast('success', readyMsg, isEn() ? 'WhatsApp Connected' : 'WhatsApp Terhubung');
       updateButtonStates();
     });
     socket.on('whatsapp_disconnected', (data) => {
@@ -2512,7 +2718,9 @@
       if (byId('pairingCodeBox')) byId('pairingCodeBox').classList.add('hidden');
       if (byId('linkMethodTabs')) byId('linkMethodTabs').classList.remove('hidden');
       updateStandalonePairingTimerUi();
-      setConnectionDisplay('Terputus', 'text-red-400', null, 'Menunggu inisialisasi...', data?.reason || 'Koneksi terputus.');
+      const discMsg = data?.reason || 'Koneksi terputus.';
+      setConnectionDisplay('Terputus', 'text-red-400', null, 'Menunggu inisialisasi...', discMsg);
+      pushToast('warning', discMsg, isEn() ? 'Disconnected' : 'Koneksi Terputus');
       updateButtonStates();
     });
     socket.on('auth_failure', (data) => {
@@ -2620,12 +2828,24 @@
       if (!isScanningPaused && pct < 100) bar.classList.add('progress-bar-animated');
       byId('scanProgressPct').textContent = totalNum > 0 ? `${processedNum}/${totalNum} · ${Math.round(pct)}%` : `${Math.round(pct)}%`;
       byId('scanProgressText').textContent = data.statusText || `Memeriksa ${data.currentNumber}`;
-      appendResultRow(byId('resultsTableBody'), massCounter, data.currentNumber, data.formattedNumber, data.isRegistered, undefined, data.profilePicUrl);
-      if (data.isRegistered) {
-        const hasPhoto = Boolean(safeUrl(data.profilePicUrl, false));
-        byId(hasPhoto ? 'numbersFoundWithPhoto' : 'numbersFoundWithoutPhoto').value += `${data.currentNumber}\n`;
-      } else {
-        byId('numbersNotFound').value += `${data.currentNumber}\n`;
+      const massIsErr = Boolean(data.isError || data.error);
+      appendResultRow(
+        byId('resultsTableBody'),
+        massCounter,
+        data.currentNumber,
+        data.formattedNumber,
+        !massIsErr && Boolean(data.isRegistered),
+        massIsErr ? (data.error || data.debug_info || 'Error pemeriksaan') : undefined,
+        data.profilePicUrl,
+        massIsErr,
+      );
+      if (!massIsErr) {
+        if (data.isRegistered) {
+          const hasPhoto = Boolean(safeUrl(data.profilePicUrl, false));
+          byId(hasPhoto ? 'numbersFoundWithPhoto' : 'numbersFoundWithoutPhoto').value += `${data.currentNumber}\n`;
+        } else {
+          byId('numbersNotFound').value += `${data.currentNumber}\n`;
+        }
       }
       updateCheckerBoxCounts();
     });
@@ -2645,12 +2865,24 @@
       byId('instantScanProgressText').textContent = totalNum > 0
         ? `${isEn() ? 'Checking' : 'Memeriksa'} ${processedNum}/${totalNum}: ${data.originalNumber}`
         : `${isEn() ? 'Checking' : 'Memeriksa'} ${data.originalNumber}`;
-      appendResultRow(byId('instantResultsTableBody'), instantCounter, data.originalNumber, data.formattedNumberForLink, data.isRegistered, undefined, data.profilePicUrl);
-      if (data.isRegistered) {
-        const hasPhoto = Boolean(safeUrl(data.profilePicUrl, false));
-        byId(hasPhoto ? 'instantNumbersFoundWithPhoto' : 'instantNumbersFoundWithoutPhoto').value += `${data.originalNumber}\n`;
-      } else {
-        byId('instantNumbersNotFound').value += `${data.originalNumber}\n`;
+      const instIsErr = Boolean(data.isError || data.error);
+      appendResultRow(
+        byId('instantResultsTableBody'),
+        instantCounter,
+        data.originalNumber,
+        data.formattedNumberForLink,
+        !instIsErr && Boolean(data.isRegistered),
+        instIsErr ? (data.error || data.debug_info || 'Error pemeriksaan') : undefined,
+        data.profilePicUrl,
+        instIsErr,
+      );
+      if (!instIsErr) {
+        if (data.isRegistered) {
+          const hasPhoto = Boolean(safeUrl(data.profilePicUrl, false));
+          byId(hasPhoto ? 'instantNumbersFoundWithPhoto' : 'instantNumbersFoundWithoutPhoto').value += `${data.originalNumber}\n`;
+        } else {
+          byId('instantNumbersNotFound').value += `${data.originalNumber}\n`;
+        }
       }
       updateCheckerBoxCounts();
     });

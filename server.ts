@@ -38,12 +38,29 @@ interface SessionMeta {
   lastDisconnectReason: string | null;
 }
 
+type SessionAuthStage =
+  | 'idle'
+  | 'starting'
+  | 'loading_wa'
+  | 'qr_ready'
+  | 'pairing_requesting'
+  | 'pairing_code_ready'
+  | 'authenticated'
+  | 'syncing'
+  | 'reconnecting'
+  | 'ready'
+  | 'error';
+
 interface SessionSnapshot extends SessionMeta {
   status: SessionStatus;
   isReady: boolean;
   isInitializing: boolean;
   isActive: boolean;
   hasSavedAuth: boolean;
+  hasAuthenticated: boolean;
+  authStage: SessionAuthStage;
+  authMessage: string | null;
+  authProgress: number | null;
   qrCodeUrl: string | null;
   pairingCode: string | null;
   pairingPhone: string | null;
@@ -352,6 +369,10 @@ async function startServer() {
     lastFailedAt: number;
     initStartedAt: number;
     hasAuthenticated: boolean;
+    authStage: SessionAuthStage;
+    authMessage: string | null;
+    authProgress: number | null;
+    lastAuthBroadcastAt: number;
     latencyMs: number | null;
     pingCheckedAt: number | null;
     readyAt: number;
@@ -426,6 +447,10 @@ async function startServer() {
         lastFailedAt: 0,
         initStartedAt: 0,
         hasAuthenticated: false,
+        authStage: engineAvailable ? 'idle' : 'error',
+        authMessage: engineAvailable ? null : 'Engine WhatsApp belum terpasang.',
+        authProgress: null,
+        lastAuthBroadcastAt: 0,
         latencyMs: null,
         pingCheckedAt: null,
         readyAt: 0,
@@ -510,6 +535,10 @@ async function startServer() {
       isInitializing: rt.isInitializing,
       isActive: sessionId === activeSessionId,
       hasSavedAuth: hasSavedAuthDir(sessionId),
+      hasAuthenticated: rt.hasAuthenticated,
+      authStage: engineAvailable ? rt.authStage : 'error',
+      authMessage: engineAvailable ? rt.authMessage : 'Engine WhatsApp belum terpasang.',
+      authProgress: rt.authProgress,
       qrCodeUrl: rt.qrCodeUrl,
       pairingCode: rt.pairingCode,
       pairingPhone: rt.pairingPhone,
@@ -531,6 +560,38 @@ async function startServer() {
 
   function broadcastSessionsUpdate() {
     io.emit('sessions_update', getSessionsPayload());
+  }
+
+  function setSessionAuthProgress(
+    sessionId: SessionId,
+    stage: SessionAuthStage,
+    message: string | null,
+    progress: number | null = null,
+    { broadcast = true, throttleMs = 0 }: { broadcast?: boolean; throttleMs?: number } = {},
+  ) {
+    const rt = sessionRuntimes.get(sessionId);
+    if (!rt) return;
+    const prevStage = rt.authStage;
+    const prevProgress = rt.authProgress;
+    rt.authStage = stage;
+    rt.authMessage = message;
+    rt.authProgress =
+      typeof progress === 'number' && Number.isFinite(progress)
+        ? Math.min(100, Math.max(0, Math.round(progress)))
+        : null;
+    if (!broadcast) return;
+    const now = Date.now();
+    if (
+      throttleMs > 0 &&
+      prevStage === stage &&
+      now - rt.lastAuthBroadcastAt < throttleMs &&
+      (rt.authProgress === null || rt.authProgress < 100) &&
+      (prevProgress === null || rt.authProgress === null || Math.abs(rt.authProgress - prevProgress) < 5)
+    ) {
+      return;
+    }
+    rt.lastAuthBroadcastAt = now;
+    broadcastSessionsUpdate();
   }
 
   function measureTcpPing(host: string, port: number, timeoutMs = 2500): Promise<number | null> {
@@ -1360,6 +1421,14 @@ async function startServer() {
     if (!rt || rt.intentionalLogout) return;
     clearSessionReconnectTimer(sessionId);
     const safeDelay = Math.max(1000, Math.min(30000, Math.round(delayMs)));
+    if (!rt.isReady && !rt.isInitializing && rt.status !== 'qr') {
+      setSessionAuthProgress(
+        sessionId,
+        'reconnecting',
+        `Menyambungkan ulang otomatis dalam ${Math.max(1, Math.round(safeDelay / 1000))} detik...`,
+        null,
+      );
+    }
     rt.reconnectTimer = setTimeout(() => {
       rt.reconnectTimer = null;
       serverStats.autoReconnects += 1;
@@ -2267,13 +2336,22 @@ async function startServer() {
     }
 
     const fatalErr = probe.error || isRegError || firstError;
+    const hadAnyError = Boolean(firstError || isRegError || probe.error);
+    const hadCleanNotFound =
+      !firstError && !isRegError && !probe.error && probe.diag === 'not_found';
     const bothApiInjectionBroken = Boolean(
       firstError &&
         isRegError &&
         isWhatsAppInjectionError(firstError) &&
         isWhatsAppInjectionError(isRegError),
     );
-    if (fatalErr && (diagParts.every((p) => p.includes(':err') || p.includes(':missing')) || bothApiInjectionBroken)) {
+    // Jangan pernah anggap nomor "Tidak Ada" bila salah satu layer mengalami error/timeout/injeksi hilang
+    if (
+      fatalErr &&
+      (!hadCleanNotFound && hadAnyError ||
+        diagParts.every((p) => p.includes(':err') || p.includes(':missing')) ||
+        bothApiInjectionBroken)
+    ) {
       return {
         isRegistered: false,
         resolvedJid: fallbackJid,
@@ -3183,6 +3261,13 @@ async function startServer() {
     rt.pairingCode = null;
     rt.pairingPhone = null;
     rt.status = 'initializing';
+    setSessionAuthProgress(
+      sessionId,
+      'starting',
+      `Menyiapkan browser Chromium untuk ${meta.label}...`,
+      null,
+      { broadcast: false },
+    );
     if (sessionId === activeSessionId) {
       syncActiveSessionPointers();
       io.emit('engine_status', {
@@ -3285,6 +3370,13 @@ async function startServer() {
           errorCorrectionLevel: 'L',
         });
         console.log(`[QR][${sessionId}] QR Code tampil (${sourceTag}).`);
+        setSessionAuthProgress(
+          sessionId,
+          'qr_ready',
+          'Kode QR siap dipindai di WhatsApp HP (Perangkat Tertaut).',
+          null,
+          { broadcast: false },
+        );
         if (sessionId === activeSessionId) {
           syncActiveSessionPointers();
           io.emit('qr_code', { qrCodeUrl: rt.qrCodeUrl, sessionId });
@@ -3315,6 +3407,12 @@ async function startServer() {
       if (pupBrowser && !bootBrowserAttached) {
         bootBrowserAttached = true;
         console.log(`[BOOT][${sessionId}] Browser Chromium terbuka, memuat WhatsApp Web...`);
+        setSessionAuthProgress(
+          sessionId,
+          'loading_wa',
+          `Browser Chromium terbuka — memuat WhatsApp Web...`,
+          null,
+        );
         if (sessionId === activeSessionId && !rt.qrCodeUrl) {
           io.emit('engine_status', {
             engineAvailable: true,
@@ -3332,6 +3430,13 @@ async function startServer() {
           rt.initStartedAt = 0;
           rt.status = 'disconnected';
           rt.instance = null;
+          setSessionAuthProgress(
+            sessionId,
+            'reconnecting',
+            'Browser tertutup sebelum siap — membersihkan lock & memulai ulang...',
+            null,
+            { broadcast: false },
+          );
           if (sessionId === activeSessionId) syncActiveSessionPointers();
           broadcastSessionsUpdate();
           cleanStaleBrowserLocks(sessionId);
@@ -3343,6 +3448,14 @@ async function startServer() {
         bootPageAttached = true;
         releaseInitSlot(sessionId);
         console.log(`[BOOT][${sessionId}] Halaman WhatsApp Web aktif, mempercepat pemuatan QR...`);
+        if (!rt.qrCodeUrl && !rt.hasAuthenticated) {
+          setSessionAuthProgress(
+            sessionId,
+            'loading_wa',
+            'Halaman WhatsApp Web aktif — menyiapkan QR Code / tautan perangkat...',
+            null,
+          );
+        }
         if (!cdpBootApplied && typeof pupPage.target === 'function') {
           cdpBootApplied = true;
           Promise.resolve()
@@ -3425,6 +3538,13 @@ async function startServer() {
       rt.pairingPending = false;
       rt.pairingWatchdogRepairing = false;
       if (!rt.pairingRequestedAt) rt.pairingRequestedAt = Date.now();
+      setSessionAuthProgress(
+        sessionId,
+        'pairing_code_ready',
+        'Kode tautan 8 karakter siap — masukkan di WhatsApp HP Anda.',
+        null,
+        { broadcast: false },
+      );
       if (sessionId === activeSessionId) {
         syncActiveSessionPointers();
         io.emit('pairing_code', {
@@ -3451,6 +3571,13 @@ async function startServer() {
       rt.hasAuthenticated = true;
       rt.status = 'initializing';
       rt.isInitializing = true;
+      setSessionAuthProgress(
+        sessionId,
+        'syncing',
+        `Menyinkronkan WhatsApp Web (${pct}%): ${labelMsg}`,
+        pct,
+        { broadcast: true, throttleMs: 800 },
+      );
       if (sessionId === activeSessionId) {
         syncActiveSessionPointers();
         io.emit('engine_status', {
@@ -3476,6 +3603,13 @@ async function startServer() {
       rt.hasAuthenticated = true;
       rt.initStartedAt = Date.now();
       rt.status = 'initializing';
+      setSessionAuthProgress(
+        sessionId,
+        'authenticated',
+        'Terautentikasi di HP! Menyiapkan sesi & menyinkronkan daftar chat...',
+        10,
+        { broadcast: false },
+      );
       if (sessionId === activeSessionId) {
         syncActiveSessionPointers();
         io.emit('engine_status', {
@@ -3512,6 +3646,7 @@ async function startServer() {
       rt.pairingWatchdogRepairing = false;
       rt.status = 'ready';
       rt.lastFailedAt = 0;
+      setSessionAuthProgress(sessionId, 'ready', 'Terhubung dan siap digunakan.', 100, { broadcast: false });
       meta.everConnected = true;
       meta.lastConnectedAt = Date.now();
       meta.lastDisconnectReason = null;
@@ -3562,6 +3697,7 @@ async function startServer() {
       }
       rt.isReady = false;
       rt.isInitializing = false;
+      rt.hasAuthenticated = false;
       rt.initStartedAt = 0;
       rt.qrCodeUrl = null;
       rt.pairingCode = null;
@@ -3571,6 +3707,7 @@ async function startServer() {
       rt.pairingWatchdogRepairing = false;
       rt.status = 'auth_failure';
       rt.lastFailedAt = Date.now();
+      setSessionAuthProgress(sessionId, 'error', `Autentikasi gagal: ${msg.slice(0, 120)}`, null, { broadcast: false });
       meta.lastDisconnectedAt = Date.now();
       meta.lastDisconnectReason = msg.slice(0, 140);
       saveSessionsMetadata();
@@ -3614,6 +3751,7 @@ async function startServer() {
       }
       rt.isReady = false;
       rt.isInitializing = false;
+      rt.hasAuthenticated = false;
       rt.initStartedAt = 0;
       rt.qrCodeUrl = null;
       rt.pairingCode = null;
@@ -3623,6 +3761,17 @@ async function startServer() {
       rt.pairingWatchdogRepairing = false;
       rt.status = 'disconnected';
       rt.lastFailedAt = Date.now();
+      setSessionAuthProgress(
+        sessionId,
+        isLogout || isIntentional ? 'idle' : 'reconnecting',
+        isLogout
+          ? 'Sesi logout — siap ditautkan ulang.'
+          : isIntentional
+            ? null
+            : `Terputus (${reason.slice(0, 80)}) — menyiapkan pemulihan otomatis...`,
+        null,
+        { broadcast: false },
+      );
       meta.lastDisconnectedAt = Date.now();
       meta.lastDisconnectReason = reason.slice(0, 140);
       if (isLogout) {
@@ -3874,9 +4023,17 @@ async function startServer() {
       console.error(`[${sessionId}] Gagal menginisialisasi (percobaan #${rt.consecutiveInitFailures}):`, msg);
       rt.isReady = false;
       rt.isInitializing = false;
+      rt.hasAuthenticated = false;
       rt.qrCodeUrl = null;
       rt.status = 'disconnected';
       rt.instance = null;
+      setSessionAuthProgress(
+        sessionId,
+        'reconnecting',
+        `Inisialisasi terganggu (${msg.slice(0, 80)}) — memperbaiki otomatis...`,
+        null,
+        { broadcast: false },
+      );
       const wasActive = sessionId === activeSessionId;
       if (wasActive) syncActiveSessionPointers();
       broadcastSessionsUpdate();
@@ -4496,32 +4653,77 @@ async function startServer() {
       };
     }
 
+    const emitSelfHealNotice = (
+      type: 'warning' | 'success' | 'error' | 'info',
+      title: string,
+      message: string,
+      extra: Record<string, unknown> = {},
+    ) => {
+      const target = getScanOwnerSocket();
+      const payload = {
+        type,
+        title,
+        message,
+        scanType: currentScan.type,
+        timestamp: Date.now(),
+        ...extra,
+      };
+      if (target) target.emit('self_heal_notice', payload);
+      else io.emit('self_heal_notice', payload);
+    };
+
     const effectiveErrorText = lookup.rawError || lookup.debugInfo;
-    // Jika sesi terputus, frame Puppeteer detached, atau injeksi WA Web rusak (window.require / createWid hilang), perbaiki otomatis & retry nomor yang sama
+    const isInvalidFormatErr =
+      lookup.isError && /tidak valid setelah diformat|invalid number format/i.test(effectiveErrorText);
+    // Self-healing untuk SEMUA error pemeriksaan nomor (kecuali format nomor benar-benar tidak valid)
     const isDetachedOrTransient = lookup.isError && isTransientPuppeteerError(effectiveErrorText);
     const isInjectionBroken = lookup.isError && isWhatsAppInjectionError(effectiveErrorText);
-    const isBrokenLookupError =
-      lookup.isError &&
-      (isDetachedOrTransient ||
-        isInjectionBroken ||
-        /belum siap|not ready|disconnected|terputus/i.test(effectiveErrorText));
+    const isRecoverableLookupError = lookup.isError && !isInvalidFormatErr;
 
-    if (isBrokenLookupError && currentScan.retryCount < 3 && !currentScan.cancelRequested) {
+    if (isRecoverableLookupError && currentScan.retryCount < 3 && !currentScan.cancelRequested) {
       currentScan.retryCount += 1;
+      const attempt = currentScan.retryCount;
       if (isDetachedOrTransient) {
+        emitSelfHealNotice(
+          'warning',
+          'Perbaikan Otomatis',
+          `Frame browser terputus saat memeriksa ${originalNumber}. Memulihkan & mengulang (${attempt}/3)...`,
+          { number: originalNumber, attempt },
+        );
         pauseScanForFailover(
-          `Frame browser WhatsApp terputus (detached frame) saat memeriksa ${originalNumber}. Memulai ulang/beralih sesi & mengulang otomatis (${currentScan.retryCount}/3)...`,
+          `Frame browser WhatsApp terputus saat memeriksa ${originalNumber}. Memulihkan sesi & mengulang otomatis (${attempt}/3)...`,
         );
         handleTransientPuppeteerCrash('runScanStep.detachedFrame', new Error(effectiveErrorText));
         return;
       }
+
+      emitSelfHealNotice(
+        'warning',
+        'Perbaikan Otomatis',
+        `Error saat memeriksa ${originalNumber}. Menjalankan self-healing & mengulang (${attempt}/3)...`,
+        { number: originalNumber, attempt },
+      );
       pauseScanForFailover(
         isInjectionBroken
-          ? `Modul WhatsApp Web bermasalah saat memeriksa ${originalNumber} (window.require/createWid). Memperbaiki otomatis & mengulang (${currentScan.retryCount}/3)...`
-          : `Koneksi berubah saat memeriksa ${originalNumber}. Menunggu sesi siap lalu mengulang otomatis (${currentScan.retryCount}/3)...`,
+          ? `Modul WhatsApp Web bermasalah saat memeriksa ${originalNumber}. Memperbaiki otomatis & mengulang (${attempt}/3)...`
+          : `Error pemeriksaan pada ${originalNumber} (${effectiveErrorText.slice(0, 60)}). Memperbaiki otomatis & mengulang (${attempt}/3)...`,
       );
+
+      if (client && isClientReady && !isPupPageDetached(client)) {
+        try {
+          const repair = await inspectAndRepairPage(client, 4000);
+          if (repair.repairedNow || (repair.pageAlive && repair.hasBridge && repair.hasWidFactory)) {
+            await waitForPageInjection(2500);
+            resumeScanAfterFailover(attempt === 1 ? 900 : 1500, `Perbaikan otomatis selesai! Mengulang nomor ${originalNumber} (${attempt}/3)...`);
+            return;
+          }
+        } catch {
+          // Lanjut ke recovery bawah
+        }
+      }
+
       if (isInjectionBroken) {
-        if (currentScan.retryCount <= 1) {
+        if (attempt <= 1) {
           const hydrated = await waitForPageInjection(5000);
           if (hydrated) {
             resumeScanAfterFailover(800, `Modul WhatsApp Web pulih! Mengulang nomor ${originalNumber}...`);
@@ -4541,10 +4743,10 @@ async function startServer() {
           handleTransientPuppeteerCrash('runScanStep.injectionBroken', new Error(effectiveErrorText));
           return;
         }
-        // Hindari loop putus-nyambung bila hanya modul injeksi WA Web yang belum tersedia tanpa sesi cadangan
-        resumeScanAfterFailover(400, `Melanjutkan pemeriksaan ${originalNumber}...`);
+        resumeScanAfterFailover(1000, `Melanjutkan percobaan ulang ${originalNumber} (${attempt}/3)...`);
         return;
       }
+
       if (!client || !isClientReady) {
         if (!isRecoveringFromCrash) {
           const failedOver = await attemptAutoFailover(activeSessionId, 'Terputus saat lookup nomor');
@@ -4556,9 +4758,25 @@ async function startServer() {
           }
         }
       } else {
-        resumeScanAfterFailover(1200, `Mencoba ulang nomor ${originalNumber}...`);
+        resumeScanAfterFailover(attempt === 1 ? 1000 : 1800, `Mencoba ulang nomor ${originalNumber} (${attempt}/3)...`);
       }
       return;
+    }
+
+    if (currentScan.retryCount > 0 && !lookup.isError) {
+      emitSelfHealNotice(
+        'success',
+        'Pulih Otomatis',
+        `Nomor ${originalNumber} berhasil diperiksa ulang setelah perbaikan otomatis.`,
+        { number: originalNumber },
+      );
+    } else if (lookup.isError && !isInvalidFormatErr && currentScan.retryCount >= 3) {
+      emitSelfHealNotice(
+        'error',
+        'Gagal Memeriksa Nomor',
+        `Nomor ${originalNumber} gagal diperiksa setelah 3x perbaikan otomatis — tidak dimasukkan ke daftar Tidak Ditemukan.`,
+        { number: originalNumber },
+      );
     }
 
     currentScan.retryCount = 0;
@@ -4587,17 +4805,22 @@ async function startServer() {
         currentNumber: originalNumber,
         formattedNumber: lookup.waLinkNumber,
         isRegistered: lookup.isRegistered,
+        isError: Boolean(lookup.isError),
+        error: lookup.isError ? lookup.debugInfo : null,
         profilePicUrl: lookup.profilePicUrl,
         processed,
         total,
         percentage,
-        statusText: `Memeriksa ${processed}/${total}: ${originalNumber}`,
+        statusText: lookup.isError
+          ? `Gagal memeriksa ${processed}/${total}: ${originalNumber}`
+          : `Memeriksa ${processed}/${total}: ${originalNumber}`,
         debug_info: lookup.debugInfo,
       });
     } else if (currentScan.type === 'instant') {
       activeOwner.emit('single_whatsapp_number_result', {
         originalNumber,
         isRegistered: lookup.isRegistered,
+        isError: Boolean(lookup.isError),
         profilePicUrl: lookup.profilePicUrl,
         formattedNumberForLink: lookup.waLinkNumber,
         processed,
@@ -5168,6 +5391,13 @@ async function startServer() {
     if (forceRefresh) {
       rt.pairingCode = null;
     }
+    setSessionAuthProgress(
+      sessionId,
+      'pairing_requesting',
+      `Meminta kode tautan WhatsApp untuk +${cleanedDigits}...`,
+      null,
+      { broadcast: false },
+    );
     if (sessionId === activeSessionId) syncActiveSessionPointers();
     broadcastSessionsUpdate();
 
@@ -5245,6 +5475,13 @@ async function startServer() {
       rt.pairingPending = false;
       rt.pairingWatchdogRepairing = false;
       if (!rt.pairingRequestedAt) rt.pairingRequestedAt = Date.now();
+      setSessionAuthProgress(
+        sessionId,
+        'pairing_code_ready',
+        'Kode tautan 8 karakter siap — masukkan di WhatsApp HP Anda.',
+        null,
+        { broadcast: false },
+      );
       if (sessionId === activeSessionId) {
         syncActiveSessionPointers();
         io.emit('pairing_code', {
@@ -5265,6 +5502,13 @@ async function startServer() {
       rt.pairingPending = false;
       rt.pairingWatchdogRepairing = false;
       const errMsg = err instanceof Error ? err.message : String(err);
+      setSessionAuthProgress(
+        sessionId,
+        'error',
+        `Gagal meminta kode tautan: ${errMsg.slice(0, 100)}`,
+        null,
+        { broadcast: false },
+      );
       console.warn(`[PAIRING][${sessionId}] Gagal meminta kode tautan nomor HP:`, errMsg);
       broadcastSessionsUpdate();
       emitErr(`Gagal membuat kode WhatsApp: ${errMsg}`);
@@ -5417,6 +5661,7 @@ async function startServer() {
         rt.instance = null;
         rt.isReady = false;
         rt.isInitializing = false;
+        rt.hasAuthenticated = false;
         rt.qrCodeUrl = null;
         rt.pairingCode = null;
         rt.pairingPhone = null;
@@ -5424,6 +5669,7 @@ async function startServer() {
         rt.pairingPending = false;
         rt.pairingWatchdogRepairing = false;
         rt.status = 'disconnected';
+        setSessionAuthProgress(targetId, 'idle', null, null, { broadcast: false });
         rt.profilePicCache.clear();
         rt.messageAckMetaMap.clear();
         rt.recentCallLogs.length = 0;
