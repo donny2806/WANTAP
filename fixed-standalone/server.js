@@ -210,23 +210,24 @@ function getSessionSnapshot(sessionId) {
   const meta = sessionMetaMap.get(sessionId);
   const rt = sessionRuntimes.get(sessionId);
   const hasSavedAuth = hasSavedAuthDir(sessionId);
+  const healthyReady = Boolean(rt && rt.isReady && rt.instance !== null);
   return {
     ...meta,
-    status: rt ? rt.status : 'idle',
-    isReady: Boolean(rt && rt.isReady),
-    isInitializing: Boolean(rt && rt.isInitializing),
+    status: rt ? (healthyReady ? 'ready' : rt.status === 'ready' ? 'disconnected' : rt.status) : 'idle',
+    isReady: healthyReady,
+    isInitializing: healthyReady ? false : Boolean(rt && rt.isInitializing),
     isActive: sessionId === activeSessionId,
     hasSavedAuth,
-    hasAuthenticated: Boolean(rt && rt.hasAuthenticated),
-    authStage: rt && rt.authStage ? rt.authStage : 'idle',
+    hasAuthenticated: healthyReady ? false : Boolean(rt && rt.hasAuthenticated),
+    authStage: healthyReady ? 'ready' : rt && rt.authStage ? rt.authStage : 'idle',
     authMessage: rt && rt.authMessage ? rt.authMessage : null,
-    authProgress: rt && typeof rt.authProgress === 'number' ? rt.authProgress : null,
-    qrCodeUrl: rt ? rt.qrCodeUrl : null,
-    pairingCode: rt ? rt.pairingCode : null,
-    pairingPhone: rt ? rt.pairingPhone : null,
-    pairingRequestedAt: rt && rt.pairingRequestedAt > 0 ? rt.pairingRequestedAt : null,
-    pairingLoading: Boolean(rt && rt.pairingPending),
-    latencyMs: rt && rt.isReady ? rt.latencyMs : null,
+    authProgress: healthyReady ? 100 : rt && typeof rt.authProgress === 'number' ? rt.authProgress : null,
+    qrCodeUrl: healthyReady ? null : rt ? rt.qrCodeUrl : null,
+    pairingCode: healthyReady ? null : rt ? rt.pairingCode : null,
+    pairingPhone: healthyReady ? null : rt ? rt.pairingPhone : null,
+    pairingRequestedAt: healthyReady ? null : rt && rt.pairingRequestedAt > 0 ? rt.pairingRequestedAt : null,
+    pairingLoading: healthyReady ? false : Boolean(rt && rt.pairingPending),
+    latencyMs: healthyReady ? rt.latencyMs : null,
     pingCheckedAt: rt ? rt.pingCheckedAt : null,
   };
 }
@@ -1036,14 +1037,11 @@ function pauseScanForFailover(reasonMessage) {
     currentScan.waitingForFailover = true;
     currentScan.failoverSince = Date.now();
   }
-  const owner = getOwnerSocket();
-  if (owner) {
-    owner.emit('scan_status', {
-      status: 'failover_waiting',
-      message: reasonMessage,
-      type: currentScan.type,
-    });
-  }
+  io.emit('scan_status', {
+    status: 'failover_waiting',
+    message: reasonMessage,
+    type: currentScan.type,
+  });
 }
 
 function resumeScanAfterFailover(delayMs = 1600, reasonMessage) {
@@ -1184,21 +1182,15 @@ function syncActiveSessionPointers() {
 
 syncActiveSessionPointers();
 
-function attemptAutoFailover(disconnectedId, reason) {
-  if (disconnectedId !== activeSessionId) return false;
+function findHealthyReadyBackupSession(excludeId) {
   const now = Date.now();
-  if (now - lastFailoverAt < 15000) return false;
-  const fromMeta = sessionMetaMap.get(disconnectedId);
-  if (!fromMeta) return false;
-
-  // Priority 1: live ready session
   for (const candId of SESSION_IDS) {
-    if (candId === disconnectedId) continue;
+    if (excludeId && candId === excludeId) continue;
     const candRt = sessionRuntimes.get(candId);
-    const candMeta = sessionMetaMap.get(candId);
-    if (candRt && candRt.isReady && candRt.instance && candMeta) {
+    if (candRt && candRt.isReady && candRt.instance) {
       if (isPupPageDetached(candRt.instance)) {
         candRt.isReady = false;
+        candRt.qrCodeUrl = null;
         candRt.status = 'disconnected';
         candRt.lastFailedAt = now;
         setSessionAuthProgress(
@@ -1211,6 +1203,24 @@ function attemptAutoFailover(disconnectedId, reason) {
         scheduleSessionReconnect(candId, 2500);
         continue;
       }
+      return candId;
+    }
+  }
+  return null;
+}
+
+function attemptAutoFailover(disconnectedId, reason, options) {
+  const force = Boolean(options && options.force);
+  if (!force && disconnectedId !== activeSessionId) return false;
+  const now = Date.now();
+  const fromMeta = sessionMetaMap.get(disconnectedId);
+  if (!fromMeta) return false;
+
+  // Priority 1: live ready session (skip 15s cooldown if a live ready backup is available)
+  const candId = findHealthyReadyBackupSession(disconnectedId);
+  if (candId) {
+    const candMeta = sessionMetaMap.get(candId);
+    if (candMeta) {
       lastFailoverAt = now;
       activeSessionId = candId;
       saveSessionsMetadata();
@@ -1227,11 +1237,13 @@ function attemptAutoFailover(disconnectedId, reason) {
       emitCurrentStateToSocket(io);
       console.log(`[FAILOVER] ${disconnectedId} -> ${candId} (${candMeta.label}, sudah siap).`);
       if (currentScan.isActive && currentScan.waitingForFailover && !currentScan.cancelRequested) {
-        resumeScanAfterFailover(1600, `Beralih ke ${candMeta.label}. Melanjutkan pemindaian...`);
+        resumeScanAfterFailover(1200, `Beralih ke ${candMeta.label}. Melanjutkan pemindaian...`);
       }
       return true;
     }
   }
+
+  if (!force && now - lastFailoverAt < 15000) return false;
 
   // Priority 2: previously connected session with saved auth on disk
   for (const candId of SESSION_IDS) {
@@ -2835,7 +2847,7 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
 
   const emitQrString = async (rawQr, sourceTag) => {
     const cleanQr = String(rawQr || '').trim();
-    if (!cleanQr || cleanQr === lastEmittedQrRaw || qrEmitLock || rt.instance !== instance) return;
+    if (!cleanQr || cleanQr === lastEmittedQrRaw || qrEmitLock || rt.instance !== instance || rt.isReady || rt.hasAuthenticated) return;
     qrEmitLock = true;
     try {
       lastEmittedQrRaw = cleanQr;
@@ -2851,11 +2863,13 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
           qrcodeTerminal.generate(cleanQr, { small: true });
         }
       }
-      rt.qrCodeUrl = await QRCode.toDataURL(cleanQr, {
+      const dataUrl = await QRCode.toDataURL(cleanQr, {
         width: 280,
         margin: 2,
         errorCorrectionLevel: 'L',
       });
+      if (rt.instance !== instance || rt.isReady || rt.hasAuthenticated) return;
+      rt.qrCodeUrl = dataUrl;
       setSessionAuthProgress(
         sessionId,
         'qr_ready',
@@ -5227,7 +5241,9 @@ io.on('connection', (socket) => {
   });
 
   socket.on('pause_scan', () => {
-    if (!currentScan.isActive || currentScan.ownerSocketId !== socket.id) return;
+    if (!currentScan.isActive) return;
+    if (!getOwnerSocket()) currentScan.ownerSocketId = socket.id;
+    if (currentScan.ownerSocketId !== socket.id) return;
     if (!currentScan.isPaused) {
       currentScan.isPaused = true;
       socket.emit('scan_status', {
@@ -5239,7 +5255,41 @@ io.on('connection', (socket) => {
   });
 
   socket.on('resume_scan', () => {
-    if (!currentScan.isActive || currentScan.ownerSocketId !== socket.id) return;
+    if (!currentScan.isActive) return;
+    if (!getOwnerSocket()) currentScan.ownerSocketId = socket.id;
+    if (currentScan.ownerSocketId !== socket.id) return;
+
+    const activeRt = sessionRuntimes.get(activeSessionId);
+    const activeHealthy = Boolean(activeRt && activeRt.isReady && activeRt.instance && !isPupPageDetached(activeRt.instance));
+    if (currentScan.waitingForFailover || !activeHealthy) {
+      if (!activeHealthy) {
+        const failedOver = attemptAutoFailover(activeSessionId, 'Dilanjutkan manual ke sesi siap', { force: true });
+        if (failedOver && client && isClientReady) {
+          currentScan.isPaused = false;
+          return;
+        }
+      }
+      const postRt = sessionRuntimes.get(activeSessionId);
+      const postHealthy = Boolean(postRt && postRt.isReady && postRt.instance && !isPupPageDetached(postRt.instance));
+      if (postHealthy) {
+        currentScan.isPaused = false;
+        const lbl = (sessionMetaMap.get(activeSessionId) && sessionMetaMap.get(activeSessionId).label) || activeSessionId;
+        resumeScanAfterFailover(400, `Melanjutkan pemeriksaan pada ${lbl} (${currentScan.index + 1}/${currentScan.numbers.length})...`);
+      } else {
+        socket.emit('scan_status', {
+          status: 'failover_waiting',
+          message: 'Belum ada sesi WhatsApp cadangan yang siap. Hubungkan Sesi 2 (atau tunggu pemulihan) lalu klik Lanjutkan.',
+          type: currentScan.type,
+        });
+        socket.emit('self_heal_notice', {
+          type: 'warning',
+          title: 'Menunggu Sesi Cadangan',
+          message: 'Belum ada sesi cadangan yang terhubung. Pastikan Sesi 2 sudah terhubung lalu tekan Lanjutkan.',
+        });
+      }
+      return;
+    }
+
     if (currentScan.isPaused) {
       currentScan.isPaused = false;
       if (currentScan.resumePromiseResolve) {
@@ -5249,8 +5299,10 @@ io.on('connection', (socket) => {
   });
 
   socket.on('cancel_scan', () => {
-    if (!currentScan.isActive || currentScan.ownerSocketId !== socket.id) return;
-    cancelActiveScan('Pemindaian dibatalkan oleh pengguna.');
+    if (!currentScan.isActive) return;
+    if (!getOwnerSocket()) currentScan.ownerSocketId = socket.id;
+    if (currentScan.ownerSocketId !== socket.id) return;
+    cancelActiveScan('Pemindaian dihentikan oleh pengguna.');
   });
 
   socket.on('start_instant_scan', async (payload = {}) => {
@@ -6682,20 +6734,97 @@ const pingInterval = setInterval(() => {
 if (typeof pingInterval.unref === 'function') pingInterval.unref();
 
 // Watchdog self-healing berkala agar server & sesi WhatsApp otomatis pulih jika macet/putus diam-diam
+let lastWatchdogTick = Date.now();
 const watchdogInterval = setInterval(() => {
   try {
     const now = Date.now();
-    if (currentScan.isActive && currentScan.waitingForFailover && currentScan.failoverSince > 0) {
-      if (now - currentScan.failoverSince > 90000) {
-        const owner = getOwnerSocket();
-        if (owner) {
-          owner.emit('scan_status', {
-            status: 'cancelled',
-            message: 'Waktu tunggu pemulihan koneksi habis. Klik periksa lagi setelah WhatsApp terhubung.',
-            type: currentScan.type,
-          });
+    const tickGapMs = now - lastWatchdogTick;
+    lastWatchdogTick = now;
+
+    // 0. Deteksi PC baru bangun dari sleep / hibernate (jeda > 25 detik)
+    if (tickGapMs > 25000) {
+      const gapSec = Math.round(tickGapMs / 1000);
+      serverStats.watchdogRepairs += 1;
+      console.warn(`[WATCHDOG] PC terdeteksi baru bangun dari sleep (jeda ~${gapSec}d). Memverifikasi semua sesi WhatsApp...`);
+      io.emit('self_heal_notice', {
+        type: 'warning',
+        title: 'Pemulihan Pasca-Sleep',
+        message: `PC baru aktif kembali (jeda ~${gapSec}d). Memeriksa kesehatan semua sesi & menyiapkan failover otomatis...`,
+      });
+      for (const sid of SESSION_IDS) {
+        const wRt = sessionRuntimes.get(sid);
+        if (!wRt || wRt.intentionalLogout) continue;
+        if (wRt.isReady) {
+          wRt.qrCodeUrl = null;
+          wRt.pairingCode = null;
+          if (!wRt.instance || isPupPageDetached(wRt.instance)) {
+            wRt.isReady = false;
+            wRt.status = 'disconnected';
+            wRt.lastFailedAt = now;
+            wRt.consecutiveWatchdogMisses = 0;
+            if (sid === activeSessionId) {
+              syncActiveSessionPointers();
+              if (currentScan.isActive && !currentScan.cancelRequested) {
+                const lbl = (sessionMetaMap.get(sid) && sessionMetaMap.get(sid).label) || sid;
+                pauseScanForFailover(`Sesi ${lbl} terputus saat PC sleep. Mencari sesi cadangan...`);
+              }
+              const didFail = attemptAutoFailover(sid, 'Sesi terputus saat PC sleep');
+              if (!didFail) scheduleSessionReconnect(sid, 1500);
+            } else {
+              scheduleSessionReconnect(sid, 2000);
+            }
+          } else if (wRt.instance.pupPage) {
+            Promise.resolve(inspectAndRepairPage(wRt.instance, 5000))
+              .then((res) => {
+                if (!wRt.isReady) return;
+                if (!res.pageAlive || (!res.hasAppShell && !res.hasBridge)) {
+                  wRt.isReady = false;
+                  wRt.qrCodeUrl = null;
+                  wRt.status = 'disconnected';
+                  wRt.lastFailedAt = Date.now();
+                  if (sid === activeSessionId) {
+                    syncActiveSessionPointers();
+                    if (currentScan.isActive && !currentScan.cancelRequested) {
+                      const lbl = (sessionMetaMap.get(sid) && sessionMetaMap.get(sid).label) || sid;
+                      pauseScanForFailover(`Sesi ${lbl} tidak merespons pasca-sleep. Beralih ke sesi cadangan...`);
+                    }
+                    const didFail = attemptAutoFailover(sid, 'Tidak merespons pasca-sleep');
+                    if (!didFail) scheduleSessionReconnect(sid, 1500);
+                  } else {
+                    scheduleSessionReconnect(sid, 2000);
+                  }
+                  broadcastSessionsUpdate();
+                }
+              })
+              .catch(() => {});
+          }
         }
-        resetScanState();
+      }
+      broadcastSessionsUpdate();
+    }
+
+    // 1. Jika pemindaian menunggu failover dan ada sesi cadangan yang siap (misal Sesi 2), lanjut otomatis!
+    if (currentScan.isActive && currentScan.waitingForFailover && !currentScan.cancelRequested) {
+      const curActiveRt = sessionRuntimes.get(activeSessionId);
+      const curActiveHealthy = Boolean(curActiveRt && curActiveRt.isReady && curActiveRt.instance && !isPupPageDetached(curActiveRt.instance));
+      if (curActiveHealthy) {
+        const lbl = (sessionMetaMap.get(activeSessionId) && sessionMetaMap.get(activeSessionId).label) || activeSessionId;
+        resumeScanAfterFailover(800, `${lbl} aktif kembali! Melanjutkan pemeriksaan...`);
+      } else {
+        const backupId = findHealthyReadyBackupSession(activeSessionId);
+        if (backupId) {
+          attemptAutoFailover(activeSessionId, 'Melanjutkan otomatis ke sesi cadangan', { force: true });
+        } else if (currentScan.failoverSince > 0 && now - currentScan.failoverSince > 600000) {
+          const owner = getOwnerSocket();
+          if (owner) {
+            owner.emit('scan_status', {
+              status: 'cancelled',
+              message: 'Waktu tunggu pemulihan koneksi habis (>10 menit). Klik periksa lagi setelah WhatsApp terhubung.',
+              type: currentScan.type,
+            });
+          }
+          resetScanState();
+        }
       }
     }
 
@@ -6703,6 +6832,12 @@ const watchdogInterval = setInterval(() => {
       const sRt = sessionRuntimes.get(sid);
       const sMeta = sessionMetaMap.get(sid);
       if (!sRt || !sMeta || sRt.intentionalLogout) continue;
+
+      if (sRt.isReady && sRt.qrCodeUrl) {
+        sRt.qrCodeUrl = null;
+        sRt.pairingCode = null;
+        broadcastSessionsUpdate();
+      }
 
       // Beri kesempatan inisialisasi minimal 5 menit (300 detik) sebelum watchdog menganggap macet
       const sStuckTimeoutMs = 300000;
@@ -6772,11 +6907,14 @@ const watchdogInterval = setInterval(() => {
     const meta = sessionMetaMap.get(activeSessionId);
     if (!rt || !meta || rt.intentionalLogout || isRecoveringFromCrash) return;
 
-    if (rt.isReady && rt.instance && !currentScan.isActive && !currentSend.isActive) {
+    if (rt.isReady && rt.instance) {
       if (isPupPageDetached(rt.instance)) {
         serverStats.watchdogRepairs += 1;
-        console.warn(`[WATCHDOG] Frame/browser ${activeSessionId} detached atau mati diam-diam. Memulai pemulihan otomatis...`);
+        console.warn(`[WATCHDOG] Frame/browser ${activeSessionId} detached atau mati diam-diam. Memulai pemulihan & failover otomatis...`);
         handleTransientPuppeteerCrash('watchdog.pageDetached', new Error('Attempted to use detached Frame (watchdog)'));
+        return;
+      }
+      if (currentScan.isActive || currentSend.isActive) {
         return;
       }
       if (rt.readyAt > 0 && now - rt.readyAt < 25000) {

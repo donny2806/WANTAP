@@ -763,6 +763,7 @@ export default function App() {
   // Global scan state
   const [isScanActive, setIsScanActive] = useState(false);
   const [isScanningPaused, setIsScanningPaused] = useState(false);
+  const [isScanFailoverWaiting, setIsScanFailoverWaiting] = useState(false);
   const [activeScanType, setActiveScanType] = useState<ScanType>(null);
   const [generalNotice, setGeneralNotice] = useState<Notice | null>(null);
 
@@ -1541,7 +1542,7 @@ export default function App() {
           setSessions(
             data.sessions.map((s) => ({
               ...s,
-              qrCodeUrl: getSafeQrSrc(s?.qrCodeUrl),
+              qrCodeUrl: s?.isReady ? null : getSafeQrSrc(s?.qrCodeUrl),
             })),
           );
           const activeSnap = data.sessions.find((s) => s.id === nextActiveId);
@@ -1605,7 +1606,7 @@ export default function App() {
       if (!sid) return;
       const safeQr = getSafeQrSrc(data?.qrCodeUrl);
       setSessions((prev) =>
-        prev.map((s) => (s.id === sid ? { ...s, qrCodeUrl: safeQr, status: 'qr', isReady: false } : s)),
+        prev.map((s) => (s.id === sid && !s.isReady ? { ...s, qrCodeUrl: safeQr, status: 'qr', isReady: false } : s)),
       );
     });
 
@@ -1731,6 +1732,7 @@ export default function App() {
       setPairingError('');
       setIsScanActive(false);
       setIsScanningPaused(false);
+      setIsScanFailoverWaiting(false);
       setActiveScanType(null);
       setIsSending(false);
       setConnectionLabel('Terputus');
@@ -1759,6 +1761,7 @@ export default function App() {
       const totalNum = Math.max(0, Number(data?.total ?? 0));
       setIsScanActive(true);
       setIsScanningPaused(false);
+      setIsScanFailoverWaiting(false);
       setActiveScanType('mass');
       setScanPct(0);
       setMassScanProcessed(0);
@@ -1771,6 +1774,7 @@ export default function App() {
       const totalNum = Math.max(0, Number(data?.total ?? 0));
       setIsScanActive(true);
       setIsScanningPaused(false);
+      setIsScanFailoverWaiting(false);
       setActiveScanType('instant');
       setInstantScanPct(0);
       setInstantScanProcessed(0);
@@ -1786,7 +1790,9 @@ export default function App() {
     socket.on('scan_status', (data: { status?: string; message?: string; type?: ScanType }) => {
       const targetType = data?.type ?? activeScanTypeRef.current;
       if (data?.status === 'paused') {
+        setIsScanActive(true);
         setIsScanningPaused(true);
+        if (targetType === 'mass' || targetType === 'instant') setActiveScanType(targetType);
         if (targetType === 'mass') setScanProgressText(data.message || 'Pemindaian dijeda.');
         else {
           setInstantScanProgressText(data.message || 'Pemindaian dijeda.');
@@ -1794,6 +1800,10 @@ export default function App() {
         }
       } else if (data?.status === 'failover_waiting') {
         const msg = data.message || 'Menunggu pemulihan / pengalihan sesi otomatis...';
+        setIsScanActive(true);
+        setIsScanningPaused(true);
+        setIsScanFailoverWaiting(true);
+        if (targetType === 'mass' || targetType === 'instant') setActiveScanType(targetType);
         if (targetType === 'mass') {
           setScanProgressText(msg);
           setGeneralNotice({ type: 'info', text: msg });
@@ -1802,7 +1812,10 @@ export default function App() {
           setInstantNotice({ type: 'info', text: msg });
         }
       } else if (data?.status === 'resumed') {
+        setIsScanActive(true);
         setIsScanningPaused(false);
+        setIsScanFailoverWaiting(false);
+        if (targetType === 'mass' || targetType === 'instant') setActiveScanType(targetType);
         if (targetType === 'mass') {
           setScanProgressText(data.message || 'Pemindaian dilanjutkan.');
           setGeneralNotice({ type: 'info', text: data.message || 'Pemindaian dilanjutkan.' });
@@ -1813,6 +1826,7 @@ export default function App() {
       } else if (data?.status === 'cancelled') {
         setIsScanActive(false);
         setIsScanningPaused(false);
+        setIsScanFailoverWaiting(false);
         setActiveScanType(null);
         const msg = 'Pemindaian dibatalkan. Hasil yang sudah terkumpul tetap dipertahankan.';
         if (targetType === 'mass') {
@@ -1953,6 +1967,7 @@ export default function App() {
       }
       setIsScanActive(false);
       setIsScanningPaused(false);
+      setIsScanFailoverWaiting(false);
       setActiveScanType(null);
     });
 
@@ -1963,6 +1978,7 @@ export default function App() {
       else setGeneralNotice({ type: 'error', text: msg });
       setIsScanActive(false);
       setIsScanningPaused(false);
+      setIsScanFailoverWaiting(false);
       setActiveScanType(null);
     });
 
@@ -5165,7 +5181,7 @@ export default function App() {
                       </button>
                       <button
                         type="button"
-                        disabled={!(isScanActive && activeScanType === 'instant') || isScanningPaused}
+                        disabled={!(isScanActive && activeScanType === 'instant') || isScanningPaused || isScanFailoverWaiting}
                         onClick={() => socketRef.current?.emit('pause_scan')}
                         className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-500/50 bg-amber-950/60 px-3 py-2 text-xs font-medium text-amber-200 disabled:cursor-not-allowed disabled:opacity-40"
                       >
@@ -5174,12 +5190,16 @@ export default function App() {
                       </button>
                       <button
                         type="button"
-                        disabled={!(isScanActive && activeScanType === 'instant') || !isScanningPaused}
+                        disabled={!(isScanActive && activeScanType === 'instant') || !(isScanningPaused || isScanFailoverWaiting)}
                         onClick={() => socketRef.current?.emit('resume_scan')}
-                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-[#00ff66]/50 bg-[#052611] px-3 py-2 text-xs font-medium text-[#86efac] disabled:cursor-not-allowed disabled:opacity-40"
+                        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-3 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40 ${
+                          isScanActive && activeScanType === 'instant' && isScanFailoverWaiting
+                            ? 'bg-[#00ff66] font-bold text-[#031207] hover:bg-[#34ff85] shadow-[0_0_12px_rgba(0,255,102,0.35)]'
+                            : 'border border-[#00ff66]/50 bg-[#052611] font-medium text-[#86efac]'
+                        }`}
                       >
                         <Play className="h-3.5 w-3.5" />
-                        {t.resume}
+                        {t.continueBtn}
                       </button>
                       <button
                         type="button"
@@ -5206,13 +5226,20 @@ export default function App() {
                         <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#0d2814]">
                           <div
                             className={`h-2.5 rounded-full bg-[#00ff66] transition-all duration-300 ${
-                              isScanActive && activeScanType === 'instant' && !isScanningPaused
+                              isScanActive && activeScanType === 'instant' && !isScanningPaused && !isScanFailoverWaiting
                                 ? 'progress-bar-animated'
                                 : ''
                             }`}
                             style={{ width: `${Math.min(100, Math.max(0, instantScanPct))}%` }}
                           />
                         </div>
+                        {isScanActive && activeScanType === 'instant' && isScanFailoverWaiting && (
+                          <div className="rounded-md border border-amber-500/50 bg-amber-950/50 px-3 py-2 text-[11px] text-amber-200">
+                            {lang === 'en'
+                              ? 'Active session disconnected. Click Continue to switch to Sesi 2 / ready backup session, or click Stop.'
+                              : 'Sesi aktif terputus. Tekan Lanjutkan untuk beralih ke Sesi 2 / sesi cadangan yang siap, atau tekan Berhenti.'}
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -5435,17 +5462,24 @@ export default function App() {
                         <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#0d2814]">
                           <div
                             className={`h-2.5 rounded-full bg-[#00ff66] transition-all duration-300 ${
-                              isScanActive && activeScanType === 'mass' && !isScanningPaused
+                              isScanActive && activeScanType === 'mass' && !isScanningPaused && !isScanFailoverWaiting
                                 ? 'progress-bar-animated'
                                 : ''
                             }`}
                             style={{ width: `${Math.min(100, Math.max(0, scanPct))}%` }}
                           />
                         </div>
+                        {isScanActive && activeScanType === 'mass' && isScanFailoverWaiting && (
+                          <div className="rounded-md border border-amber-500/50 bg-amber-950/50 px-3 py-2 text-[11px] text-amber-200">
+                            {lang === 'en'
+                              ? 'Active session disconnected. Click Continue to switch to Sesi 2 / ready backup session, or click Stop.'
+                              : 'Sesi aktif terputus. Tekan Lanjutkan untuk beralih ke Sesi 2 / sesi cadangan yang siap, atau tekan Berhenti.'}
+                          </div>
+                        )}
                         <div className="flex flex-wrap gap-2">
                           <button
                             type="button"
-                            disabled={!(isScanActive && activeScanType === 'mass') || isScanningPaused}
+                            disabled={!(isScanActive && activeScanType === 'mass') || isScanningPaused || isScanFailoverWaiting}
                             onClick={() => socketRef.current?.emit('pause_scan')}
                             className="whitespace-nowrap rounded-lg border border-amber-500/50 bg-amber-950/60 px-3 py-1.5 text-xs font-medium text-amber-200 disabled:cursor-not-allowed disabled:opacity-40"
                           >
@@ -5453,9 +5487,13 @@ export default function App() {
                           </button>
                           <button
                             type="button"
-                            disabled={!(isScanActive && activeScanType === 'mass') || !isScanningPaused}
+                            disabled={!(isScanActive && activeScanType === 'mass') || !(isScanningPaused || isScanFailoverWaiting)}
                             onClick={() => socketRef.current?.emit('resume_scan')}
-                            className="whitespace-nowrap rounded-lg border border-[#00ff66]/50 bg-[#052611] px-3 py-1.5 text-xs font-medium text-[#86efac] disabled:cursor-not-allowed disabled:opacity-40"
+                            className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-40 ${
+                              isScanActive && activeScanType === 'mass' && isScanFailoverWaiting
+                                ? 'bg-[#00ff66] font-bold text-[#031207] hover:bg-[#34ff85] shadow-[0_0_12px_rgba(0,255,102,0.35)]'
+                                : 'border border-[#00ff66]/50 bg-[#052611] font-medium text-[#86efac]'
+                            }`}
                           >
                             {t.continueBtn}
                           </button>
@@ -5465,7 +5503,7 @@ export default function App() {
                             onClick={() => socketRef.current?.emit('cancel_scan')}
                             className="whitespace-nowrap rounded-lg border border-red-500/50 bg-red-950/60 px-3 py-1.5 text-xs font-medium text-red-200 disabled:cursor-not-allowed disabled:opacity-40"
                           >
-                            {t.cancel}
+                            {t.stop}
                           </button>
                         </div>
                       </div>

@@ -646,7 +646,7 @@
               </button>
               <button id="resumeInstantScanButton" type="button" disabled
                 class="px-3 py-2 text-xs font-medium text-[#86efac] bg-[#052611] border border-[#00ff66]/50 rounded-lg disabled:opacity-40">
-                Lanjut
+                Lanjutkan
               </button>
               <button id="cancelInstantScanButton" type="button" disabled
                 class="px-3 py-2 text-xs font-medium text-red-200 bg-red-950/60 border border-red-500/50 rounded-lg disabled:opacity-40">
@@ -661,6 +661,9 @@
               </div>
               <div class="w-full bg-[#0d2814] rounded-full h-2.5 overflow-hidden">
                 <div id="instantScanProgressBar" class="bg-[#00ff66] h-2.5 rounded-full transition-all duration-300" style="width: 0%;"></div>
+              </div>
+              <div id="instantFailoverHint" class="hidden rounded-md border border-amber-500/50 bg-amber-950/50 px-3 py-2 text-[11px] text-amber-200">
+                Sesi aktif terputus. Tekan Lanjutkan untuk beralih ke Sesi 2 / sesi cadangan yang siap, atau tekan Berhenti.
               </div>
             </div>
             <div id="instantScanMessageBox" class="hidden p-3 rounded-lg text-xs"></div>
@@ -739,10 +742,13 @@
               <div class="w-full bg-[#0d2814] rounded-full h-2.5 overflow-hidden">
                 <div id="scanProgressBar" class="bg-[#00ff66] h-2.5 rounded-full transition-all duration-300" style="width: 0%;"></div>
               </div>
+              <div id="massFailoverHint" class="hidden rounded-md border border-amber-500/50 bg-amber-950/50 px-3 py-2 text-[11px] text-amber-200">
+                Sesi aktif terputus. Tekan Lanjutkan untuk beralih ke Sesi 2 / sesi cadangan yang siap, atau tekan Berhenti.
+              </div>
               <div class="flex flex-wrap gap-2">
                 <button type="button" id="pauseScanButton" disabled class="px-3 py-1.5 text-xs font-medium text-amber-200 bg-amber-950/60 border border-amber-500/50 rounded-lg disabled:opacity-40">Jeda</button>
-                <button type="button" id="resumeScanButton" disabled class="px-3 py-1.5 text-xs font-medium text-[#86efac] bg-[#052611] border border-[#00ff66]/50 rounded-lg disabled:opacity-40">Lanjut</button>
-                <button type="button" id="cancelScanButton" disabled class="px-3 py-1.5 text-xs font-medium text-red-200 bg-red-950/60 border border-red-500/50 rounded-lg disabled:opacity-40">Batalkan</button>
+                <button type="button" id="resumeScanButton" disabled class="px-3 py-1.5 text-xs font-medium text-[#86efac] bg-[#052611] border border-[#00ff66]/50 rounded-lg disabled:opacity-40">Lanjutkan</button>
+                <button type="button" id="cancelScanButton" disabled class="px-3 py-1.5 text-xs font-medium text-red-200 bg-red-950/60 border border-red-500/50 rounded-lg disabled:opacity-40">Berhenti</button>
               </div>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1845,7 +1851,7 @@
     }
 
     const socket = io(backendUrl);
-    let isSocketConnected = false, isWhatsAppReady = false, isScanActive = false, isScanningPaused = false, activeScanType = null;
+    let isSocketConnected = false, isWhatsAppReady = false, isScanActive = false, isScanningPaused = false, isScanFailoverWaiting = false, activeScanType = null;
     let isBulkSending = false, bulkSendTotal = 0, bulkSendDone = 0;
     let massCounter = 0, instantCounter = 0;
     let massTotal = 0, instantTotal = 0;
@@ -2669,14 +2675,34 @@
       byId('refreshQrButton').disabled = !isSocketConnected;
 
       const massActive = isScanActive && activeScanType === 'mass';
-      byId('pauseScanButton').disabled = !massActive || isScanningPaused;
-      byId('resumeScanButton').disabled = !massActive || !isScanningPaused;
+      const massFailover = massActive && isScanFailoverWaiting;
+      byId('pauseScanButton').disabled = !massActive || isScanningPaused || isScanFailoverWaiting;
+      byId('resumeScanButton').disabled = !massActive || !(isScanningPaused || isScanFailoverWaiting);
       byId('cancelScanButton').disabled = !massActive;
+      byId('resumeScanButton').className = massFailover
+        ? 'px-3 py-1.5 text-xs font-bold text-[#031207] bg-[#00ff66] hover:bg-[#34ff85] rounded-lg disabled:opacity-40 shadow-[0_0_12px_rgba(0,255,102,0.35)]'
+        : 'px-3 py-1.5 text-xs font-medium text-[#86efac] bg-[#052611] border border-[#00ff66]/50 rounded-lg disabled:opacity-40';
+      if (byId('massFailoverHint')) {
+        byId('massFailoverHint').classList.toggle('hidden', !massFailover);
+        byId('massFailoverHint').textContent = isEn()
+          ? 'Active session disconnected. Click Continue to switch to Session 2 / ready backup session, or click Stop.'
+          : 'Sesi aktif terputus. Tekan Lanjutkan untuk beralih ke Sesi 2 / sesi cadangan yang siap, atau tekan Berhenti.';
+      }
 
       const instActive = isScanActive && activeScanType === 'instant';
-      byId('pauseInstantScanButton').disabled = !instActive || isScanningPaused;
-      byId('resumeInstantScanButton').disabled = !instActive || !isScanningPaused;
+      const instFailover = instActive && isScanFailoverWaiting;
+      byId('pauseInstantScanButton').disabled = !instActive || isScanningPaused || isScanFailoverWaiting;
+      byId('resumeInstantScanButton').disabled = !instActive || !(isScanningPaused || isScanFailoverWaiting);
       byId('cancelInstantScanButton').disabled = !instActive;
+      byId('resumeInstantScanButton').className = instFailover
+        ? 'px-3 py-2 text-xs font-bold text-[#031207] bg-[#00ff66] hover:bg-[#34ff85] rounded-lg disabled:opacity-40 shadow-[0_0_12px_rgba(0,255,102,0.35)]'
+        : 'px-3 py-2 text-xs font-medium text-[#86efac] bg-[#052611] border border-[#00ff66]/50 rounded-lg disabled:opacity-40';
+      if (byId('instantFailoverHint')) {
+        byId('instantFailoverHint').classList.toggle('hidden', !instFailover);
+        byId('instantFailoverHint').textContent = isEn()
+          ? 'Active session disconnected. Click Continue to switch to Session 2 / ready backup session, or click Stop.'
+          : 'Sesi aktif terputus. Tekan Lanjutkan untuk beralih ke Sesi 2 / sesi cadangan yang siap, atau tekan Berhenti.';
+      }
 
       const hint = byId('instantScanButtonHint');
       if (!isSocketConnected) {
@@ -2821,7 +2847,7 @@
 
     socket.on('connect', () => { isSocketConnected = true; updateButtonStates(); });
     socket.on('disconnect', () => {
-      isSocketConnected = false; isWhatsAppReady = false; isScanActive = false; isScanningPaused = false; activeScanType = null; isBulkSending = false;
+      isSocketConnected = false; isWhatsAppReady = false; isScanActive = false; isScanningPaused = false; isScanFailoverWaiting = false; activeScanType = null; isBulkSending = false;
       byId('requestPairingCodeBtn').disabled = false;
       byId('requestPairingCodeBtn').textContent = isEn() ? 'Get Code' : 'Dapatkan Kode';
       if (byId('refreshPairingCodeBtn')) {
@@ -2885,8 +2911,11 @@
         activeSessionIdState = data.activeSessionId;
       }
       if (data && Array.isArray(data.sessions)) {
-        sessionsListState = data.sessions;
-        const activeSnap = data.sessions.find((s) => s.id === activeSessionIdState);
+        sessionsListState = data.sessions.map((s) => ({
+          ...s,
+          qrCodeUrl: s && s.isReady ? null : (s ? s.qrCodeUrl : null),
+        }));
+        const activeSnap = sessionsListState.find((s) => s.id === activeSessionIdState);
         if (activeSnap && typeof activeSnap.pairingRequestedAt === 'number' && activeSnap.pairingRequestedAt > 0) {
           standalonePairingRequestedAt = activeSnap.pairingRequestedAt;
           updateStandalonePairingTimerUi();
@@ -2936,7 +2965,7 @@
     socket.on('session_qr', (data) => {
       const sid = data && data.sessionId ? String(data.sessionId) : '';
       if (!sid) return;
-      sessionsListState = sessionsListState.map((s) => (s.id === sid ? { ...s, qrCodeUrl: data.qrCodeUrl || null, status: 'qr', isReady: false } : s));
+      sessionsListState = sessionsListState.map((s) => (s.id === sid && !s.isReady ? { ...s, qrCodeUrl: data.qrCodeUrl || null, status: 'qr', isReady: false } : s));
       renderSessionsManager();
     });
     socket.on('session_pairing_code', (data) => {
@@ -2993,7 +3022,7 @@
       }
     });
     socket.on('whatsapp_disconnected', (data) => {
-      isWhatsAppReady = false; isScanActive = false; isScanningPaused = false; activeScanType = null; isBulkSending = false;
+      isWhatsAppReady = false; isScanActive = false; isScanningPaused = false; isScanFailoverWaiting = false; activeScanType = null; isBulkSending = false;
       standalonePairingCode = '';
       standalonePairingRequestedAt = 0;
       inboxCalls = [];
@@ -3016,7 +3045,7 @@
       updateButtonStates();
     });
     socket.on('mass_scan_started', (data) => {
-      isScanActive = true; isScanningPaused = false; activeScanType = 'mass';
+      isScanActive = true; isScanningPaused = false; isScanFailoverWaiting = false; activeScanType = 'mass';
       massTotal = Math.max(0, Number(data?.total || 0));
       byId('scanProgressContainer').classList.remove('hidden');
       byId('resultsContainer').classList.remove('hidden');
@@ -3028,7 +3057,7 @@
       updateButtonStates();
     });
     socket.on('instant_scan_started', (data) => {
-      isScanActive = true; isScanningPaused = false; activeScanType = 'instant'; instantCounter = 0;
+      isScanActive = true; isScanningPaused = false; isScanFailoverWaiting = false; activeScanType = 'instant'; instantCounter = 0;
       instantTotal = Math.max(0, Number(data?.total || 0));
       byId('instantScanProgressContainer').classList.remove('hidden');
       const ibar = byId('instantScanProgressBar');
@@ -3046,7 +3075,9 @@
       updateButtonStates();
     });
     socket.on('scan_status', (data) => {
+      if (data.type === 'mass' || data.type === 'instant') activeScanType = data.type;
       if (data.status === 'paused') {
+        isScanActive = true;
         isScanningPaused = true;
         if (activeScanType === 'mass') {
           byId('scanProgressBar').classList.remove('progress-bar-animated');
@@ -3057,18 +3088,24 @@
           setBoxMessage(byId('instantScanMessageBox'), data.message, 'info');
         }
       } else if (data.status === 'failover_waiting') {
+        isScanActive = true;
         isScanningPaused = true;
+        isScanFailoverWaiting = true;
         if (activeScanType === 'mass') {
+          byId('scanProgressContainer').classList.remove('hidden');
           byId('scanProgressBar').classList.remove('progress-bar-animated');
           byId('scanProgressText').textContent = data.message;
           setBoxMessage(byId('generalMessageBox'), data.message, 'info');
         } else {
+          byId('instantScanProgressContainer').classList.remove('hidden');
           byId('instantScanProgressBar').classList.remove('progress-bar-animated');
           byId('instantScanProgressText').textContent = data.message;
           setBoxMessage(byId('instantScanMessageBox'), data.message, 'info');
         }
       } else if (data.status === 'resumed') {
+        isScanActive = true;
         isScanningPaused = false;
+        isScanFailoverWaiting = false;
         if (activeScanType === 'mass') {
           byId('scanProgressBar').classList.add('progress-bar-animated');
           byId('scanProgressText').textContent = data.message;
@@ -3079,7 +3116,7 @@
           setBoxMessage(byId('instantScanMessageBox'), data.message, 'info');
         }
       } else if (data.status === 'cancelled') {
-        isScanActive = false; isScanningPaused = false;
+        isScanActive = false; isScanningPaused = false; isScanFailoverWaiting = false;
         byId('scanProgressBar').classList.remove('progress-bar-animated');
         byId('instantScanProgressBar').classList.remove('progress-bar-animated');
         if (data.type === 'mass') {
@@ -3185,7 +3222,7 @@
         byId('instantScanProgressText').textContent = data?.message || (isEn() ? 'Instant check completed.' : 'Pemeriksaan instan selesai.');
         setBoxMessage(byId('instantScanMessageBox'), data?.message || 'Pemeriksaan instan selesai.', 'success');
       }
-      isScanActive = false; isScanningPaused = false; activeScanType = null;
+      isScanActive = false; isScanningPaused = false; isScanFailoverWaiting = false; activeScanType = null;
       updateButtonStates();
     });
     socket.on('scan_error', (data) => {
@@ -3194,7 +3231,7 @@
       const msg = data?.message || 'Terjadi kesalahan pemindaian.';
       if (data?.type === 'instant' || activeScanType === 'instant') setBoxMessage(byId('instantScanMessageBox'), msg, 'error');
       else setBoxMessage(byId('generalMessageBox'), msg, 'error');
-      isScanActive = false; isScanningPaused = false; activeScanType = null;
+      isScanActive = false; isScanningPaused = false; isScanFailoverWaiting = false; activeScanType = null;
       updateButtonStates();
     });
     socket.on('whatsapp_profile_result', (data) => {
