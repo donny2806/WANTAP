@@ -928,6 +928,15 @@
               <div class="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#202c33] px-4">
                 <h2 class="text-[16px] font-semibold text-[#e9edef]">Chat</h2>
                 <div class="flex items-center gap-1.5">
+                  <button id="inboxHeaderStoryBtn" type="button" title="Status / Story" aria-label="Status / Story" class="flex h-7 w-7 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#00a884]">
+                    <svg viewBox="0 0 24 24" class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 3a9 9 0 0 1 8.49 6"></path>
+                      <path d="M21 12a9 9 0 0 1-6 8.49"></path>
+                      <path d="M12 21a9 9 0 0 1-8.49-6"></path>
+                      <path d="M3 12a9 9 0 0 1 6-8.49"></path>
+                      <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"></circle>
+                    </svg>
+                  </button>
                   <button id="inboxRefreshBtn" type="button" class="rounded-full px-2.5 py-1 text-[11px] text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]">Segarkan</button>
                   <a href="https://web.whatsapp.com" target="_blank" rel="noopener noreferrer" class="rounded-full px-2.5 py-1 text-[11px] text-[#00a884] hover:bg-[#2a3942]">web.whatsapp.com ↗</a>
                 </div>
@@ -943,22 +952,69 @@
                   <button type="button" data-inbox-filter="unread" id="inboxFilterUnreadBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Belum dibaca</button>
                   <button type="button" data-inbox-filter="groups" id="inboxFilterGroupsBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Grup</button>
                   <button type="button" data-inbox-filter="calls" id="inboxFilterCallsBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Panggilan</button>
+                  <button type="button" data-inbox-filter="stories" id="inboxFilterStoriesBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Story</button>
                 </div>
               </div>
               <div id="inboxChatList" class="min-h-0 flex-1 overflow-y-auto bg-[#111b21] pb-20">
                 <p class="p-6 text-center text-[13px] text-[#8696a0]">Pindai QR Code WhatsApp untuk memuat daftar chat.</p>
               </div>
-              <div id="inboxNewChatPopover" class="hidden absolute bottom-[74px] right-4 z-30 w-[calc(100%-32px)] max-w-[300px] rounded-2xl border border-[#2a3942] bg-[#202c33] p-3.5 shadow-2xl">
-                <div class="mb-2.5 flex items-center justify-between gap-2">
-                  <span class="text-[12.5px] font-semibold text-[#e9edef]">💬 Mulai Chat Baru</span>
-                  <button id="inboxFabCloseBtn" type="button" aria-label="Tutup" class="rounded-full px-1.5 py-0.5 text-sm text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]">×</button>
+              <div id="inboxNewChatPopover" class="hidden absolute inset-0 z-30 flex flex-col bg-[#111b21]">
+                <div class="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#202c33] px-3.5 border-b border-[#222e35]">
+                  <span id="inboxFabHeaderTitle" class="text-[15px] font-semibold text-[#e9edef]">Kontak &amp; Chat Baru</span>
+                  <div class="flex items-center gap-1">
+                    <button id="inboxFabRefreshContactsBtn" type="button" title="Segarkan kontak" class="rounded-full px-2 py-1 text-[11px] text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]">↻</button>
+                    <button id="inboxFabCloseBtn" type="button" aria-label="Tutup" class="rounded-full px-2 py-0.5 text-lg text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]">×</button>
+                  </div>
                 </div>
-                <form id="inboxFabForm" class="flex gap-1.5">
-                  <input id="inboxFabPhoneInput" type="text" placeholder="+62812..." class="min-w-0 flex-1 rounded-lg border border-[#2f3d45] bg-[#111b21] px-3 py-2 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none tabular-nums" />
-                  <button type="submit" class="whitespace-nowrap rounded-lg bg-[#00a884] px-3.5 py-2 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c]">Buka</button>
-                </form>
+                <div class="grid grid-cols-3 border-b border-[#222e35] bg-[#182229] text-[12px] font-medium">
+                  <button type="button" data-fab-tab="contacts" id="inboxFabTabContactsBtn" class="inbox-fab-tab py-2.5 border-b-2 border-[#00a884] text-[#00a884]">Kontak</button>
+                  <button type="button" data-fab-tab="add" id="inboxFabTabAddBtn" class="inbox-fab-tab py-2.5 border-b-2 border-transparent text-[#8696a0] hover:text-[#e9edef]">Tambah</button>
+                  <button type="button" data-fab-tab="group" id="inboxFabTabGroupBtn" class="inbox-fab-tab py-2.5 border-b-2 border-transparent text-[#8696a0] hover:text-[#e9edef]">Grup Baru</button>
+                </div>
+                <div id="inboxFabFeedback" class="hidden mx-3 mt-2.5 rounded-lg border px-2.5 py-2 text-[11.5px]"></div>
+                <div id="inboxFabTabContactsPane" class="flex min-h-0 flex-1 flex-col">
+                  <div class="p-3 space-y-2 border-b border-[#222e35]">
+                    <form id="inboxFabForm" class="flex gap-1.5">
+                      <input id="inboxFabPhoneInput" type="text" placeholder="Chat cepat: +62812..." class="min-w-0 flex-1 rounded-lg border border-[#2f3d45] bg-[#202c33] px-3 py-1.5 text-[12.5px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none tabular-nums" />
+                      <button type="submit" class="whitespace-nowrap rounded-lg bg-[#00a884] px-3 py-1.5 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c]">Buka</button>
+                    </form>
+                    <input id="inboxFabContactSearchInput" type="text" placeholder="Cari nama atau nomor kontak..." class="w-full rounded-lg bg-[#202c33] px-3 py-1.5 text-[12.5px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none" />
+                  </div>
+                  <div id="inboxFabContactsList" class="min-h-0 flex-1 overflow-y-auto divide-y divide-[#222d34]"></div>
+                </div>
+                <div id="inboxFabTabAddPane" class="hidden min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3">
+                  <div>
+                    <label for="inboxAddContactNameInput" id="inboxAddContactNameLabel" class="block mb-1 text-[11.5px] text-[#aebac1]">Nama Kontak</label>
+                    <input id="inboxAddContactNameInput" type="text" maxlength="60" placeholder="Contoh: Budi Santoso" class="w-full rounded-lg border border-[#2f3d45] bg-[#202c33] px-3 py-2 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none" />
+                  </div>
+                  <div>
+                    <label for="inboxAddContactPhoneInput" id="inboxAddContactPhoneLabel" class="block mb-1 text-[11.5px] text-[#aebac1]">Nomor WhatsApp</label>
+                    <input id="inboxAddContactPhoneInput" type="text" placeholder="+6281234567890" class="w-full rounded-lg border border-[#2f3d45] bg-[#202c33] px-3 py-2 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none tabular-nums" />
+                  </div>
+                  <div class="flex flex-col gap-2 pt-1">
+                    <button id="inboxAddContactSaveBtn" type="button" class="w-full rounded-lg bg-[#00a884] px-3 py-2 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c] disabled:opacity-60">Simpan Kontak</button>
+                    <button id="inboxAddContactSaveChatBtn" type="button" class="w-full rounded-lg border border-[#00a884]/60 bg-[#0a332c] px-3 py-2 text-xs font-semibold text-[#00a884] hover:bg-[#0d4037] disabled:opacity-60">Simpan &amp; Mulai Chat</button>
+                  </div>
+                </div>
+                <div id="inboxFabTabGroupPane" class="hidden flex min-h-0 flex-1 flex-col">
+                  <div class="p-3 space-y-2 border-b border-[#222e35]">
+                    <div>
+                      <label for="inboxGroupTitleInput" id="inboxGroupTitleLabel" class="block mb-1 text-[11.5px] text-[#aebac1]">Nama Grup</label>
+                      <input id="inboxGroupTitleInput" type="text" maxlength="100" placeholder="Contoh: Tim Proyek" class="w-full rounded-lg border border-[#2f3d45] bg-[#202c33] px-3 py-2 text-[12.5px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none" />
+                    </div>
+                    <form id="inboxGroupManualForm" class="flex gap-1.5">
+                      <input id="inboxGroupManualPhoneInput" type="text" placeholder="Tambah nomor: +62812..." class="min-w-0 flex-1 rounded-lg bg-[#202c33] px-3 py-1.5 text-[12.5px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none tabular-nums" />
+                      <button type="submit" class="rounded-lg bg-[#2a3942] px-3 py-1.5 text-xs font-medium text-[#e9edef] hover:bg-[#374a55]">+</button>
+                    </form>
+                    <div id="inboxGroupSelectedChips" class="flex flex-wrap gap-1"></div>
+                  </div>
+                  <div id="inboxGroupContactsList" class="min-h-0 flex-1 overflow-y-auto divide-y divide-[#222d34]"></div>
+                  <div class="p-3 border-t border-[#222e35] bg-[#182229]">
+                    <button id="inboxGroupCreateBtn" type="button" class="w-full rounded-lg bg-[#00a884] px-3 py-2 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c] disabled:opacity-60">Buat Grup</button>
+                  </div>
+                </div>
               </div>
-              <button id="inboxNewChatFab" type="button" title="Mulai Chat Baru" aria-label="Mulai Chat Baru" aria-expanded="false"
+              <button id="inboxNewChatFab" type="button" title="Kontak, Grup & Chat Baru" aria-label="Kontak, Grup & Chat Baru" aria-expanded="false"
                 class="absolute bottom-4 right-4 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] text-xl font-bold shadow-[0_6px_18px_rgba(0,0,0,0.45)] transition-transform hover:scale-105 hover:bg-[#06cf9c] active:scale-95">
                 <span id="inboxNewChatFabIcon" aria-hidden="true">💬</span>
               </button>
@@ -1127,6 +1183,9 @@
             <button id="fixesNpmBuildBtn" type="button" class="inline-flex items-center justify-center gap-2 rounded-lg border border-cyan-500/55 bg-cyan-950/50 px-4 py-2.5 text-xs font-bold text-cyan-200 hover:border-cyan-300 disabled:opacity-60">
               npm run build
             </button>
+            <button id="fixesGitUpdateBtn" type="button" class="inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-400/60 bg-emerald-950/60 px-4 py-2.5 text-xs font-extrabold text-emerald-200 hover:border-emerald-300 disabled:opacity-60">
+              ↻ Update Versi (GitHub)
+            </button>
             <button id="fixesNpmUpdateBtn" type="button" class="inline-flex items-center justify-center gap-2 rounded-lg bg-[#00ff66] px-4 py-2.5 text-xs font-extrabold text-[#031207] hover:bg-[#34ff85] disabled:opacity-60">
               Update NPM
             </button>
@@ -1193,6 +1252,35 @@
             Tutup
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dialog Penampil Story / Status WhatsApp -->
+  <div id="inboxStoryModal" class="hidden fixed inset-0 bg-black/92 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Story WhatsApp">
+    <div class="relative flex h-[88vh] max-h-[760px] w-full max-w-[430px] flex-col overflow-hidden rounded-2xl border border-[#2a3942] bg-[#0b141a] shadow-2xl">
+      <div id="inboxStoryProgressBars" class="absolute top-2.5 left-3 right-3 z-20 flex gap-1"></div>
+      <div class="absolute top-6 left-3 right-3 z-20 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div id="inboxStoryAuthorAvatar" class="h-9 w-9 shrink-0 rounded-full overflow-hidden bg-[#202c33] flex items-center justify-center text-xs font-semibold text-[#e9edef]"></div>
+          <div class="min-w-0">
+            <p id="inboxStoryAuthorName" class="truncate text-[13.5px] font-semibold text-white drop-shadow"></p>
+            <p id="inboxStoryTimestamp" class="text-[11px] text-white/80 drop-shadow"></p>
+          </div>
+        </div>
+        <button id="inboxStoryCloseBtn" type="button" aria-label="Tutup story" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/45 text-white text-base hover:bg-black/75">✕</button>
+      </div>
+      <div id="inboxStoryStage" class="relative flex flex-1 min-h-0 items-center justify-center overflow-hidden p-6 pt-20 pb-20 text-center">
+        <div id="inboxStoryTextContent" class="hidden max-w-full whitespace-pre-wrap break-words text-xl font-semibold leading-snug text-white drop-shadow"></div>
+        <img id="inboxStoryImg" alt="Story" class="hidden max-h-full max-w-full rounded-lg object-contain" />
+        <video id="inboxStoryVideo" controls playsinline class="hidden max-h-full max-w-full rounded-lg object-contain"></video>
+        <p id="inboxStoryStatusMsg" class="hidden text-xs text-white/85"></p>
+      </div>
+      <p id="inboxStoryCaption" class="hidden absolute bottom-12 left-4 right-4 z-20 rounded-lg bg-black/55 px-3 py-1.5 text-center text-xs text-white whitespace-pre-wrap break-words"></p>
+      <div class="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-2">
+        <button id="inboxStoryPrevBtn" type="button" class="rounded-full bg-black/50 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-black/80">‹ Sebelumnya</button>
+        <span id="inboxStoryCounter" class="text-[11px] text-white/75 tabular-nums"></span>
+        <button id="inboxStoryNextBtn" type="button" class="rounded-full bg-black/50 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-black/80">Berikutnya ›</button>
       </div>
     </div>
   </div>
@@ -4411,6 +4499,15 @@
     let inboxHasMore = false;
     let inboxReplyQuotedId = null;
     let inboxFilter = 'all';
+    let inboxContacts = [];
+    let inboxLoadingContacts = false;
+    let inboxFabTab = 'contacts';
+    let inboxGroupSelectedDigits = new Set();
+    let inboxStories = [];
+    let inboxLoadingStories = false;
+    let inboxViewedStoryIds = new Set();
+    const inboxStoryMediaCache = {};
+    let inboxStoryViewerState = null;
     const inboxMediaCache = {};
     const inboxPresenceMap = {};
     let stagedAttachment = null;
@@ -4797,6 +4894,10 @@
 
       if (inboxFilter === 'calls') {
         renderCallLogSidebar(listEl, q);
+        return;
+      }
+      if (inboxFilter === 'stories') {
+        renderInboxStoriesSidebar(listEl, q);
         return;
       }
 
@@ -5935,6 +6036,75 @@
       inboxCalls = [call, ...inboxCalls.filter((c) => c.id !== call.id)].slice(0, 100);
       if (inboxFilter === 'calls') renderInboxChatList();
     });
+    socket.on('inbox_contacts', (data) => {
+      inboxLoadingContacts = false;
+      if (data && data.error) setFabFeedback('error', data.error);
+      inboxContacts = Array.isArray(data && data.contacts) ? data.contacts : [];
+      renderFabPanelLists();
+    });
+    socket.on('inbox_save_contact_result', (data) => {
+      const saveBtn = byId('inboxAddContactSaveBtn');
+      const saveChatBtn = byId('inboxAddContactSaveChatBtn');
+      if (saveBtn) saveBtn.disabled = false;
+      if (saveChatBtn) saveChatBtn.disabled = false;
+      if (!data || !data.ok) {
+        setFabFeedback('error', (data && data.error) || (isEn() ? 'Failed to save contact.' : 'Gagal menyimpan kontak.'));
+        return;
+      }
+      const c = data.contact;
+      if (c && c.phoneDigits) {
+        inboxContacts = [c, ...inboxContacts.filter((x) => x.phoneDigits !== c.phoneDigits)];
+      }
+      const shouldChat = Boolean(window.__inboxPendingOpenAfterSave);
+      window.__inboxPendingOpenAfterSave = false;
+      const nameEl = byId('inboxAddContactNameInput');
+      const phoneEl = byId('inboxAddContactPhoneInput');
+      if (nameEl) nameEl.value = '';
+      if (phoneEl) phoneEl.value = '';
+      const syncedMsg = data.syncedToPhone
+        ? (isEn() ? 'Contact saved & synced to phone.' : 'Kontak disimpan & disinkronkan ke HP.')
+        : (isEn() ? 'Contact saved locally.' : 'Kontak disimpan secara lokal.');
+      setFabFeedback('success', syncedMsg);
+      renderFabPanelLists();
+      if (shouldChat && c && c.phoneDigits) {
+        openInboxChatByPhone(c.phoneDigits);
+        toggleInboxFabPanel(false);
+      }
+    });
+    socket.on('inbox_create_group_result', (data) => {
+      const btn = byId('inboxGroupCreateBtn');
+      if (btn) btn.disabled = false;
+      if (!data || !data.ok) {
+        setFabFeedback('error', (data && data.error) || (isEn() ? 'Failed to create group.' : 'Gagal membuat grup.'));
+        return;
+      }
+      const titleEl = byId('inboxGroupTitleInput');
+      if (titleEl) titleEl.value = '';
+      inboxGroupSelectedDigits.clear();
+      setFabFeedback('success', isEn() ? `Group "${data.title || ''}" created.` : `Grup "${data.title || ''}" berhasil dibuat.`);
+      renderFabPanelLists();
+      if (isSocketConnected && isWhatsAppReady) socket.emit('inbox_get_chats');
+      if (data.groupId) {
+        inboxActiveChatId = data.groupId;
+        socket.emit('inbox_get_messages', { chatId: data.groupId, limit: inboxLimit });
+      }
+      toggleInboxFabPanel(false);
+    });
+    socket.on('inbox_stories', (data) => {
+      inboxLoadingStories = false;
+      if (data && data.error && inboxFilter === 'stories') setInboxError(data.error);
+      inboxStories = Array.isArray(data && data.stories) ? data.stories : [];
+      if (inboxFilter === 'stories') renderInboxChatList();
+    });
+    socket.on('inbox_story_media', (data) => {
+      if (!data || !data.storyId) return;
+      if (data.error || !isSafeDataMediaUrl(data.dataUrl)) {
+        inboxStoryMediaCache[data.storyId] = { loading: false, error: data.error || (isEn() ? 'Unsupported media format.' : 'Format media tidak didukung.') };
+      } else {
+        inboxStoryMediaCache[data.storyId] = { loading: false, dataUrl: data.dataUrl, mimetype: data.mimetype || '' };
+      }
+      if (inboxStoryViewerState) renderInboxStoryViewer();
+    });
     socket.on('inbox_messages', (data) => {
       if (data && data.error) { setInboxError(data.error); return; }
       setInboxError('');
@@ -6076,14 +6246,400 @@
       }
     });
 
+    function setFabFeedback(kind, message) {
+      const box = byId('inboxFabFeedback');
+      if (!box) return;
+      if (!message) {
+        box.classList.add('hidden');
+        box.textContent = '';
+        return;
+      }
+      box.classList.remove('hidden');
+      box.textContent = String(message);
+      box.className = `mx-3 mt-2.5 rounded-lg border px-2.5 py-2 text-[11.5px] ${
+        kind === 'success'
+          ? 'border-[#00a884]/50 bg-[#0a332c] text-[#9ef0d0]'
+          : 'border-red-500/50 bg-red-950/50 text-red-200'
+      }`;
+    }
+
+    function safeHexColor(val, fallback) {
+      const s = String(val || '').trim();
+      return /^#[0-9a-fA-F]{6}$/.test(s) ? s : fallback;
+    }
+
+    function sanitizeDigits(raw) {
+      return String(raw || '').replace(/[^0-9]/g, '');
+    }
+
+    function renderInboxStoriesSidebar(listEl, q) {
+      listEl.textContent = '';
+      if (inboxLoadingStories) {
+        const p = document.createElement('p');
+        p.className = 'p-5 text-center text-xs text-[#8696a0]';
+        p.textContent = isEn() ? 'Loading stories...' : 'Memuat status/story...';
+        listEl.appendChild(p);
+        return;
+      }
+      const filtered = inboxStories.filter((g) => {
+        if (!q) return true;
+        return String(g.name || '').toLowerCase().includes(q) || String(g.phoneDigits || '').includes(q);
+      });
+      if (filtered.length === 0) {
+        const wrap = document.createElement('div');
+        wrap.className = 'p-6 text-center space-y-2.5';
+        const p = document.createElement('p');
+        p.className = 'text-xs text-[#8696a0]';
+        p.textContent = isWhatsAppReady
+          ? (isEn() ? 'No active stories right now.' : 'Belum ada status/story aktif saat ini.')
+          : (isEn() ? 'Scan WhatsApp QR Code to view stories.' : 'Pindai QR Code WhatsApp untuk melihat story.');
+        wrap.appendChild(p);
+        if (isWhatsAppReady) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'rounded-full border border-[#00a884]/60 bg-[#0a332c] px-3 py-1 text-[11.5px] font-medium text-[#00a884] hover:bg-[#0d4037]';
+          btn.textContent = isEn() ? '↻ Refresh Stories' : '↻ Muat Ulang Story';
+          btn.addEventListener('click', () => {
+            if (!isSocketConnected || !isWhatsAppReady) return;
+            inboxLoadingStories = true;
+            renderInboxChatList();
+            socket.emit('inbox_get_stories');
+          });
+          wrap.appendChild(btn);
+        }
+        listEl.appendChild(wrap);
+        return;
+      }
+      const recent = [];
+      const viewed = [];
+      filtered.forEach((g) => {
+        const items = Array.isArray(g.items) ? g.items : [];
+        const hasUnseen = Boolean(g.hasUnviewed) && items.some((it) => !inboxViewedStoryIds.has(it.id) && !it.viewed);
+        if (hasUnseen) recent.push(g); else viewed.push(g);
+      });
+      const renderSection = (label, groups, isUnseen) => {
+        if (!groups.length) return;
+        const h = document.createElement('div');
+        h.className = 'px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#00a884] bg-[#111b21] border-b border-[#222d34]';
+        h.textContent = label;
+        listEl.appendChild(h);
+        groups.forEach((g) => {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'w-full flex items-center gap-3 px-3.5 py-2.5 text-left border-b border-[#222d34] hover:bg-[#202c33] transition-colors';
+          const ring = document.createElement('div');
+          ring.className = `h-12 w-12 shrink-0 rounded-full p-[2px] ${isUnseen ? 'bg-[#00a884]' : 'bg-[#667781]'}`;
+          const inner = document.createElement('div');
+          inner.className = 'h-full w-full overflow-hidden rounded-full bg-[#111b21] p-[1.5px] flex items-center justify-center';
+          const safeName = String(g.name || (g.phoneDigits ? `+${g.phoneDigits}` : 'Kontak'));
+          const pic = safeUrl(g.profilePicUrl, false);
+          if (pic) {
+            const img = document.createElement('img');
+            img.src = pic;
+            img.alt = safeName;
+            img.referrerPolicy = 'no-referrer';
+            img.className = 'h-full w-full rounded-full object-cover';
+            img.onerror = () => img.replaceWith(makeInitialsBadge(safeName));
+            inner.appendChild(img);
+          } else {
+            inner.appendChild(makeInitialsBadge(safeName));
+          }
+          ring.appendChild(inner);
+          const meta = document.createElement('div');
+          meta.className = 'min-w-0 flex-1';
+          const nm = document.createElement('p');
+          nm.className = 'truncate text-[14px] font-medium text-[#e9edef]';
+          nm.textContent = safeName;
+          const sub = document.createElement('p');
+          sub.className = 'truncate text-[12px] text-[#8696a0]';
+          const count = Array.isArray(g.items) ? g.items.length : 0;
+          sub.textContent = `${fmtUnixTime(g.latestTimestamp)} · ${count} ${isEn() ? 'update(s)' : 'status'}`;
+          meta.appendChild(nm);
+          meta.appendChild(sub);
+          row.appendChild(ring);
+          row.appendChild(meta);
+          row.addEventListener('click', () => openInboxStoryViewer(g));
+          listEl.appendChild(row);
+        });
+      };
+      renderSection(isEn() ? 'Recent updates' : 'Pembaruan terbaru', recent, true);
+      renderSection(isEn() ? 'Viewed updates' : 'Telah dilihat', viewed, false);
+    }
+
+    function openInboxStoryViewer(group) {
+      if (!group || !Array.isArray(group.items) || !group.items.length) return;
+      const firstUnseen = group.items.findIndex((it) => !inboxViewedStoryIds.has(it.id) && !it.viewed);
+      inboxStoryViewerState = {
+        group,
+        index: firstUnseen >= 0 ? firstUnseen : 0,
+      };
+      const modal = byId('inboxStoryModal');
+      if (modal) modal.classList.remove('hidden');
+      renderInboxStoryViewer();
+    }
+
+    function closeInboxStoryViewer() {
+      const vid = byId('inboxStoryVideo');
+      if (vid) { try { vid.pause(); } catch {} vid.src = ''; }
+      inboxStoryViewerState = null;
+      const modal = byId('inboxStoryModal');
+      if (modal) modal.classList.add('hidden');
+      if (inboxFilter === 'stories') renderInboxChatList();
+    }
+
+    function renderInboxStoryViewer() {
+      if (!inboxStoryViewerState) return;
+      const { group, index } = inboxStoryViewerState;
+      const items = group.items || [];
+      const item = items[index];
+      if (!item) { closeInboxStoryViewer(); return; }
+      inboxViewedStoryIds.add(item.id);
+      const bars = byId('inboxStoryProgressBars');
+      if (bars) {
+        bars.textContent = '';
+        items.forEach((it, idx) => {
+          const track = document.createElement('div');
+          track.className = 'h-1 flex-1 overflow-hidden rounded-full bg-white/30';
+          const fill = document.createElement('div');
+          fill.className = `h-full rounded-full bg-white ${idx <= index ? 'w-full' : 'w-0'}`;
+          track.appendChild(fill);
+          bars.appendChild(track);
+        });
+      }
+      const safeName = String(group.name || (group.phoneDigits ? `+${group.phoneDigits}` : 'Kontak'));
+      const av = byId('inboxStoryAuthorAvatar');
+      if (av) {
+        av.textContent = '';
+        const pic = safeUrl(group.profilePicUrl, false);
+        if (pic) {
+          const img = document.createElement('img');
+          img.src = pic;
+          img.alt = safeName;
+          img.referrerPolicy = 'no-referrer';
+          img.className = 'h-full w-full object-cover';
+          av.appendChild(img);
+        } else {
+          av.textContent = safeName.slice(0, 2).toUpperCase();
+        }
+      }
+      if (byId('inboxStoryAuthorName')) byId('inboxStoryAuthorName').textContent = safeName;
+      if (byId('inboxStoryTimestamp')) byId('inboxStoryTimestamp').textContent = fmtUnixTime(item.timestamp);
+      if (byId('inboxStoryCounter')) byId('inboxStoryCounter').textContent = `${index + 1} / ${items.length}`;
+      const prevBtn = byId('inboxStoryPrevBtn');
+      const nextBtn = byId('inboxStoryNextBtn');
+      if (prevBtn) prevBtn.disabled = index <= 0;
+      if (nextBtn) nextBtn.textContent = index >= items.length - 1 ? (isEn() ? 'Close' : 'Tutup') : (isEn() ? 'Next ›' : 'Berikutnya ›');
+
+      const stage = byId('inboxStoryStage');
+      const textEl = byId('inboxStoryTextContent');
+      const imgEl = byId('inboxStoryImg');
+      const vidEl = byId('inboxStoryVideo');
+      const statusEl = byId('inboxStoryStatusMsg');
+      const capEl = byId('inboxStoryCaption');
+      textEl.classList.add('hidden');
+      imgEl.classList.add('hidden');
+      vidEl.classList.add('hidden');
+      statusEl.classList.add('hidden');
+      try { vidEl.pause(); } catch {}
+      const isMedia = Boolean(item.hasMedia || item.type === 'image' || item.type === 'video');
+      if (!isMedia) {
+        stage.style.backgroundColor = safeHexColor(item.backgroundColor, '#075e54');
+        textEl.textContent = String(item.body || item.caption || '');
+        textEl.classList.remove('hidden');
+        capEl.classList.add('hidden');
+      } else {
+        stage.style.backgroundColor = '#0b141a';
+        const caption = String(item.caption || (item.body && item.body !== '[media]' ? item.body : '') || '');
+        if (caption) {
+          capEl.textContent = caption;
+          capEl.classList.remove('hidden');
+        } else {
+          capEl.classList.add('hidden');
+        }
+        const cached = inboxStoryMediaCache[item.id];
+        if (!cached) {
+          inboxStoryMediaCache[item.id] = { loading: true };
+          statusEl.textContent = isEn() ? 'Loading story media...' : 'Memuat media status...';
+          statusEl.classList.remove('hidden');
+          if (isSocketConnected && isWhatsAppReady) {
+            socket.emit('inbox_get_story_media', { storyId: item.id });
+          }
+        } else if (cached.loading) {
+          statusEl.textContent = isEn() ? 'Loading story media...' : 'Memuat media status...';
+          statusEl.classList.remove('hidden');
+        } else if (cached.error || !cached.dataUrl) {
+          statusEl.textContent = cached.error || (isEn() ? 'Media unavailable.' : 'Media tidak tersedia.');
+          statusEl.classList.remove('hidden');
+        } else if (String(cached.mimetype || '').startsWith('video/') || item.type === 'video') {
+          vidEl.src = cached.dataUrl;
+          vidEl.classList.remove('hidden');
+        } else {
+          imgEl.src = cached.dataUrl;
+          imgEl.classList.remove('hidden');
+        }
+      }
+    }
+
+    function setInboxFabTab(tab) {
+      inboxFabTab = tab;
+      document.querySelectorAll('.inbox-fab-tab').forEach((btn) => {
+        const active = btn.getAttribute('data-fab-tab') === tab;
+        btn.className = `inbox-fab-tab py-2.5 border-b-2 ${active ? 'border-[#00a884] text-[#00a884]' : 'border-transparent text-[#8696a0] hover:text-[#e9edef]'}`;
+      });
+      if (byId('inboxFabTabContactsPane')) byId('inboxFabTabContactsPane').classList.toggle('hidden', tab !== 'contacts');
+      if (byId('inboxFabTabAddPane')) byId('inboxFabTabAddPane').classList.toggle('hidden', tab !== 'add');
+      if (byId('inboxFabTabGroupPane')) byId('inboxFabTabGroupPane').classList.toggle('hidden', tab !== 'group');
+      setFabFeedback('', '');
+      renderFabPanelLists();
+    }
+
+    function renderFabPanelLists() {
+      const q = (byId('inboxFabContactSearchInput') ? byId('inboxFabContactSearchInput').value : '').trim().toLowerCase();
+      const filtered = inboxContacts.filter((c) => {
+        if (!q) return true;
+        return String(c.name || '').toLowerCase().includes(q) || String(c.phoneDigits || '').includes(q);
+      });
+      const cList = byId('inboxFabContactsList');
+      if (cList) {
+        cList.textContent = '';
+        if (inboxLoadingContacts) {
+          const p = document.createElement('p');
+          p.className = 'p-4 text-center text-xs text-[#8696a0]';
+          p.textContent = isEn() ? 'Loading contacts...' : 'Memuat daftar kontak...';
+          cList.appendChild(p);
+        } else if (filtered.length === 0) {
+          const p = document.createElement('p');
+          p.className = 'p-4 text-center text-xs text-[#8696a0]';
+          p.textContent = isEn() ? 'No contacts found.' : 'Belum ada kontak ditemukan.';
+          cList.appendChild(p);
+        } else {
+          filtered.forEach((c) => {
+            const safeName = String(c.name || (c.phoneDigits ? `+${c.phoneDigits}` : 'Kontak'));
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'w-full flex items-center gap-3 px-3.5 py-2.5 text-left hover:bg-[#202c33]';
+            const pic = safeUrl(c.profilePicUrl, false);
+            if (pic) {
+              const img = document.createElement('img');
+              img.src = pic;
+              img.alt = safeName;
+              img.referrerPolicy = 'no-referrer';
+              img.className = 'w-9 h-9 rounded-full object-cover shrink-0';
+              img.onerror = () => img.replaceWith(makeInitialsBadge(safeName));
+              btn.appendChild(img);
+            } else {
+              const av = makeInitialsBadge(safeName);
+              av.className = 'w-9 h-9 rounded-full bg-[#6b7c85]/35 flex items-center justify-center text-xs font-medium text-[#d1d7db] shrink-0';
+              btn.appendChild(av);
+            }
+            const info = document.createElement('div');
+            info.className = 'min-w-0 flex-1';
+            const nEl = document.createElement('p');
+            nEl.className = 'truncate text-[13px] font-medium text-[#e9edef]';
+            nEl.textContent = safeName;
+            const pEl = document.createElement('p');
+            pEl.className = 'truncate text-[11px] text-[#8696a0] tabular-nums';
+            pEl.textContent = c.phoneDigits ? `+${c.phoneDigits}` : (c.jid || '');
+            info.appendChild(nEl);
+            info.appendChild(pEl);
+            btn.appendChild(info);
+            btn.addEventListener('click', () => {
+              const target = c.phoneDigits || c.jid;
+              if (target) openInboxChatByPhone(target);
+              toggleInboxFabPanel(false);
+            });
+            cList.appendChild(btn);
+          });
+        }
+      }
+      const chips = byId('inboxGroupSelectedChips');
+      if (chips) {
+        chips.textContent = '';
+        Array.from(inboxGroupSelectedDigits).forEach((digits) => {
+          const found = inboxContacts.find((x) => x.phoneDigits === digits);
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'rounded-full bg-[#0a332c] border border-[#00a884]/50 px-2 py-0.5 text-[11px] text-[#9ef0d0] hover:bg-red-950/60 hover:text-red-200';
+          chip.textContent = `${found ? found.name : `+${digits}`} ×`;
+          chip.addEventListener('click', () => {
+            inboxGroupSelectedDigits.delete(digits);
+            renderFabPanelLists();
+          });
+          chips.appendChild(chip);
+        });
+      }
+      const gList = byId('inboxGroupContactsList');
+      if (gList) {
+        gList.textContent = '';
+        inboxContacts.forEach((c) => {
+          const digits = sanitizeDigits(c.phoneDigits);
+          if (!digits) return;
+          const selected = inboxGroupSelectedDigits.has(digits);
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = `w-full flex items-center justify-between gap-2 px-3.5 py-2 text-left ${selected ? 'bg-[#0a332c]/60' : 'hover:bg-[#202c33]'}`;
+          const info = document.createElement('div');
+          info.className = 'min-w-0 flex-1';
+          const nEl = document.createElement('p');
+          nEl.className = 'truncate text-[13px] font-medium text-[#e9edef]';
+          nEl.textContent = String(c.name || `+${digits}`);
+          const pEl = document.createElement('p');
+          pEl.className = 'truncate text-[11px] text-[#8696a0] tabular-nums';
+          pEl.textContent = `+${digits}`;
+          info.appendChild(nEl);
+          info.appendChild(pEl);
+          const chk = document.createElement('span');
+          chk.className = `flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[11px] ${selected ? 'border-[#00a884] bg-[#00a884] text-[#111b21] font-bold' : 'border-[#8696a0]/60 text-transparent'}`;
+          chk.textContent = '✓';
+          row.appendChild(info);
+          row.appendChild(chk);
+          row.addEventListener('click', () => {
+            if (inboxGroupSelectedDigits.has(digits)) inboxGroupSelectedDigits.delete(digits);
+            else inboxGroupSelectedDigits.add(digits);
+            renderFabPanelLists();
+          });
+          gList.appendChild(row);
+        });
+      }
+    }
+
+    function toggleInboxFabPanel(open) {
+      const fabBtn = byId('inboxNewChatFab');
+      const fabPopover = byId('inboxNewChatPopover');
+      const fabIcon = byId('inboxNewChatFabIcon');
+      if (!fabPopover || !fabBtn) return;
+      fabPopover.classList.toggle('hidden', !open);
+      fabBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (fabIcon) fabIcon.textContent = open ? '×' : '💬';
+      if (open) {
+        setFabFeedback('', '');
+        if (isSocketConnected && isWhatsAppReady) {
+          inboxLoadingContacts = true;
+          socket.emit('inbox_get_contacts');
+        }
+        renderFabPanelLists();
+        if (inboxFabTab === 'contacts' && byId('inboxFabContactSearchInput')) {
+          setTimeout(() => byId('inboxFabContactSearchInput').focus(), 20);
+        }
+      }
+    }
+
     byId('inboxRefreshBtn').addEventListener('click', () => {
       if (isSocketConnected && isWhatsAppReady) {
         showInboxLoader(10, 'Menyegarkan daftar percakapan...');
         inboxLoadingCalls = true;
+        inboxLoadingStories = true;
         socket.emit('inbox_get_chats');
         socket.emit('inbox_get_calls');
+        socket.emit('inbox_get_stories');
       }
     });
+    if (byId('inboxHeaderStoryBtn')) {
+      byId('inboxHeaderStoryBtn').addEventListener('click', () => {
+        const storyBtn = byId('inboxFilterStoriesBtn');
+        if (storyBtn) storyBtn.click();
+      });
+    }
     byId('inboxSearchInput').addEventListener('input', renderInboxChatList);
     document.querySelectorAll('.inbox-filter-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -6098,6 +6654,10 @@
           inboxLoadingCalls = true;
           socket.emit('inbox_get_calls');
         }
+        if (inboxFilter === 'stories' && isSocketConnected && isWhatsAppReady) {
+          inboxLoadingStories = true;
+          socket.emit('inbox_get_stories');
+        }
         renderInboxChatList();
       });
     });
@@ -6107,20 +6667,23 @@
       if (raw) openInboxChatByPhone(raw);
     });
     if (byId('inboxNewChatFab')) {
-      const fabBtn = byId('inboxNewChatFab');
-      const fabPopover = byId('inboxNewChatPopover');
-      const fabIcon = byId('inboxNewChatFabIcon');
-      const toggleFab = (open) => {
-        if (!fabPopover) return;
-        fabPopover.classList.toggle('hidden', !open);
-        fabBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-        if (fabIcon) fabIcon.textContent = open ? '×' : '💬';
-        if (open && byId('inboxFabPhoneInput')) {
-          setTimeout(() => byId('inboxFabPhoneInput').focus(), 20);
-        }
-      };
-      fabBtn.addEventListener('click', () => toggleFab(fabPopover.classList.contains('hidden')));
-      if (byId('inboxFabCloseBtn')) byId('inboxFabCloseBtn').addEventListener('click', () => toggleFab(false));
+      byId('inboxNewChatFab').addEventListener('click', () => {
+        const pop = byId('inboxNewChatPopover');
+        toggleInboxFabPanel(pop ? pop.classList.contains('hidden') : false);
+      });
+      if (byId('inboxFabCloseBtn')) byId('inboxFabCloseBtn').addEventListener('click', () => toggleInboxFabPanel(false));
+      if (byId('inboxFabRefreshContactsBtn')) {
+        byId('inboxFabRefreshContactsBtn').addEventListener('click', () => {
+          if (!isSocketConnected || !isWhatsAppReady) return;
+          inboxLoadingContacts = true;
+          renderFabPanelLists();
+          socket.emit('inbox_get_contacts');
+        });
+      }
+      document.querySelectorAll('.inbox-fab-tab').forEach((btn) => {
+        btn.addEventListener('click', () => setInboxFabTab(btn.getAttribute('data-fab-tab') || 'contacts'));
+      });
+      if (byId('inboxFabContactSearchInput')) byId('inboxFabContactSearchInput').addEventListener('input', renderFabPanelLists);
       if (byId('inboxFabForm')) {
         byId('inboxFabForm').addEventListener('submit', (e) => {
           e.preventDefault();
@@ -6128,9 +6691,82 @@
           if (!raw) return;
           openInboxChatByPhone(raw);
           byId('inboxFabPhoneInput').value = '';
-          toggleFab(false);
+          toggleInboxFabPanel(false);
         });
       }
+      const submitSaveContact = (openAfter) => {
+        const name = (byId('inboxAddContactNameInput').value || '').trim();
+        const phoneNumber = (byId('inboxAddContactPhoneInput').value || '').trim();
+        if (!name || !phoneNumber) {
+          setFabFeedback('error', isEn() ? 'Name and phone number are required.' : 'Nama dan nomor telepon wajib diisi.');
+          return;
+        }
+        if (!isSocketConnected || !isWhatsAppReady) {
+          setFabFeedback('error', isEn() ? 'WhatsApp client is not ready.' : 'Klien WhatsApp belum siap.');
+          return;
+        }
+        window.__inboxPendingOpenAfterSave = Boolean(openAfter);
+        if (byId('inboxAddContactSaveBtn')) byId('inboxAddContactSaveBtn').disabled = true;
+        if (byId('inboxAddContactSaveChatBtn')) byId('inboxAddContactSaveChatBtn').disabled = true;
+        socket.emit('inbox_save_contact', { name, phoneNumber });
+      };
+      if (byId('inboxAddContactSaveBtn')) byId('inboxAddContactSaveBtn').addEventListener('click', () => submitSaveContact(false));
+      if (byId('inboxAddContactSaveChatBtn')) byId('inboxAddContactSaveChatBtn').addEventListener('click', () => submitSaveContact(true));
+      if (byId('inboxGroupManualForm')) {
+        byId('inboxGroupManualForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const digits = sanitizeDigits(byId('inboxGroupManualPhoneInput').value);
+          if (digits.length >= 8 && digits.length <= 15) {
+            inboxGroupSelectedDigits.add(digits);
+            byId('inboxGroupManualPhoneInput').value = '';
+            renderFabPanelLists();
+          }
+        });
+      }
+      if (byId('inboxGroupCreateBtn')) {
+        byId('inboxGroupCreateBtn').addEventListener('click', () => {
+          const title = (byId('inboxGroupTitleInput').value || '').trim();
+          const participants = Array.from(inboxGroupSelectedDigits);
+          if (!title) {
+            setFabFeedback('error', isEn() ? 'Group name is required.' : 'Nama grup wajib diisi.');
+            return;
+          }
+          if (!participants.length) {
+            setFabFeedback('error', isEn() ? 'Select at least 1 contact.' : 'Pilih minimal 1 kontak atau nomor peserta.');
+            return;
+          }
+          if (!isSocketConnected || !isWhatsAppReady) {
+            setFabFeedback('error', isEn() ? 'WhatsApp client is not ready.' : 'Klien WhatsApp belum siap.');
+            return;
+          }
+          byId('inboxGroupCreateBtn').disabled = true;
+          socket.emit('inbox_create_group', { title, participants });
+        });
+      }
+    }
+    if (byId('inboxStoryCloseBtn')) byId('inboxStoryCloseBtn').addEventListener('click', closeInboxStoryViewer);
+    if (byId('inboxStoryModal')) {
+      byId('inboxStoryModal').addEventListener('click', (e) => {
+        if (e.target === byId('inboxStoryModal')) closeInboxStoryViewer();
+      });
+    }
+    if (byId('inboxStoryPrevBtn')) {
+      byId('inboxStoryPrevBtn').addEventListener('click', () => {
+        if (!inboxStoryViewerState || inboxStoryViewerState.index <= 0) return;
+        inboxStoryViewerState.index -= 1;
+        renderInboxStoryViewer();
+      });
+    }
+    if (byId('inboxStoryNextBtn')) {
+      byId('inboxStoryNextBtn').addEventListener('click', () => {
+        if (!inboxStoryViewerState) return;
+        const len = (inboxStoryViewerState.group.items || []).length;
+        if (inboxStoryViewerState.index >= len - 1) closeInboxStoryViewer();
+        else {
+          inboxStoryViewerState.index += 1;
+          renderInboxStoryViewer();
+        }
+      });
     }
     byId('inboxLoadMoreBtn').addEventListener('click', () => {
       if (!inboxActiveChatId) return;
@@ -6772,6 +7408,14 @@
         inboxFilterUnreadBtn: 'Belum dibaca',
         inboxFilterGroupsBtn: 'Grup',
         inboxFilterCallsBtn: 'Panggilan',
+        inboxFilterStoriesBtn: 'Story',
+        inboxFabHeaderTitle: 'Kontak & Chat Baru',
+        inboxFabTabContactsBtn: 'Kontak',
+        inboxFabTabAddBtn: 'Tambah',
+        inboxFabTabGroupBtn: 'Grup Baru',
+        inboxAddContactSaveBtn: 'Simpan Kontak',
+        inboxAddContactSaveChatBtn: 'Simpan & Mulai Chat',
+        inboxGroupCreateBtn: 'Buat Grup',
         attachImgMenuBtn: '🖼 Gambar / Foto',
         attachVidMenuBtn: '🎬 Video',
         attachAudMenuBtn: '🎵 Suara / Audio',
@@ -6850,6 +7494,14 @@
         inboxFilterUnreadBtn: 'Unread',
         inboxFilterGroupsBtn: 'Groups',
         inboxFilterCallsBtn: 'Calls',
+        inboxFilterStoriesBtn: 'Stories',
+        inboxFabHeaderTitle: 'Contacts & New Chat',
+        inboxFabTabContactsBtn: 'Contacts',
+        inboxFabTabAddBtn: 'Add',
+        inboxFabTabGroupBtn: 'New Group',
+        inboxAddContactSaveBtn: 'Save Contact',
+        inboxAddContactSaveChatBtn: 'Save & Start Chat',
+        inboxGroupCreateBtn: 'Create Group',
         attachImgMenuBtn: '🖼 Image / Photo',
         attachVidMenuBtn: '🎬 Video',
         attachAudMenuBtn: '🎵 Voice / Audio',
@@ -6916,7 +7568,9 @@
         'pingSessionsBtn', 'refreshSessionsBtn', 'searchWhatsappButton', 'bulkSendDelayLabel', 'bulkSendDelayUnit', 'failoverNoticeCloseBtn',
         'refreshQrButton', 'logoutWhatsappButton', 'destroySessionButton', 'clearCacheButton',
         'qrInstruction', 'inboxLoadMoreBtn', 'inboxFilterAllBtn', 'inboxFilterUnreadBtn',
-        'inboxFilterGroupsBtn', 'inboxFilterCallsBtn', 'attachImgMenuBtn', 'attachVidMenuBtn',
+        'inboxFilterGroupsBtn', 'inboxFilterCallsBtn', 'inboxFilterStoriesBtn', 'inboxFabHeaderTitle',
+        'inboxFabTabContactsBtn', 'inboxFabTabAddBtn', 'inboxFabTabGroupBtn', 'inboxAddContactSaveBtn',
+        'inboxAddContactSaveChatBtn', 'inboxGroupCreateBtn', 'attachImgMenuBtn', 'attachVidMenuBtn',
         'attachAudMenuBtn', 'attachDocMenuBtn', 'inboxRecLabel', 'inboxCancelRecBtn',
         'inboxStopRecBtn', 'inboxSendBtn', 'inboxDropTitle', 'inboxDropSubtitle',
         'inboxStagedPreviewLabel', 'inboxSendAsDocLabel', 'msgInfoTitle', 'msgInfoSentLabel',
@@ -7439,6 +8093,7 @@
       const sBtn = byId('fixesSetupStartBtn');
       const lBtn = byId('fixesInstallLegacyBtn');
       const bBtn = byId('fixesNpmBuildBtn');
+      const gBtn = byId('fixesGitUpdateBtn');
       const uBtn = byId('fixesNpmUpdateBtn');
       const msgEl = byId('fixesNpmStatusMsg');
       const outEl = byId('fixesNpmOutputPre');
@@ -7460,6 +8115,12 @@
         bBtn.textContent = running && npmUpdateStateData.task === 'build'
           ? (en ? 'Building project...' : 'Sedang build proyek...')
           : 'npm run build';
+      }
+      if (gBtn) {
+        gBtn.disabled = running;
+        gBtn.textContent = running && npmUpdateStateData.task === 'git_update'
+          ? (en ? 'Updating from GitHub...' : 'Mengupdate dari GitHub...')
+          : (en ? '↻ Update Version (GitHub)' : '↻ Update Versi (GitHub)');
       }
       if (uBtn) {
         uBtn.disabled = running;
@@ -7511,6 +8172,7 @@
     if (byId('fixesSetupStartBtn')) byId('fixesSetupStartBtn').addEventListener('click', () => runServerFixTask('/api/system/setup-and-start', 'setup'));
     if (byId('fixesInstallLegacyBtn')) byId('fixesInstallLegacyBtn').addEventListener('click', () => runServerFixTask('/api/system/install-legacy', 'install_legacy'));
     if (byId('fixesNpmBuildBtn')) byId('fixesNpmBuildBtn').addEventListener('click', () => runServerFixTask('/api/system/npm-build', 'build'));
+    if (byId('fixesGitUpdateBtn')) byId('fixesGitUpdateBtn').addEventListener('click', () => runServerFixTask('/api/system/git-update', 'git_update'));
     if (byId('fixesNpmUpdateBtn')) byId('fixesNpmUpdateBtn').addEventListener('click', () => runServerFixTask('/api/system/npm-update', 'update'));
 
     setInterval(() => {

@@ -466,6 +466,8 @@ interface WhatsAppClientInstance {
   getContacts?: () => Promise<WhatsAppContact[]>;
   getChatById?: (chatId: string) => Promise<WhatsAppChat | null>;
   getMessageById?: (messageId: string) => Promise<WhatsAppMessage | null>;
+  createGroup?: (title: string, participants: string[] | string, options?: Record<string, unknown>) => Promise<unknown>;
+  saveOrEditAddressbookContact?: (phoneNumber: string, firstName: string, lastName?: string, syncToAddressbook?: boolean) => Promise<boolean>;
   requestPairingCode?: (phoneNumber: string, showNotification?: boolean, intervalMs?: number) => Promise<string>;
   sendMessage: (jid: string, content: unknown, options?: Record<string, unknown>) => Promise<WhatsAppMessage | unknown>;
 }
@@ -7137,7 +7139,7 @@ async function startServer() {
   });
 
   type NpmUpdateStatus = 'idle' | 'running' | 'done' | 'error';
-  type ServerMaintenanceTask = 'update' | 'setup' | 'install_legacy' | 'build' | null;
+  type ServerMaintenanceTask = 'update' | 'setup' | 'install_legacy' | 'build' | 'git_update' | null;
   interface NpmUpdateState {
     running: boolean;
     task: ServerMaintenanceTask;
@@ -8045,6 +8047,225 @@ async function startServer() {
       appendNpmOutput('\n[TIMEOUT] npm run build melebihi batas waktu 5 menit.\n');
       finalize('error', null, 'Proses npm run build melebihi batas waktu (5 menit).');
     }, NPM_UPDATE_TIMEOUT_MS);
+  });
+
+  const GITHUB_REPO_URL = 'https://github.com/donny2806/Whatsapp-tool.git';
+  const GIT_UPDATE_PROTECTED_NAMES = new Set([
+    '.git',
+    '.env',
+    '.env.local',
+    '.env.production',
+    'node_modules',
+    '.wwebjs_auth',
+    '.wwebjs_cache',
+    'sessions',
+    'data',
+    'dist',
+  ]);
+
+  function copyUpdatedRepoFiles(srcDir: string, destDir: string, relBase = ''): number {
+    let copied = 0;
+    const entries = fs.readdirSync(srcDir, { withFileTypes: true });
+    for (const entry of entries) {
+      const name = entry.name;
+      if (GIT_UPDATE_PROTECTED_NAMES.has(name) && !relBase) continue;
+      if (name === '.git' || name === 'node_modules' || name === '.wwebjs_auth' || name === '.wwebjs_cache') continue;
+      const srcPath = path.join(srcDir, name);
+      const destPath = path.join(destDir, name);
+      const rel = relBase ? `${relBase}/${name}` : name;
+      if (!destPath.startsWith(path.resolve(destDir) + path.sep)) continue;
+      if (entry.isDirectory()) {
+        fs.mkdirSync(destPath, { recursive: true });
+        copied += copyUpdatedRepoFiles(srcPath, destPath, rel);
+      } else if (entry.isFile()) {
+        fs.copyFileSync(srcPath, destPath);
+        if (name.endsWith('.sh') || name.endsWith('.command')) {
+          try {
+            fs.chmodSync(destPath, 0o755);
+          } catch {
+            // ignore chmod errors on Windows
+          }
+        }
+        copied += 1;
+      }
+    }
+    return copied;
+  }
+
+  app.post('/api/system/git-update', (req, res) => {
+    if (!isSameOriginRequest(req)) {
+      res.status(403).json({
+        ok: false,
+        status: 'error',
+        message: 'Permintaan lintas domain tidak diizinkan.',
+      });
+      return;
+    }
+    if (npmUpdateState.running) {
+      res.status(409).json({
+        ok: false,
+        ...getMaintenanceSnapshot(),
+        message: 'Proses maintenance server sedang berjalan...',
+      });
+      return;
+    }
+
+    npmUpdateState.running = true;
+    npmUpdateState.task = 'git_update';
+    npmUpdateState.status = 'running';
+    npmUpdateState.message = 'Mengunduh pembaruan terbaru dari GitHub...';
+    npmUpdateState.output = `$ git update -> ${GITHUB_REPO_URL}\n`;
+    npmUpdateState.startedAt = Date.now();
+    npmUpdateState.finishedAt = null;
+    npmUpdateState.exitCode = null;
+    emitNpmUpdateStatus();
+    console.log(`\n[GIT UPDATE] Memperbarui dari ${GITHUB_REPO_URL}`);
+
+    let settled = false;
+    let activeChild: ReturnType<typeof spawn> | null = null;
+    const timeoutHandle = setTimeout(() => {
+      try {
+        activeChild?.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
+      appendNpmOutput('\n[TIMEOUT] Update versi dari GitHub melebihi batas waktu 5 menit.\n');
+      finalize('error', null, 'Update versi dari GitHub melebihi batas waktu (5 menit).');
+    }, NPM_UPDATE_TIMEOUT_MS);
+
+    const finalize = (status: 'done' | 'error', exitCode: number | null, message: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutHandle);
+      npmUpdateState.running = false;
+      npmUpdateState.task = 'git_update';
+      npmUpdateState.status = status;
+      npmUpdateState.exitCode = exitCode;
+      npmUpdateState.finishedAt = Date.now();
+      npmUpdateState.message = message;
+      console.log(`[GIT UPDATE] ${message}`);
+      emitNpmUpdateStatus();
+      res.json({
+        ok: status === 'done',
+        ...getMaintenanceSnapshot(),
+      });
+    };
+
+    const runGitCmd = (cwd: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> =>
+      new Promise((resolve, reject) => {
+        try {
+          const child = spawn('git', args, {
+            cwd,
+            shell: false,
+            env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+            stdio: ['ignore', 'pipe', 'pipe'],
+          });
+          activeChild = child;
+          let stdout = '';
+          let stderr = '';
+          child.stdout?.on('data', (chunk: Buffer | string) => {
+            const text = String(chunk || '');
+            stdout += text;
+            appendNpmOutput(text);
+            emitNpmUpdateStatus();
+          });
+          child.stderr?.on('data', (chunk: Buffer | string) => {
+            const text = String(chunk || '');
+            stderr += text;
+            appendNpmOutput(text);
+            emitNpmUpdateStatus();
+          });
+          child.on('error', (err: Error) => reject(err));
+          child.on('close', (code: number | null) => {
+            activeChild = null;
+            resolve({ code: code ?? 1, stdout, stderr });
+          });
+        } catch (err) {
+          reject(err);
+        }
+      });
+
+    (async () => {
+      const hasGitDir = fs.existsSync(path.join(__dirname, '.git'));
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wantap-git-'));
+      try {
+        if (hasGitDir) {
+          appendNpmOutput('[INFO] Repositori Git terdeteksi. Memeriksa pembaruan terbaru...\n');
+          emitNpmUpdateStatus();
+          const remoteCheck = await runGitCmd(__dirname, ['remote', 'get-url', 'origin']).catch(() => ({ code: 1, stdout: '', stderr: '' }));
+          if (remoteCheck.code !== 0) {
+            await runGitCmd(__dirname, ['remote', 'add', 'origin', GITHUB_REPO_URL]);
+          } else if (!remoteCheck.stdout.trim().includes('donny2806/Whatsapp-tool')) {
+            await runGitCmd(__dirname, ['remote', 'set-url', 'origin', GITHUB_REPO_URL]);
+          }
+
+          const fetchRes = await runGitCmd(__dirname, ['fetch', 'origin', '--prune']);
+          if (fetchRes.code !== 0) {
+            finalize('error', fetchRes.code, 'Gagal menghubungi repository GitHub (pastikan git & internet aktif).');
+            return;
+          }
+
+          let targetBranch = 'main';
+          const mainCheck = await runGitCmd(__dirname, ['rev-parse', '--verify', 'origin/main']);
+          if (mainCheck.code !== 0) {
+            const masterCheck = await runGitCmd(__dirname, ['rev-parse', '--verify', 'origin/master']);
+            if (masterCheck.code === 0) targetBranch = 'master';
+          }
+
+          const pullRes = await runGitCmd(__dirname, ['pull', '--ff-only', 'origin', targetBranch]);
+          if (pullRes.code !== 0) {
+            appendNpmOutput('\n[INFO] Ada perubahan lokal. Mencoba unduh bersih tanpa menyentuh file sesi/.env...\n');
+            const cloneRes = await runGitCmd(tempDir, ['clone', '--depth', '1', GITHUB_REPO_URL, 'repo']);
+            if (cloneRes.code !== 0) {
+              finalize('error', cloneRes.code, 'Gagal menarik update terbaru dari GitHub.');
+              return;
+            }
+            const copied = copyUpdatedRepoFiles(path.join(tempDir, 'repo'), __dirname);
+            appendNpmOutput(`\n[OK] ${copied} file terbaru berhasil disalin (file sesi & .env tetap aman).\n`);
+          }
+          const logRes = await runGitCmd(__dirname, ['log', '-1', '--oneline']);
+          const latestCommit = logRes.stdout.trim();
+          finalize(
+            'done',
+            0,
+            latestCommit
+              ? `Versi terbaru berhasil diperbarui (${latestCommit}). Jalankan npm run build / restart bila perlu.`
+              : 'Versi terbaru dari GitHub berhasil diperbarui.',
+          );
+          return;
+        }
+
+        appendNpmOutput('[INFO] Folder bukan repositori .git. Mengunduh versi terbaru dari GitHub ke folder sementara...\n');
+        emitNpmUpdateStatus();
+        const cloneRes = await runGitCmd(tempDir, ['clone', '--depth', '1', GITHUB_REPO_URL, 'repo']);
+        if (cloneRes.code !== 0) {
+          finalize('error', cloneRes.code, 'Gagal mengunduh versi terbaru dari GitHub (pastikan git & koneksi internet aktif).');
+          return;
+        }
+        const repoDir = path.join(tempDir, 'repo');
+        const copied = copyUpdatedRepoFiles(repoDir, __dirname);
+        const logRes = await runGitCmd(repoDir, ['log', '-1', '--oneline']).catch(() => ({ code: 1, stdout: '', stderr: '' }));
+        const latestCommit = logRes.stdout.trim();
+        appendNpmOutput(`\n[OK] ${copied} file proyek berhasil diperbarui (data sesi, .env, & node_modules tetap aman).\n`);
+        finalize(
+          'done',
+          0,
+          latestCommit
+            ? `Berhasil memperbarui ${copied} file ke versi terbaru (${latestCommit}).`
+            : `Berhasil memperbarui ${copied} file dari GitHub.`,
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        appendNpmOutput(`\n[ERROR] ${msg}\n`);
+        finalize('error', null, `Gagal memperbarui dari GitHub: ${msg}`);
+      } finally {
+        try {
+          fs.rmSync(tempDir, { recursive: true, force: true });
+        } catch {
+          // ignore cleanup error
+        }
+      }
+    })();
   });
 
   app.get('/get-qr', (_req, res) => {
@@ -10220,6 +10441,548 @@ async function startServer() {
           calls: recentCallLogs,
           error: `Gagal memuat log panggilan: ${msg}`,
         });
+      }
+    });
+
+    // --- Contacts, Save Contact, Create Group, & Stories / Status ---
+    const customContactsFilePath = path.join(__dirname, 'data', 'custom-contacts.json');
+    interface CustomSavedContact {
+      id: string;
+      jid: string;
+      number: string;
+      name: string;
+      createdAt: number;
+    }
+    const readCustomContactsStore = (): Record<string, CustomSavedContact[]> => {
+      try {
+        if (!fs.existsSync(customContactsFilePath)) return {};
+        const parsed = JSON.parse(fs.readFileSync(customContactsFilePath, 'utf-8'));
+        return parsed && typeof parsed === 'object' ? (parsed as Record<string, CustomSavedContact[]>) : {};
+      } catch {
+        return {};
+      }
+    };
+    const writeCustomContactsStore = (store: Record<string, CustomSavedContact[]>) => {
+      try {
+        fs.mkdirSync(path.dirname(customContactsFilePath), { recursive: true });
+        fs.writeFileSync(customContactsFilePath, JSON.stringify(store, null, 2), 'utf-8');
+      } catch (err) {
+        console.warn('[CONTACTS] Gagal menyimpan custom-contacts.json:', err);
+      }
+    };
+
+    socket.on('inbox_get_contacts', async () => {
+      if (!engineAvailable) {
+        socket.emit('inbox_contacts', { contacts: [], error: ENGINE_UNAVAILABLE_MSG });
+        return;
+      }
+      if (!client || !isClientReady) {
+        socket.emit('inbox_contacts', { contacts: [], error: 'Klien WhatsApp belum siap.' });
+        return;
+      }
+      try {
+        const savedRes = await fetchSavedPhoneContacts(activeSessionId);
+        const store = readCustomContactsStore();
+        const customList = Array.isArray(store[activeSessionId]) ? store[activeSessionId] : [];
+        const byDigits = new Map<
+          string,
+          { id: string; jid: string; name: string; phoneDigits: string; profilePicUrl: string | null; isCustom?: boolean }
+        >();
+
+        for (const c of customList) {
+          const digits = String(c.number || '').replace(/[^0-9]/g, '');
+          if (digits.length < 8) continue;
+          byDigits.set(digits, {
+            id: c.jid || `${digits}@c.us`,
+            jid: c.jid || `${digits}@c.us`,
+            name: String(c.name || `+${digits}`).trim(),
+            phoneDigits: digits,
+            profilePicUrl: null,
+            isCustom: true,
+          });
+        }
+        for (const c of savedRes.contacts || []) {
+          const digits = String(c.number || '').replace(/[^0-9]/g, '');
+          if (digits.length < 8) continue;
+          if (!byDigits.has(digits)) {
+            byDigits.set(digits, {
+              id: `${digits}@c.us`,
+              jid: `${digits}@c.us`,
+              name: String(c.name || `+${digits}`).trim(),
+              phoneDigits: digits,
+              profilePicUrl: null,
+            });
+          } else if (!byDigits.get(digits)?.name && c.name) {
+            const existing = byDigits.get(digits)!;
+            existing.name = c.name;
+          }
+        }
+
+        const list = Array.from(byDigits.values()).sort((a, b) =>
+          (a.name || a.phoneDigits).localeCompare(b.name || b.phoneDigits, 'id', { sensitivity: 'base' }),
+        );
+
+        // Enrich foto profil secara cepat untuk 30 kontak teratas
+        const topSlice = list.slice(0, 30);
+        await Promise.all(
+          topSlice.map(async (item) => {
+            try {
+              const pic = await withTimeout(getCachedProfilePicUrl(item.jid, item.phoneDigits), 3000, 'contactPic');
+              if (pic) item.profilePicUrl = pic;
+            } catch {
+              // skip photo error
+            }
+          }),
+        );
+
+        socket.emit('inbox_contacts', { contacts: list });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        socket.emit('inbox_contacts', { contacts: [], error: `Gagal memuat daftar kontak: ${msg}` });
+      }
+    });
+
+    socket.on('inbox_save_contact', async (payload: { phoneNumber?: unknown; name?: unknown } = {}) => {
+      if (!engineAvailable) {
+        socket.emit('inbox_save_contact_result', { ok: false, error: ENGINE_UNAVAILABLE_MSG });
+        return;
+      }
+      const rawPhone = typeof payload.phoneNumber === 'string' ? payload.phoneNumber.trim() : '';
+      const rawName = typeof payload.name === 'string' ? payload.name.trim().slice(0, 60) : '';
+      const digits = cleanAndFormatNumber(rawPhone);
+      if (!digits || digits.length < 8 || digits.length > 15) {
+        socket.emit('inbox_save_contact_result', { ok: false, error: 'Nomor telepon tidak valid (8–15 digit).' });
+        return;
+      }
+      if (!rawName) {
+        socket.emit('inbox_save_contact_result', { ok: false, error: 'Nama kontak wajib diisi.' });
+        return;
+      }
+
+      let jid = `${digits}@c.us`;
+      let syncedToPhone = false;
+      if (client && isClientReady) {
+        try {
+          if (typeof client.getNumberId === 'function') {
+            const wid = await withTimeout(client.getNumberId(digits), 6000, 'saveContact.getNumberId');
+            if (wid && wid._serialized) jid = wid._serialized;
+          }
+        } catch {
+          // keep fallback jid
+        }
+        try {
+          if (typeof client.saveOrEditAddressbookContact === 'function') {
+            const parts = rawName.split(/\s+/);
+            const firstName = parts[0] || rawName;
+            const lastName = parts.slice(1).join(' ');
+            await withTimeout(
+              client.saveOrEditAddressbookContact(digits, firstName, lastName, true),
+              8000,
+              'saveOrEditAddressbookContact',
+            );
+            syncedToPhone = true;
+          }
+        } catch (err) {
+          console.warn('[CONTACTS] Sinkronisasi buku alamat WhatsApp dilewati:', err instanceof Error ? err.message : err);
+        }
+      }
+
+      const store = readCustomContactsStore();
+      const current = Array.isArray(store[activeSessionId]) ? store[activeSessionId] : [];
+      const filtered = current.filter((c) => c.number !== digits);
+      const entry: CustomSavedContact = {
+        id: jid,
+        jid,
+        number: digits,
+        name: rawName,
+        createdAt: Date.now(),
+      };
+      store[activeSessionId] = [entry, ...filtered];
+      writeCustomContactsStore(store);
+
+      socket.emit('inbox_save_contact_result', {
+        ok: true,
+        syncedToPhone,
+        contact: {
+          id: jid,
+          jid,
+          name: rawName,
+          phoneDigits: digits,
+          profilePicUrl: null,
+          isCustom: true,
+        },
+      });
+    });
+
+    socket.on('inbox_create_group', async (payload: { title?: unknown; participants?: unknown } = {}) => {
+      if (!engineAvailable) {
+        socket.emit('inbox_create_group_result', { ok: false, error: ENGINE_UNAVAILABLE_MSG });
+        return;
+      }
+      if (!client || !isClientReady) {
+        socket.emit('inbox_create_group_result', { ok: false, error: 'Klien WhatsApp belum siap.' });
+        return;
+      }
+      const title = typeof payload.title === 'string' ? payload.title.trim().slice(0, 100) : '';
+      const rawParticipants = Array.isArray(payload.participants) ? payload.participants : [];
+      if (!title) {
+        socket.emit('inbox_create_group_result', { ok: false, error: 'Nama grup wajib diisi.' });
+        return;
+      }
+
+      const uniqueDigits = new Set<string>();
+      for (const item of rawParticipants) {
+        const s = typeof item === 'string' ? item.trim() : '';
+        if (!s) continue;
+        const clean = s.includes('@') ? s.split('@')[0].replace(/[^0-9]/g, '') : cleanAndFormatNumber(s);
+        if (clean.length >= 8 && clean.length <= 15) uniqueDigits.add(clean);
+        if (uniqueDigits.size >= 256) break;
+      }
+      if (uniqueDigits.size === 0) {
+        socket.emit('inbox_create_group_result', { ok: false, error: 'Pilih minimal 1 kontak / nomor peserta yang valid.' });
+        return;
+      }
+
+      const participantJids: string[] = [];
+      for (const d of uniqueDigits) {
+        let jid = `${d}@c.us`;
+        if (typeof client.getNumberId === 'function') {
+          try {
+            const wid = await withTimeout(client.getNumberId(d), 4000, 'createGroup.getNumberId');
+            if (wid && wid._serialized) jid = wid._serialized;
+          } catch {
+            // fallback jid
+          }
+        }
+        participantJids.push(jid);
+      }
+
+      try {
+        if (typeof client.createGroup !== 'function') {
+          socket.emit('inbox_create_group_result', {
+            ok: false,
+            error: 'Versi whatsapp-web.js ini belum mendukung pembuatan grup otomatis.',
+          });
+          return;
+        }
+        const created = (await withTimeout(
+          client.createGroup(title, participantJids),
+          20000,
+          'createGroup',
+        )) as { gid?: { _serialized?: string } | string; title?: string; missingParticipants?: Record<string, unknown> } | string;
+
+        const groupId =
+          typeof created === 'string'
+            ? created
+            : typeof created?.gid === 'string'
+              ? created.gid
+              : String(created?.gid?._serialized || '');
+
+        socket.emit('inbox_create_group_result', {
+          ok: true,
+          groupId,
+          title: (typeof created === 'object' && created?.title) || title,
+          participantCount: participantJids.length,
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        socket.emit('inbox_create_group_result', { ok: false, error: `Gagal membuat grup: ${msg}` });
+      }
+    });
+
+    socket.on('inbox_get_stories', async () => {
+      if (!engineAvailable) {
+        socket.emit('inbox_stories', { stories: [], error: ENGINE_UNAVAILABLE_MSG });
+        return;
+      }
+      if (!client || !isClientReady) {
+        socket.emit('inbox_stories', { stories: [], error: 'Klien WhatsApp belum siap.' });
+        return;
+      }
+      try {
+        const rawGroups: Array<{
+          authorId: string;
+          name: string;
+          phoneDigits: string;
+          profilePicUrl: string | null;
+          hasUnviewed: boolean;
+          latestTimestamp: number;
+          items: Array<{
+            id: string;
+            type: string;
+            body: string;
+            caption: string;
+            backgroundColor: string;
+            timestamp: number;
+            isFromMe: boolean;
+            hasMedia: boolean;
+            viewed: boolean;
+            mimetype: string;
+          }>;
+        }> = [];
+
+        if (client.pupPage && !isPupPageDetached(client)) {
+          const evaluated = await withTimeout(
+            client.pupPage.evaluate(() => {
+              const w = window as unknown as {
+                Store?: Record<string, Record<string, unknown> | undefined>;
+                require?: (name: string) => Record<string, unknown> | undefined;
+              };
+              const safeReq = (mod: string): Record<string, unknown> | null => {
+                try {
+                  return typeof w.require === 'function' ? ((w.require(mod) as Record<string, unknown>) || null) : null;
+                } catch {
+                  return null;
+                }
+              };
+              const statusColl =
+                (w.Store?.StatusV3 as Record<string, unknown> | undefined) ||
+                (w.Store?.Status as Record<string, unknown> | undefined) ||
+                (safeReq('WAWebStatusCollection')?.StatusV3Collection as Record<string, unknown> | undefined) ||
+                (safeReq('WAWebStatusCollection')?.StatusCollection as Record<string, unknown> | undefined) ||
+                null;
+
+              const models: Array<Record<string, unknown>> = [];
+              if (statusColl) {
+                const rawModels =
+                  typeof statusColl.getModelsArray === 'function'
+                    ? (statusColl.getModelsArray as () => Array<Record<string, unknown>>)()
+                    : Array.isArray(statusColl.models)
+                      ? (statusColl.models as Array<Record<string, unknown>>)
+                      : [];
+                models.push(...rawModels);
+              }
+
+              const out: Array<{
+                authorId: string;
+                name: string;
+                phoneDigits: string;
+                hasUnviewed: boolean;
+                latestTimestamp: number;
+                items: Array<{
+                  id: string;
+                  type: string;
+                  body: string;
+                  caption: string;
+                  backgroundColor: string;
+                  timestamp: number;
+                  isFromMe: boolean;
+                  hasMedia: boolean;
+                  viewed: boolean;
+                  mimetype: string;
+                }>;
+              }> = [];
+
+              for (const entry of models) {
+                const authorRaw =
+                  typeof entry.id === 'string'
+                    ? entry.id
+                    : String((entry.id as { _serialized?: string } | undefined)?._serialized || '');
+                if (!authorRaw || authorRaw === 'status@broadcast') continue;
+                const contactObj = (entry.contact || null) as {
+                  name?: string;
+                  pushname?: string;
+                  shortName?: string;
+                  formattedName?: string;
+                } | null;
+                const name = String(
+                  contactObj?.name || contactObj?.shortName || contactObj?.pushname || contactObj?.formattedName || '',
+                ).trim();
+                const msgsObj = entry.msgs as {
+                  getModelsArray?: () => Array<Record<string, unknown>>;
+                  models?: Array<Record<string, unknown>>;
+                } | undefined;
+                const msgList =
+                  msgsObj && typeof msgsObj.getModelsArray === 'function'
+                    ? msgsObj.getModelsArray()
+                    : Array.isArray(msgsObj?.models)
+                      ? msgsObj.models
+                      : [];
+                if (!msgList.length) continue;
+
+                const items: Array<{
+                  id: string;
+                  type: string;
+                  body: string;
+                  caption: string;
+                  backgroundColor: string;
+                  timestamp: number;
+                  isFromMe: boolean;
+                  hasMedia: boolean;
+                  viewed: boolean;
+                  mimetype: string;
+                }> = [];
+
+                for (const m of msgList.slice(-20)) {
+                  const idRaw =
+                    typeof m.id === 'string'
+                      ? m.id
+                      : String((m.id as { _serialized?: string } | undefined)?._serialized || '');
+                  if (!idRaw) continue;
+                  const type = String(m.type || 'chat');
+                  const bgNum = typeof m.backgroundColor === 'number' ? m.backgroundColor : null;
+                  const bgHex =
+                    bgNum !== null
+                      ? `#${(bgNum & 0xffffff).toString(16).padStart(6, '0')}`
+                      : typeof m.backgroundColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(m.backgroundColor)
+                        ? m.backgroundColor
+                        : '#075e54';
+                  const hasMedia = type === 'image' || type === 'video' || Boolean(m.isMedia);
+                  items.push({
+                    id: idRaw,
+                    type,
+                    body: typeof m.body === 'string' ? m.body : '',
+                    caption: typeof m.caption === 'string' ? m.caption : '',
+                    backgroundColor: bgHex,
+                    timestamp: Number(m.t || m.timestamp || 0),
+                    isFromMe: Boolean(m.id && (m.id as { fromMe?: boolean }).fromMe),
+                    hasMedia,
+                    viewed: Boolean(m.viewed || m.isViewed),
+                    mimetype: typeof m.mimetype === 'string' ? m.mimetype : '',
+                  });
+                }
+                if (!items.length) continue;
+                items.sort((a, b) => a.timestamp - b.timestamp);
+                const phoneDigits = authorRaw.endsWith('@c.us') ? authorRaw.split('@')[0].replace(/[^0-9]/g, '') : '';
+                out.push({
+                  authorId: authorRaw,
+                  name: name || (phoneDigits ? `+${phoneDigits}` : 'Kontak'),
+                  phoneDigits,
+                  hasUnviewed: items.some((it) => !it.viewed && !it.isFromMe),
+                  latestTimestamp: items[items.length - 1]?.timestamp || 0,
+                  items,
+                });
+              }
+              return out;
+            }),
+            12000,
+            'getStories',
+          ).catch(() => []);
+
+          for (const g of evaluated) {
+            rawGroups.push({
+              ...g,
+              profilePicUrl: null,
+            });
+          }
+        }
+
+        // Fallback via status@broadcast chat if Store.StatusV3 returned empty
+        if (rawGroups.length === 0 && typeof client.getChatById === 'function') {
+          try {
+            const statusChat = await withTimeout(client.getChatById('status@broadcast'), 8000, 'statusChat');
+            if (statusChat && typeof statusChat.fetchMessages === 'function') {
+              const msgs = await withTimeout(statusChat.fetchMessages({ limit: 40 }), 8000, 'statusMessages');
+              const map = new Map<string, (typeof rawGroups)[number]>();
+              for (const m of msgs) {
+                const authorId = String((m as unknown as { author?: string }).author || m.from || '');
+                if (!authorId || authorId === 'status@broadcast') continue;
+                const phoneDigits = authorId.endsWith('@c.us') ? authorId.split('@')[0].replace(/[^0-9]/g, '') : '';
+                let g = map.get(authorId);
+                if (!g) {
+                  g = {
+                    authorId,
+                    name: phoneDigits ? `+${phoneDigits}` : 'Kontak',
+                    phoneDigits,
+                    profilePicUrl: null,
+                    hasUnviewed: true,
+                    latestTimestamp: 0,
+                    items: [],
+                  };
+                  map.set(authorId, g);
+                }
+                const ts = Number(m.timestamp || 0);
+                g.items.push({
+                  id: String(m.id?._serialized || ''),
+                  type: String(m.type || 'chat'),
+                  body: typeof m.body === 'string' ? m.body : '',
+                  caption: '',
+                  backgroundColor: '#075e54',
+                  timestamp: ts,
+                  isFromMe: Boolean(m.fromMe),
+                  hasMedia: Boolean(m.hasMedia || m.type === 'image' || m.type === 'video'),
+                  viewed: false,
+                  mimetype: '',
+                });
+                g.latestTimestamp = Math.max(g.latestTimestamp, ts);
+              }
+              rawGroups.push(...map.values());
+            }
+          } catch {
+            // status@broadcast unavailable
+          }
+        }
+
+        // Resolve @lid phone digits & profile pics
+        await resolveLidPhonesBatch(rawGroups.map((g) => g.authorId)).catch(() => new Map());
+        await Promise.all(
+          rawGroups.slice(0, 25).map(async (g) => {
+            if (!g.phoneDigits && g.authorId.endsWith('@lid')) {
+              const cached = lidPhoneCache.get(g.authorId)?.digits;
+              if (cached) g.phoneDigits = cached;
+            }
+            if ((g.name === 'Kontak' || !g.name) && g.phoneDigits) g.name = `+${g.phoneDigits}`;
+            try {
+              const pic = await withTimeout(getCachedProfilePicUrl(g.authorId, g.phoneDigits), 3000, 'storyPic');
+              if (pic) g.profilePicUrl = pic;
+            } catch {
+              // ignore
+            }
+          }),
+        );
+
+        rawGroups.sort((a, b) => {
+          if (a.hasUnviewed !== b.hasUnviewed) return a.hasUnviewed ? -1 : 1;
+          return b.latestTimestamp - a.latestTimestamp;
+        });
+
+        socket.emit('inbox_stories', { stories: rawGroups });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        socket.emit('inbox_stories', { stories: [], error: `Gagal memuat status/story: ${msg}` });
+      }
+    });
+
+    socket.on('inbox_get_story_media', async (payload: { storyId?: unknown } = {}) => {
+      const storyId = typeof payload.storyId === 'string' ? payload.storyId : '';
+      if (!engineAvailable || !client || !isClientReady || !storyId) {
+        socket.emit('inbox_story_media', { storyId, error: 'Story belum siap dimuat.' });
+        return;
+      }
+      try {
+        let targetMsg: WhatsAppMessage | null = null;
+        if (typeof client.getMessageById === 'function') {
+          targetMsg = (await withTimeout(client.getMessageById(storyId), 8000, 'story.getMessageById').catch(() => null)) || null;
+        }
+        if (!targetMsg && typeof client.getChatById === 'function') {
+          const statusChat = await withTimeout(client.getChatById('status@broadcast'), 8000, 'story.statusChat').catch(() => null);
+          if (statusChat && typeof statusChat.fetchMessages === 'function') {
+            const list = await withTimeout(statusChat.fetchMessages({ limit: 80 }), 8000, 'story.fetchMessages').catch(() => []);
+            targetMsg = list.find((m) => m.id?._serialized === storyId) || null;
+          }
+        }
+        if (!targetMsg || typeof targetMsg.downloadMedia !== 'function') {
+          socket.emit('inbox_story_media', { storyId, error: 'Media status tidak tersedia atau sudah kedaluwarsa.' });
+          return;
+        }
+        const media = await withTimeout(targetMsg.downloadMedia(), 30000, 'story.downloadMedia');
+        if (!media || !media.data) {
+          socket.emit('inbox_story_media', { storyId, error: 'Media status kosong.' });
+          return;
+        }
+        const mime = String(media.mimetype || 'image/jpeg').split(';')[0].trim().toLowerCase();
+        if (!mime.startsWith('image/') && !mime.startsWith('video/')) {
+          socket.emit('inbox_story_media', { storyId, error: 'Format media status tidak didukung.' });
+          return;
+        }
+        socket.emit('inbox_story_media', {
+          storyId,
+          mimetype: mime,
+          dataUrl: `data:${mime};base64,${media.data}`,
+        });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        socket.emit('inbox_story_media', { storyId, error: `Gagal memuat media status: ${msg}` });
       }
     });
 

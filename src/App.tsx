@@ -349,6 +349,38 @@ interface InboxCallLogEntry {
   durationSec: number;
 }
 
+interface InboxContact {
+  id: string;
+  jid: string;
+  name: string;
+  phoneDigits: string;
+  profilePicUrl: string | null;
+  isCustom?: boolean;
+}
+
+interface InboxStoryItem {
+  id: string;
+  type: string;
+  body: string;
+  caption: string;
+  backgroundColor: string;
+  timestamp: number;
+  isFromMe: boolean;
+  hasMedia: boolean;
+  viewed: boolean;
+  mimetype: string;
+}
+
+interface InboxStoryGroup {
+  authorId: string;
+  name: string;
+  phoneDigits: string;
+  profilePicUrl: string | null;
+  hasUnviewed: boolean;
+  latestTimestamp: number;
+  items: InboxStoryItem[];
+}
+
 type AttachmentKind = 'image' | 'video' | 'audio' | 'voice' | 'document';
 
 interface MessageAckMeta {
@@ -846,7 +878,7 @@ export default function App() {
   const [inboxFabPhone, setInboxFabPhone] = useState('');
   const [npmUpdateState, setNpmUpdateState] = useState<{
     running: boolean;
-    task: 'update' | 'setup' | 'install_legacy' | 'build' | null;
+    task: 'update' | 'setup' | 'install_legacy' | 'build' | 'git_update' | null;
     status: 'idle' | 'running' | 'done' | 'error';
     message: string;
     output: string;
@@ -948,7 +980,7 @@ export default function App() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data: {
         running?: boolean;
-        task?: 'update' | 'setup' | 'install_legacy' | 'build' | null;
+        task?: 'update' | 'setup' | 'install_legacy' | 'build' | 'git_update' | null;
         status?: 'idle' | 'running' | 'done' | 'error';
         message?: string;
         output?: string;
@@ -1370,9 +1402,32 @@ export default function App() {
     }
   }, [inboxError, pushToast]);
   const [inboxSearchQuery, setInboxSearchQuery] = useState('');
-  const [inboxFilter, setInboxFilter] = useState<'all' | 'unread' | 'groups' | 'calls'>('all');
+  const [inboxFilter, setInboxFilter] = useState<'all' | 'unread' | 'groups' | 'calls' | 'stories'>('all');
   const [inboxCalls, setInboxCalls] = useState<InboxCallLogEntry[]>([]);
   const [inboxLoadingCalls, setInboxLoadingCalls] = useState(false);
+  const [inboxFabTab, setInboxFabTab] = useState<'contacts' | 'add' | 'group'>('contacts');
+  const [inboxContacts, setInboxContacts] = useState<InboxContact[]>([]);
+  const [inboxLoadingContacts, setInboxLoadingContacts] = useState(false);
+  const [inboxContactSearch, setInboxContactSearch] = useState('');
+  const [inboxContactsError, setInboxContactsError] = useState('');
+  const [newContactName, setNewContactName] = useState('');
+  const [newContactPhone, setNewContactPhone] = useState('');
+  const [savingContact, setSavingContact] = useState(false);
+  const [saveContactMsg, setSaveContactMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const saveAndChatAfterRef = useRef(false);
+  const [newGroupTitle, setNewGroupTitle] = useState('');
+  const [newGroupSelectedPhones, setNewGroupSelectedPhones] = useState<string[]>([]);
+  const [newGroupManualPhone, setNewGroupManualPhone] = useState('');
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [createGroupMsg, setCreateGroupMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [inboxStories, setInboxStories] = useState<InboxStoryGroup[]>([]);
+  const [inboxLoadingStories, setInboxLoadingStories] = useState(false);
+  const [inboxStoriesError, setInboxStoriesError] = useState('');
+  const [activeStoryGroupIdx, setActiveStoryGroupIdx] = useState<number | null>(null);
+  const [activeStoryItemIdx, setActiveStoryItemIdx] = useState(0);
+  const [storyMediaCache, setStoryMediaCache] = useState<
+    Record<string, { loading: boolean; dataUrl?: string; mimetype?: string; error?: string }>
+  >({});
   const [inboxOpenPhone, setInboxOpenPhone] = useState('');
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [activeChatInfo, setActiveChatInfo] = useState<InboxChat | null>(null);
@@ -1972,7 +2027,7 @@ export default function App() {
       'npm_update_status',
       (data: {
         running?: boolean;
-        task?: 'update' | 'setup' | 'install_legacy' | 'build' | null;
+        task?: 'update' | 'setup' | 'install_legacy' | 'build' | 'git_update' | null;
         status?: 'idle' | 'running' | 'done' | 'error';
         message?: string;
         output?: string;
@@ -1992,7 +2047,9 @@ export default function App() {
               ? 'Install Modul'
               : task === 'build'
                 ? 'npm run build'
-                : 'Update NPM';
+                : task === 'git_update'
+                  ? 'Update Versi'
+                  : 'Update NPM';
         if (npmUpdatePrevRunningRef.current && !running) {
           if (status === 'done') {
             pushToast('success', message || t.npmUpdateSuccess, toastTitle);
@@ -2786,6 +2843,120 @@ export default function App() {
           }))
         : [];
       setInboxCalls(list);
+    });
+
+    socket.on('inbox_contacts', (data: { contacts?: InboxContact[]; error?: string }) => {
+      setInboxLoadingContacts(false);
+      if (data?.error) {
+        setInboxContactsError(data.error);
+        return;
+      }
+      setInboxContactsError('');
+      const list = Array.isArray(data?.contacts)
+        ? data.contacts.map((c) => ({
+            ...c,
+            profilePicUrl: getSafeExternalUrl(c.profilePicUrl),
+          }))
+        : [];
+      setInboxContacts(list);
+    });
+
+    socket.on(
+      'inbox_save_contact_result',
+      (data: { ok?: boolean; syncedToPhone?: boolean; contact?: InboxContact; error?: string }) => {
+        setSavingContact(false);
+        if (!data?.ok || !data?.contact) {
+          const msg = data?.error || 'Gagal menyimpan kontak.';
+          setSaveContactMsg({ ok: false, text: msg });
+          pushToast('error', msg, 'Kontak');
+          saveAndChatAfterRef.current = false;
+          return;
+        }
+        const saved = data.contact;
+        setInboxContacts((prev) => {
+          const filtered = prev.filter((c) => c.phoneDigits !== saved.phoneDigits);
+          return [saved, ...filtered].sort((a, b) =>
+            (a.name || a.phoneDigits).localeCompare(b.name || b.phoneDigits, 'id', { sensitivity: 'base' }),
+          );
+        });
+        const okText = data.syncedToPhone
+          ? `Kontak "${saved.name}" tersimpan & tersinkron ke WhatsApp!`
+          : `Kontak "${saved.name}" tersimpan di daftar kontak lokal.`;
+        setSaveContactMsg({ ok: true, text: okText });
+        pushToast('success', okText, 'Kontak Disimpan');
+        setNewContactName('');
+        setNewContactPhone('');
+        if (saveAndChatAfterRef.current) {
+          saveAndChatAfterRef.current = false;
+          setShowInboxFabPopover(false);
+          setInboxError('');
+          setInboxLoadingMessages(true);
+          setMobileShowChatPanel(true);
+          skipAutoScrollRef.current = false;
+          socket.emit('inbox_open_chat_by_phone', { phoneNumber: saved.phoneDigits });
+        }
+      },
+    );
+
+    socket.on(
+      'inbox_create_group_result',
+      (data: { ok?: boolean; groupId?: string; title?: string; participantCount?: number; error?: string }) => {
+        setCreatingGroup(false);
+        if (!data?.ok) {
+          const msg = data?.error || 'Gagal membuat grup baru.';
+          setCreateGroupMsg({ ok: false, text: msg });
+          pushToast('error', msg, 'Buat Grup');
+          return;
+        }
+        const okText = `Grup "${data.title || 'Baru'}" berhasil dibuat (${data.participantCount || 1} peserta)!`;
+        setCreateGroupMsg({ ok: true, text: okText });
+        pushToast('success', okText, 'Grup Baru');
+        setNewGroupTitle('');
+        setNewGroupSelectedPhones([]);
+        setNewGroupManualPhone('');
+        socket.emit('inbox_get_chats');
+        if (data.groupId) {
+          setShowInboxFabPopover(false);
+          setActiveChatId(data.groupId);
+          setMobileShowChatPanel(true);
+          setInboxLoadingMessages(true);
+          socket.emit('inbox_get_messages', { chatId: data.groupId, limit: 40 });
+        }
+      },
+    );
+
+    socket.on('inbox_stories', (data: { stories?: InboxStoryGroup[]; error?: string }) => {
+      setInboxLoadingStories(false);
+      if (data?.error) {
+        setInboxStoriesError(data.error);
+        return;
+      }
+      setInboxStoriesError('');
+      const list = Array.isArray(data?.stories)
+        ? data.stories.map((g) => ({
+            ...g,
+            profilePicUrl: getSafeExternalUrl(g.profilePicUrl),
+          }))
+        : [];
+      setInboxStories(list);
+    });
+
+    socket.on('inbox_story_media', (data: { storyId?: string; dataUrl?: string; mimetype?: string; error?: string }) => {
+      const sid = String(data?.storyId || '');
+      if (!sid) return;
+      const safeDataUrl = getSafeMediaDataUrl(data?.dataUrl);
+      const isAllowedStoryMedia = Boolean(safeDataUrl && /^data:(image|video)\//i.test(safeDataUrl));
+      if (data?.error || !safeDataUrl || !isAllowedStoryMedia) {
+        setStoryMediaCache((prev) => ({
+          ...prev,
+          [sid]: { loading: false, error: data?.error || 'Media status tidak tersedia.' },
+        }));
+        return;
+      }
+      setStoryMediaCache((prev) => ({
+        ...prev,
+        [sid]: { loading: false, dataUrl: safeDataUrl, mimetype: data.mimetype },
+      }));
     });
 
     socket.on('inbox_call_log', (data: { call?: InboxCallLogEntry }) => {
@@ -3929,7 +4100,7 @@ export default function App() {
     socketRef.current.emit('inbox_open_chat_by_phone', { phoneNumber: raw });
   };
 
-  const handleRunServerTask = async (task: 'update' | 'setup' | 'install_legacy' | 'build') => {
+  const handleRunServerTask = async (task: 'update' | 'setup' | 'install_legacy' | 'build' | 'git_update') => {
     if (npmUpdateState.running) return;
     const base = (backendUrl || '').replace(/\/+$/, '');
     const endpoint =
@@ -3939,7 +4110,9 @@ export default function App() {
           ? '/api/system/install-legacy'
           : task === 'build'
             ? '/api/system/npm-build'
-            : '/api/system/npm-update';
+            : task === 'git_update'
+              ? '/api/system/git-update'
+              : '/api/system/npm-update';
     const startMsg =
       task === 'setup'
         ? t.setupStartingBtn
@@ -3947,7 +4120,9 @@ export default function App() {
           ? t.installLegacyRunningBtn
           : task === 'build'
             ? t.npmBuildingBtn
-            : t.npmUpdatingBtn;
+            : task === 'git_update'
+              ? t.gitUpdatingBtn
+              : t.npmUpdatingBtn;
     const startCmd =
       task === 'setup'
         ? '$ npm run setup && npm start\n'
@@ -3955,7 +4130,9 @@ export default function App() {
           ? '$ npm install --no-save --legacy-peer-deps whatsapp-web.js qrcode-terminal\n'
           : task === 'build'
             ? '$ npm run build\n'
-            : '$ npm update\n';
+            : task === 'git_update'
+              ? '$ git update -> https://github.com/donny2806/Whatsapp-tool.git\n'
+              : '$ npm update\n';
     const toastTitle =
       task === 'setup'
         ? 'Setup & Start'
@@ -3963,7 +4140,9 @@ export default function App() {
           ? 'Install Modul'
           : task === 'build'
             ? 'npm run build'
-            : 'Update NPM';
+            : task === 'git_update'
+              ? 'Update Versi'
+              : 'Update NPM';
     npmUpdatePrevRunningRef.current = true;
     setNpmUpdateState((prev) => ({
       ...prev,
@@ -3981,7 +4160,7 @@ export default function App() {
       const data = (await res.json()) as {
         ok?: boolean;
         running?: boolean;
-        task?: 'update' | 'setup' | 'install_legacy' | 'build' | null;
+        task?: 'update' | 'setup' | 'install_legacy' | 'build' | 'git_update' | null;
         status?: 'idle' | 'running' | 'done' | 'error';
         message?: string;
         output?: string;
@@ -6606,6 +6785,30 @@ export default function App() {
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
+                          onClick={() => {
+                            setInboxFilter('stories');
+                            if (isSocketConnected && isWhatsAppReady && socketRef.current) {
+                              setInboxLoadingStories(true);
+                              socketRef.current.emit('inbox_get_stories');
+                            }
+                          }}
+                          title={t.inboxStoriesTitle}
+                          className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
+                            inboxFilter === 'stories'
+                              ? 'bg-[#2a3942] text-[#00a884]'
+                              : 'text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]'
+                          }`}
+                        >
+                          <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2">
+                            <path d="M12 3a9 9 0 0 1 7.8 4.5" strokeLinecap="round" />
+                            <path d="M20.9 11a9 9 0 0 1-3.4 8" strokeLinecap="round" />
+                            <path d="M13 20.9a9 9 0 0 1-8.5-3.4" strokeLinecap="round" />
+                            <path d="M3.1 13A9 9 0 0 1 8.5 3.7" strokeLinecap="round" />
+                            <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setShowInboxNewChatBar((v) => !v)}
                           title={t.inboxStartPhoneTitle}
                           className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
@@ -6692,6 +6895,7 @@ export default function App() {
                             { id: 'unread', label: t.inboxFilterUnread },
                             { id: 'groups', label: t.inboxFilterGroups },
                             { id: 'calls', label: t.inboxFilterCalls },
+                            { id: 'stories', label: t.inboxFilterStories },
                           ] as const
                         ).map((tab) => {
                           const active = inboxFilter === tab.id;
@@ -6705,6 +6909,10 @@ export default function App() {
                                   setInboxLoadingCalls(true);
                                   socketRef.current.emit('inbox_get_calls');
                                 }
+                                if (tab.id === 'stories' && isSocketConnected && isWhatsAppReady && socketRef.current) {
+                                  setInboxLoadingStories(true);
+                                  socketRef.current.emit('inbox_get_stories');
+                                }
                               }}
                               className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[12px] font-medium transition ${
                                 active
@@ -6713,6 +6921,7 @@ export default function App() {
                               }`}
                             >
                               {tab.id === 'calls' && <Phone className="h-3 w-3" />}
+                              {tab.id === 'stories' && <span className="h-2 w-2 rounded-full border-2 border-current" />}
                               {tab.label}
                             </button>
                           );
@@ -6729,6 +6938,118 @@ export default function App() {
                             {t.inboxNeedQrPrefix}{' '}
                             <strong className="text-[#e9edef]">{t.navTools}</strong> {t.inboxNeedQrSuffix}
                           </p>
+                        </div>
+                      ) : inboxFilter === 'stories' ? (
+                        <div className="divide-y divide-[#222e35]/70">
+                          <div className="flex items-center justify-between px-4 py-2.5">
+                            <span className="text-[11.5px] font-semibold uppercase tracking-wide text-[#00a884]">
+                              {t.inboxStoriesTitle}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (socketRef.current && isSocketConnected && isWhatsAppReady) {
+                                  setInboxLoadingStories(true);
+                                  socketRef.current.emit('inbox_get_stories');
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#202c33] px-2.5 py-1 text-[11px] text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]"
+                            >
+                              <RefreshCw className={`h-3 w-3 ${inboxLoadingStories ? 'animate-spin' : ''}`} />
+                              <span>{t.inboxRefreshTitle}</span>
+                            </button>
+                          </div>
+                          {inboxLoadingStories && inboxStories.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center gap-2.5 p-8 text-center text-[13px] text-[#8696a0]">
+                              <Loader2 className="h-6 w-6 animate-spin text-[#00a884]" />
+                              <p>{t.inboxStoriesLoading}</p>
+                            </div>
+                          ) : inboxStoriesError && inboxStories.length === 0 ? (
+                            <div className="p-6 text-center text-[12.5px] text-amber-300">{inboxStoriesError}</div>
+                          ) : inboxStories.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center gap-2 p-8 text-center text-[13px] text-[#8696a0]">
+                              <Clock className="h-7 w-7 text-[#8696a0]/60" />
+                              <p>{t.inboxStoriesEmpty}</p>
+                            </div>
+                          ) : (
+                            <>
+                              {(['recent', 'viewed'] as const).map((bucket) => {
+                                const subset = inboxStories
+                                  .map((g, idx) => ({ g, idx }))
+                                  .filter(({ g }) => (bucket === 'recent' ? g.hasUnviewed : !g.hasUnviewed));
+                                if (subset.length === 0) return null;
+                                return (
+                                  <div key={bucket}>
+                                    <div className="px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#8696a0]">
+                                      {bucket === 'recent' ? t.inboxStoryRecent : t.inboxStoryViewed}
+                                    </div>
+                                    {subset.map(({ g, idx }) => {
+                                      const latest = g.items[g.items.length - 1];
+                                      return (
+                                        <button
+                                          key={g.authorId}
+                                          type="button"
+                                          onClick={() => {
+                                            setActiveStoryGroupIdx(idx);
+                                            setActiveStoryItemIdx(0);
+                                            const first = g.items[0];
+                                            if (first?.hasMedia && !storyMediaCache[first.id] && socketRef.current) {
+                                              setStoryMediaCache((prev) => ({ ...prev, [first.id]: { loading: true } }));
+                                              socketRef.current.emit('inbox_get_story_media', { storyId: first.id });
+                                            }
+                                          }}
+                                          className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-[#202c33]"
+                                        >
+                                          <div
+                                            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-[2.5px] ${
+                                              g.hasUnviewed
+                                                ? 'bg-gradient-to-tr from-[#00a884] to-[#25d366]'
+                                                : 'bg-[#54656f]'
+                                            }`}
+                                          >
+                                            <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-full border-2 border-[#111b21] bg-[#2a3942] text-xs font-semibold text-[#e9edef]">
+                                              {g.profilePicUrl ? (
+                                                <img
+                                                  src={g.profilePicUrl}
+                                                  alt={g.name}
+                                                  className="h-full w-full object-cover"
+                                                />
+                                              ) : (
+                                                (g.name || '?').slice(0, 2).toUpperCase()
+                                              )}
+                                            </div>
+                                          </div>
+                                          <div className="min-w-0 flex-1">
+                                            <div className="flex items-center justify-between gap-2">
+                                              <p className="truncate text-[14px] font-medium text-[#e9edef]">{g.name}</p>
+                                              <span className="shrink-0 text-[11px] text-[#8696a0]">
+                                                {g.items.length} story
+                                              </span>
+                                            </div>
+                                            <p className="truncate text-[12px] text-[#8696a0]">
+                                              {latest?.timestamp
+                                                ? new Date(latest.timestamp * 1000).toLocaleTimeString('id-ID', {
+                                                    hour: '2-digit',
+                                                    minute: '2-digit',
+                                                  })
+                                                : ''}{' '}
+                                              {latest?.hasMedia
+                                                ? latest.type === 'video'
+                                                  ? '· Video'
+                                                  : '· Foto'
+                                                : latest?.body
+                                                  ? `· ${latest.body.slice(0, 32)}`
+                                                  : ''}
+                                            </p>
+                                          </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                );
+                              })}
+                            </>
+                          )}
                         </div>
                       ) : inboxFilter === 'calls' ? (
                         inboxLoadingCalls && filteredInboxCalls.length === 0 ? (
@@ -6885,55 +7206,381 @@ export default function App() {
                       )}
                     </div>
 
-                    {/* Floating Chat Balloon (Mulai Chat Baru ala WhatsApp Web Asli) */}
+                    {/* Panel Balon WhatsApp Web: Daftar Kontak, Tambah Kontak, & Buat Grup Baru */}
                     {showInboxFabPopover && (
-                      <div className="absolute bottom-[74px] right-4 z-30 w-[calc(100%-32px)] max-w-[300px] rounded-2xl border border-[#2a3942] bg-[#202c33] p-3.5 shadow-2xl">
-                        <div className="mb-2.5 flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#e9edef]">
-                            <MessageSquarePlus className="h-4 w-4 text-[#00a884]" />
-                            {t.inboxNewChatPopoverTitle}
-                          </span>
+                      <div className="absolute inset-0 z-30 flex flex-col bg-[#111b21]">
+                        <div className="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#202c33] px-4">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => setShowInboxFabPopover(false)}
+                              aria-label="Kembali"
+                              className="flex h-8 w-8 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]"
+                            >
+                              <ChevronLeft className="h-5 w-5" />
+                            </button>
+                            <span className="truncate text-[15px] font-semibold text-[#e9edef]">
+                              {inboxFabTab === 'contacts'
+                                ? t.inboxFabTabContacts
+                                : inboxFabTab === 'add'
+                                  ? t.inboxFabTabAddContact
+                                  : t.inboxFabTabNewGroup}
+                            </span>
+                          </div>
                           <button
                             type="button"
-                            onClick={() => setShowInboxFabPopover(false)}
-                            aria-label="Tutup"
-                            className="rounded-full p-1 text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]"
+                            onClick={() => {
+                              if (socketRef.current && isSocketConnected && isWhatsAppReady) {
+                                setInboxLoadingContacts(true);
+                                socketRef.current.emit('inbox_get_contacts');
+                              }
+                            }}
+                            title="Segarkan kontak"
+                            className="flex h-8 w-8 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]"
                           >
-                            <X className="h-3.5 w-3.5" />
+                            <RefreshCw className={`h-4 w-4 ${inboxLoadingContacts ? 'animate-spin' : ''}`} />
                           </button>
                         </div>
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            const digits = inboxFabPhone.trim();
-                            if (!digits) return;
-                            handleOpenChatByPhone(digits);
-                            setInboxFabPhone('');
-                            setShowInboxFabPopover(false);
-                          }}
-                          className="flex gap-1.5"
-                        >
-                          <input
-                            type="text"
-                            autoFocus
-                            value={inboxFabPhone}
-                            onChange={(e) => setInboxFabPhone(sanitizePrefixInput(e.target.value, true))}
-                            placeholder={t.inboxPhonePlaceholder}
-                            className="min-w-0 flex-1 rounded-lg border border-[#2f3d45] bg-[#111b21] px-3 py-2 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none tabular-nums"
-                          />
-                          <button
-                            type="submit"
-                            disabled={!isSocketConnected || !isWhatsAppReady || !inboxFabPhone.trim()}
-                            className="whitespace-nowrap rounded-lg bg-[#00a884] px-3.5 py-2 text-xs font-semibold text-[#111b21] transition hover:bg-[#06cf9c] disabled:opacity-40"
-                          >
-                            {t.inboxOpenBtn}
-                          </button>
-                        </form>
+
+                        <div className="grid grid-cols-3 gap-1 border-b border-[#222e35] bg-[#111b21] p-2">
+                          {(
+                            [
+                              { id: 'contacts', label: t.inboxFabTabContacts, icon: Users },
+                              { id: 'add', label: t.inboxFabTabAddContact, icon: UserPlus },
+                              { id: 'group', label: t.inboxFabTabNewGroup, icon: MessageSquarePlus },
+                            ] as const
+                          ).map((item) => {
+                            const IconComp = item.icon;
+                            const active = inboxFabTab === item.id;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  setInboxFabTab(item.id);
+                                  setSaveContactMsg(null);
+                                  setCreateGroupMsg(null);
+                                }}
+                                className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11.5px] font-semibold transition ${
+                                  active
+                                    ? 'bg-[#0a332c] text-[#00a884]'
+                                    : 'bg-[#202c33] text-[#8696a0] hover:bg-[#2a3942] hover:text-[#e9edef]'
+                                }`}
+                              >
+                                <IconComp className="h-3.5 w-3.5" />
+                                <span className="truncate">{item.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {inboxFabTab === 'contacts' && (
+                          <div className="flex min-h-0 flex-1 flex-col">
+                            <div className="space-y-2 border-b border-[#222e35] p-3">
+                              <div className="flex items-center rounded-lg bg-[#202c33] px-3">
+                                <Search className="h-4 w-4 shrink-0 text-[#8696a0]" />
+                                <input
+                                  type="text"
+                                  value={inboxContactSearch}
+                                  onChange={(e) => setInboxContactSearch(e.target.value)}
+                                  placeholder={t.inboxContactsSearchPlaceholder}
+                                  className="w-full bg-transparent px-2.5 py-2 text-[12.5px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none"
+                                />
+                              </div>
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  const digits = inboxFabPhone.trim();
+                                  if (!digits) return;
+                                  handleOpenChatByPhone(digits);
+                                  setInboxFabPhone('');
+                                  setShowInboxFabPopover(false);
+                                }}
+                                className="flex gap-1.5"
+                              >
+                                <input
+                                  type="text"
+                                  value={inboxFabPhone}
+                                  onChange={(e) => setInboxFabPhone(sanitizePrefixInput(e.target.value, true))}
+                                  placeholder={t.inboxPhonePlaceholder}
+                                  className="min-w-0 flex-1 rounded-lg border border-[#2f3d45] bg-[#182229] px-3 py-1.5 text-[12px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none tabular-nums"
+                                />
+                                <button
+                                  type="submit"
+                                  disabled={!isSocketConnected || !isWhatsAppReady || !inboxFabPhone.trim()}
+                                  className="whitespace-nowrap rounded-lg bg-[#00a884] px-3 py-1.5 text-[11.5px] font-semibold text-[#111b21] hover:bg-[#06cf9c] disabled:opacity-40"
+                                >
+                                  {t.inboxOpenBtn}
+                                </button>
+                              </form>
+                            </div>
+                            <div className="wa-scroll min-h-0 flex-1 overflow-y-auto pb-16">
+                              {inboxLoadingContacts && inboxContacts.length === 0 ? (
+                                <div className="flex flex-col items-center justify-center gap-2 p-8 text-center text-[12.5px] text-[#8696a0]">
+                                  <Loader2 className="h-5 w-5 animate-spin text-[#00a884]" />
+                                  <p>{t.inboxContactsLoading}</p>
+                                </div>
+                              ) : inboxContactsError && inboxContacts.length === 0 ? (
+                                <p className="p-6 text-center text-[12px] text-amber-300">{inboxContactsError}</p>
+                              ) : (
+                                (() => {
+                                  const q = inboxContactSearch.trim().toLowerCase();
+                                  const filtered = q
+                                    ? inboxContacts.filter(
+                                        (c) =>
+                                          c.name.toLowerCase().includes(q) ||
+                                          c.phoneDigits.includes(q.replace(/[^0-9]/g, '')),
+                                      )
+                                    : inboxContacts;
+                                  if (filtered.length === 0) {
+                                    return (
+                                      <p className="p-6 text-center text-[12.5px] text-[#8696a0]">
+                                        {t.inboxContactsEmpty}
+                                      </p>
+                                    );
+                                  }
+                                  return filtered.map((c) => (
+                                    <button
+                                      key={c.phoneDigits}
+                                      type="button"
+                                      onClick={() => {
+                                        handleOpenChatByPhone(c.phoneDigits);
+                                        setShowInboxFabPopover(false);
+                                      }}
+                                      className="flex w-full items-center gap-3 border-b border-[#222e35]/50 px-4 py-2.5 text-left transition hover:bg-[#202c33]"
+                                    >
+                                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2a3942] text-xs font-semibold text-[#d1d7db]">
+                                        {c.profilePicUrl ? (
+                                          <img src={c.profilePicUrl} alt={c.name} className="h-full w-full object-cover" />
+                                        ) : (
+                                          (c.name || c.phoneDigits).slice(0, 2).toUpperCase()
+                                        )}
+                                      </div>
+                                      <div className="min-w-0 flex-1">
+                                        <p className="truncate text-[13.5px] font-medium text-[#e9edef]">{c.name}</p>
+                                        <p className="truncate text-[11.5px] text-[#8696a0] tabular-nums">
+                                          +{c.phoneDigits}
+                                          {c.isCustom ? ' · Disimpan' : ''}
+                                        </p>
+                                      </div>
+                                    </button>
+                                  ));
+                                })()
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {inboxFabTab === 'add' && (
+                          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                            <div>
+                              <label className="mb-1 block text-[11px] font-medium text-[#aebac1]">Nama Kontak</label>
+                              <input
+                                type="text"
+                                value={newContactName}
+                                onChange={(e) => setNewContactName(e.target.value)}
+                                placeholder={t.inboxAddContactNamePlaceholder}
+                                maxLength={60}
+                                className="w-full rounded-lg border border-[#2f3d45] bg-[#202c33] px-3 py-2 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] font-medium text-[#aebac1]">Nomor WhatsApp</label>
+                              <input
+                                type="text"
+                                value={newContactPhone}
+                                onChange={(e) => setNewContactPhone(sanitizePrefixInput(e.target.value, true))}
+                                placeholder={t.inboxAddContactPhonePlaceholder}
+                                className="w-full rounded-lg border border-[#2f3d45] bg-[#202c33] px-3 py-2 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none tabular-nums"
+                              />
+                            </div>
+                            {saveContactMsg && (
+                              <div
+                                className={`rounded-lg border px-3 py-2 text-[11.5px] ${
+                                  saveContactMsg.ok
+                                    ? 'border-[#00a884]/45 bg-[#0a332c] text-[#6ee7b7]'
+                                    : 'border-red-500/45 bg-red-950/40 text-red-300'
+                                }`}
+                              >
+                                {saveContactMsg.text}
+                              </div>
+                            )}
+                            <div className="flex gap-2 pt-1">
+                              <button
+                                type="button"
+                                disabled={savingContact || !newContactName.trim() || !newContactPhone.trim()}
+                                onClick={() => {
+                                  if (!socketRef.current) return;
+                                  setSavingContact(true);
+                                  setSaveContactMsg(null);
+                                  saveAndChatAfterRef.current = false;
+                                  socketRef.current.emit('inbox_save_contact', {
+                                    name: newContactName.trim(),
+                                    phoneNumber: newContactPhone.trim(),
+                                  });
+                                }}
+                                className="flex-1 rounded-lg border border-[#00a884]/60 bg-[#0a332c] px-3 py-2 text-xs font-semibold text-[#00a884] transition hover:bg-[#00a884]/20 disabled:opacity-45"
+                              >
+                                {savingContact ? 'Menyimpan...' : t.inboxSaveContactBtn}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingContact || !newContactName.trim() || !newContactPhone.trim()}
+                                onClick={() => {
+                                  if (!socketRef.current) return;
+                                  setSavingContact(true);
+                                  setSaveContactMsg(null);
+                                  saveAndChatAfterRef.current = true;
+                                  socketRef.current.emit('inbox_save_contact', {
+                                    name: newContactName.trim(),
+                                    phoneNumber: newContactPhone.trim(),
+                                  });
+                                }}
+                                className="flex-1 rounded-lg bg-[#00a884] px-3 py-2 text-xs font-semibold text-[#111b21] transition hover:bg-[#06cf9c] disabled:opacity-45"
+                              >
+                                {t.inboxSaveAndChatBtn}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {inboxFabTab === 'group' && (
+                          <div className="flex min-h-0 flex-1 flex-col">
+                            <div className="space-y-2.5 border-b border-[#222e35] p-3">
+                              <input
+                                type="text"
+                                value={newGroupTitle}
+                                onChange={(e) => setNewGroupTitle(e.target.value)}
+                                placeholder={t.inboxGroupNamePlaceholder}
+                                maxLength={100}
+                                className="w-full rounded-lg border border-[#2f3d45] bg-[#202c33] px-3 py-2 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none"
+                              />
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  const cleaned = newGroupManualPhone.replace(/[^0-9]/g, '');
+                                  if (cleaned.length < 8) return;
+                                  setNewGroupSelectedPhones((prev) =>
+                                    prev.includes(cleaned) ? prev : [...prev, cleaned],
+                                  );
+                                  setNewGroupManualPhone('');
+                                }}
+                                className="flex gap-1.5"
+                              >
+                                <input
+                                  type="text"
+                                  value={newGroupManualPhone}
+                                  onChange={(e) => setNewGroupManualPhone(sanitizePrefixInput(e.target.value, true))}
+                                  placeholder={t.inboxGroupAddPhonePlaceholder}
+                                  className="min-w-0 flex-1 rounded-lg border border-[#2f3d45] bg-[#182229] px-3 py-1.5 text-[12px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none tabular-nums"
+                                />
+                                <button
+                                  type="submit"
+                                  className="rounded-lg bg-[#2a3942] px-3 py-1.5 text-[11.5px] font-semibold text-[#e9edef] hover:bg-[#374248]"
+                                >
+                                  +
+                                </button>
+                              </form>
+                              <div className="flex items-center justify-between text-[11px] text-[#8696a0]">
+                                <span>
+                                  {t.inboxGroupSelectedLabel}:{' '}
+                                  <strong className="text-[#00a884]">{newGroupSelectedPhones.length}</strong>
+                                </span>
+                                {newGroupSelectedPhones.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setNewGroupSelectedPhones([])}
+                                    className="text-red-300 hover:underline"
+                                  >
+                                    Reset
+                                  </button>
+                                )}
+                              </div>
+                              {createGroupMsg && (
+                                <div
+                                  className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                                    createGroupMsg.ok
+                                      ? 'border-[#00a884]/45 bg-[#0a332c] text-[#6ee7b7]'
+                                      : 'border-red-500/45 bg-red-950/40 text-red-300'
+                                  }`}
+                                >
+                                  {createGroupMsg.text}
+                                </div>
+                              )}
+                              <button
+                                type="button"
+                                disabled={
+                                  creatingGroup ||
+                                  !newGroupTitle.trim() ||
+                                  newGroupSelectedPhones.length === 0 ||
+                                  !isWhatsAppReady
+                                }
+                                onClick={() => {
+                                  if (!socketRef.current) return;
+                                  setCreatingGroup(true);
+                                  setCreateGroupMsg(null);
+                                  socketRef.current.emit('inbox_create_group', {
+                                    title: newGroupTitle.trim(),
+                                    participants: newGroupSelectedPhones,
+                                  });
+                                }}
+                                className="w-full rounded-lg bg-[#00a884] px-3 py-2 text-xs font-bold text-[#111b21] transition hover:bg-[#06cf9c] disabled:opacity-45"
+                              >
+                                {creatingGroup ? 'Membuat grup...' : t.inboxCreateGroupBtn}
+                              </button>
+                            </div>
+                            <div className="wa-scroll min-h-0 flex-1 overflow-y-auto pb-16">
+                              {inboxContacts.map((c) => {
+                                const selected = newGroupSelectedPhones.includes(c.phoneDigits);
+                                return (
+                                  <button
+                                    key={`grp-${c.phoneDigits}`}
+                                    type="button"
+                                    onClick={() =>
+                                      setNewGroupSelectedPhones((prev) =>
+                                        prev.includes(c.phoneDigits)
+                                          ? prev.filter((p) => p !== c.phoneDigits)
+                                          : [...prev, c.phoneDigits],
+                                      )
+                                    }
+                                    className={`flex w-full items-center gap-3 border-b border-[#222e35]/40 px-4 py-2 text-left transition ${
+                                      selected ? 'bg-[#0a332c]/70' : 'hover:bg-[#202c33]'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border ${
+                                        selected
+                                          ? 'border-[#00a884] bg-[#00a884] text-[#111b21]'
+                                          : 'border-[#54656f]'
+                                      }`}
+                                    >
+                                      {selected && <Check className="h-3.5 w-3.5" />}
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                      <p className="truncate text-[13px] font-medium text-[#e9edef]">{c.name}</p>
+                                      <p className="truncate text-[11px] text-[#8696a0] tabular-nums">+{c.phoneDigits}</p>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                     <button
                       type="button"
-                      onClick={() => setShowInboxFabPopover((v) => !v)}
+                      onClick={() => {
+                        setShowInboxFabPopover((v) => {
+                          const next = !v;
+                          if (next && isSocketConnected && isWhatsAppReady && socketRef.current) {
+                            setInboxFabTab('contacts');
+                            setInboxLoadingContacts(true);
+                            socketRef.current.emit('inbox_get_contacts');
+                          }
+                          return next;
+                        });
+                      }}
                       title={t.inboxNewChatFabTitle}
                       aria-label={t.inboxNewChatFabTitle}
                       aria-expanded={showInboxFabPopover}
@@ -9261,6 +9908,25 @@ export default function App() {
 
                     <button
                       type="button"
+                      onClick={() => handleRunServerTask('git_update')}
+                      disabled={npmUpdateState.running}
+                      className="inline-flex items-center justify-center gap-2 rounded-lg border border-indigo-400/60 bg-indigo-950/60 px-4 py-2.5 text-xs font-bold text-indigo-200 transition hover:border-indigo-300 hover:bg-indigo-900/60 disabled:cursor-wait disabled:opacity-80"
+                    >
+                      {npmUpdateState.running && npmUpdateState.task === 'git_update' ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <span>{t.gitUpdatingBtn}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Download className="h-4 w-4" />
+                          <span>{t.gitUpdateBtn}</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={handleRunNpmUpdate}
                       disabled={npmUpdateState.running}
                       className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#00ff66] px-4 py-2.5 text-xs font-extrabold text-[#031207] transition hover:bg-[#34ff85] disabled:cursor-wait disabled:opacity-85"
@@ -10325,6 +10991,167 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Story / Status Viewer Modal Ala WhatsApp Web */}
+      {activeStoryGroupIdx !== null && inboxStories[activeStoryGroupIdx] && (() => {
+        const group = inboxStories[activeStoryGroupIdx];
+        const item = group.items[activeStoryItemIdx] || group.items[0];
+        if (!item) return null;
+        const cached = storyMediaCache[item.id];
+        const goNext = () => {
+          if (activeStoryItemIdx + 1 < group.items.length) {
+            const nextIdx = activeStoryItemIdx + 1;
+            setActiveStoryItemIdx(nextIdx);
+            const nextIt = group.items[nextIdx];
+            if (nextIt?.hasMedia && !storyMediaCache[nextIt.id] && socketRef.current) {
+              setStoryMediaCache((prev) => ({ ...prev, [nextIt.id]: { loading: true } }));
+              socketRef.current.emit('inbox_get_story_media', { storyId: nextIt.id });
+            }
+          } else if (activeStoryGroupIdx + 1 < inboxStories.length) {
+            const nextGIdx = activeStoryGroupIdx + 1;
+            setActiveStoryGroupIdx(nextGIdx);
+            setActiveStoryItemIdx(0);
+            const nextIt = inboxStories[nextGIdx]?.items[0];
+            if (nextIt?.hasMedia && !storyMediaCache[nextIt.id] && socketRef.current) {
+              setStoryMediaCache((prev) => ({ ...prev, [nextIt.id]: { loading: true } }));
+              socketRef.current.emit('inbox_get_story_media', { storyId: nextIt.id });
+            }
+          } else {
+            setActiveStoryGroupIdx(null);
+          }
+        };
+        const goPrev = () => {
+          if (activeStoryItemIdx > 0) {
+            const prevIdx = activeStoryItemIdx - 1;
+            setActiveStoryItemIdx(prevIdx);
+            const prevIt = group.items[prevIdx];
+            if (prevIt?.hasMedia && !storyMediaCache[prevIt.id] && socketRef.current) {
+              setStoryMediaCache((prev) => ({ ...prev, [prevIt.id]: { loading: true } }));
+              socketRef.current.emit('inbox_get_story_media', { storyId: prevIt.id });
+            }
+          } else if (activeStoryGroupIdx > 0) {
+            const prevGIdx = activeStoryGroupIdx - 1;
+            const prevGroup = inboxStories[prevGIdx];
+            const lastIdx = Math.max(0, prevGroup.items.length - 1);
+            setActiveStoryGroupIdx(prevGIdx);
+            setActiveStoryItemIdx(lastIdx);
+            const prevIt = prevGroup.items[lastIdx];
+            if (prevIt?.hasMedia && !storyMediaCache[prevIt.id] && socketRef.current) {
+              setStoryMediaCache((prev) => ({ ...prev, [prevIt.id]: { loading: true } }));
+              socketRef.current.emit('inbox_get_story_media', { storyId: prevIt.id });
+            }
+          }
+        };
+        const bgHex = /^#[0-9a-fA-F]{6}$/.test(item.backgroundColor) ? item.backgroundColor : '#075e54';
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-3 sm:p-6">
+            <div className="relative flex h-full max-h-[820px] w-full max-w-[460px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0b141a] shadow-2xl">
+              {/* Segmented Progress Bar */}
+              <div className="flex gap-1 px-3 pt-3">
+                {group.items.map((st, sIdx) => (
+                  <div key={st.id} className="h-1 flex-1 overflow-hidden rounded-full bg-white/25">
+                    <div
+                      className={`h-full rounded-full bg-white transition-all duration-300 ${
+                        sIdx < activeStoryItemIdx ? 'w-full' : sIdx === activeStoryItemIdx ? 'w-full opacity-95' : 'w-0'
+                      }`}
+                    />
+                  </div>
+                ))}
+              </div>
+              {/* Story Header */}
+              <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2a3942] text-xs font-semibold text-white">
+                    {group.profilePicUrl ? (
+                      <img src={group.profilePicUrl} alt={group.name} className="h-full w-full object-cover" />
+                    ) : (
+                      (group.name || '?').slice(0, 2).toUpperCase()
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-[13.5px] font-semibold text-white">{group.name}</p>
+                    <p className="text-[11px] text-white/65">
+                      {item.timestamp
+                        ? new Date(item.timestamp * 1000).toLocaleString('id-ID', {
+                            day: '2-digit',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveStoryGroupIdx(null)}
+                  aria-label="Tutup Story"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              {/* Story Content */}
+              <div
+                className="relative flex flex-1 items-center justify-center overflow-hidden p-4"
+                style={!item.hasMedia ? { backgroundColor: bgHex } : undefined}
+              >
+                {item.hasMedia ? (
+                  cached?.dataUrl ? (
+                    item.type === 'video' || (cached.mimetype && cached.mimetype.startsWith('video/')) ? (
+                      <video
+                        src={cached.dataUrl}
+                        controls
+                        autoPlay
+                        className="max-h-full max-w-full rounded-lg object-contain"
+                      />
+                    ) : (
+                      <img
+                        src={cached.dataUrl}
+                        alt={item.caption || 'Story'}
+                        className="max-h-full max-w-full rounded-lg object-contain"
+                      />
+                    )
+                  ) : cached?.error ? (
+                    <p className="px-6 text-center text-xs text-amber-300">{cached.error}</p>
+                  ) : (
+                    <div className="flex flex-col items-center gap-2 text-white/80">
+                      <Loader2 className="h-7 w-7 animate-spin text-[#00a884]" />
+                      <span className="text-xs">Memuat media story...</span>
+                    </div>
+                  )
+                ) : (
+                  <p className="max-w-full break-words text-center text-xl font-medium leading-relaxed text-white whitespace-pre-wrap">
+                    {item.body || item.caption || '(Status teks kosong)'}
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={goPrev}
+                  aria-label="Sebelumnya"
+                  className="absolute left-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white hover:bg-black/65"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={goNext}
+                  aria-label="Berikutnya"
+                  className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white hover:bg-black/65"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              </div>
+              {item.hasMedia && (item.caption || item.body) && (
+                <div className="bg-black/75 px-4 py-3 text-center text-[13px] text-white/95">
+                  {item.caption || item.body}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Indikator Mode Offline */}
       {!isOnline && (

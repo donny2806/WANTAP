@@ -443,6 +443,30 @@ export interface TranslationDict {
   inboxRepairingSubtitle: string;
   inboxRetryNowBtn: string;
   inboxE2eeFooter: string;
+  gitUpdateBtn: string;
+  gitUpdatingBtn: string;
+  gitUpdateSuccess: string;
+  gitUpdateFailed: string;
+  inboxFabTabContacts: string;
+  inboxFabTabAddContact: string;
+  inboxFabTabNewGroup: string;
+  inboxContactsSearchPlaceholder: string;
+  inboxContactsEmpty: string;
+  inboxContactsLoading: string;
+  inboxAddContactNamePlaceholder: string;
+  inboxAddContactPhonePlaceholder: string;
+  inboxSaveContactBtn: string;
+  inboxSaveAndChatBtn: string;
+  inboxGroupNamePlaceholder: string;
+  inboxGroupAddPhonePlaceholder: string;
+  inboxCreateGroupBtn: string;
+  inboxGroupSelectedLabel: string;
+  inboxFilterStories: string;
+  inboxStoriesTitle: string;
+  inboxStoriesEmpty: string;
+  inboxStoriesLoading: string;
+  inboxStoryRecent: string;
+  inboxStoryViewed: string;
   pkgStatusInstalled: string;
   pkgStatusMissing: string;
   sessionEverConnectedQrHint: string;
@@ -921,6 +945,30 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     inboxRepairingSubtitle: 'Sistem sedang memulihkan & memuat ulang daftar chat secara otomatis...',
     inboxRetryNowBtn: 'Coba Ulang Sekarang',
     inboxE2eeFooter: 'Terenkripsi end-to-end melalui sesi WhatsApp Anda',
+    gitUpdateBtn: 'Update Versi',
+    gitUpdatingBtn: 'Memperbarui dari GitHub...',
+    gitUpdateSuccess: 'Versi terbaru dari GitHub berhasil diterapkan.',
+    gitUpdateFailed: 'Gagal memperbarui versi dari GitHub.',
+    inboxFabTabContacts: 'Kontak',
+    inboxFabTabAddContact: 'Tambah',
+    inboxFabTabNewGroup: 'Grup Baru',
+    inboxContactsSearchPlaceholder: 'Cari nama atau nomor kontak...',
+    inboxContactsEmpty: 'Belum ada kontak ditemukan.',
+    inboxContactsLoading: 'Memuat daftar kontak...',
+    inboxAddContactNamePlaceholder: 'Nama kontak (mis. Budi)',
+    inboxAddContactPhonePlaceholder: 'Nomor HP (+62812...)',
+    inboxSaveContactBtn: 'Simpan Kontak',
+    inboxSaveAndChatBtn: 'Simpan & Chat',
+    inboxGroupNamePlaceholder: 'Nama grup baru...',
+    inboxGroupAddPhonePlaceholder: 'Tambah nomor manual (+628...)',
+    inboxCreateGroupBtn: 'Buat Grup',
+    inboxGroupSelectedLabel: 'Peserta dipilih',
+    inboxFilterStories: 'Story',
+    inboxStoriesTitle: 'Status / Story Kontak',
+    inboxStoriesEmpty: 'Belum ada status/story aktif saat ini.',
+    inboxStoriesLoading: 'Memuat status/story...',
+    inboxStoryRecent: 'Pembaruan Terbaru',
+    inboxStoryViewed: 'Sudah Dilihat',
     pkgStatusInstalled: 'Modul WhatsApp terpasang',
     pkgStatusMissing: 'Modul belum terpasang di server',
     sessionEverConnectedQrHint: 'Sesi ini sebelumnya sudah tertaut — coba klik Segarkan QR untuk menyambung ulang, atau pindai QR bila WhatsApp meminta tautan ulang.',
@@ -1397,6 +1445,30 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     inboxRepairingSubtitle: 'Automatically recovering & reloading your chat list...',
     inboxRetryNowBtn: 'Retry Now',
     inboxE2eeFooter: 'End-to-end encrypted via your WhatsApp session',
+    gitUpdateBtn: 'Update Version',
+    gitUpdatingBtn: 'Updating from GitHub...',
+    gitUpdateSuccess: 'Latest version from GitHub applied successfully.',
+    gitUpdateFailed: 'Failed to update version from GitHub.',
+    inboxFabTabContacts: 'Contacts',
+    inboxFabTabAddContact: 'Add',
+    inboxFabTabNewGroup: 'New Group',
+    inboxContactsSearchPlaceholder: 'Search contact name or phone...',
+    inboxContactsEmpty: 'No contacts found yet.',
+    inboxContactsLoading: 'Loading contacts...',
+    inboxAddContactNamePlaceholder: 'Contact name (e.g. John)',
+    inboxAddContactPhonePlaceholder: 'Phone number (+62812...)',
+    inboxSaveContactBtn: 'Save Contact',
+    inboxSaveAndChatBtn: 'Save & Chat',
+    inboxGroupNamePlaceholder: 'New group name...',
+    inboxGroupAddPhonePlaceholder: 'Add phone manually (+628...)',
+    inboxCreateGroupBtn: 'Create Group',
+    inboxGroupSelectedLabel: 'Participants selected',
+    inboxFilterStories: 'Story',
+    inboxStoriesTitle: 'Status / Stories',
+    inboxStoriesEmpty: 'No active status/stories right now.',
+    inboxStoriesLoading: 'Loading stories...',
+    inboxStoryRecent: 'Recent Updates',
+    inboxStoryViewed: 'Viewed Updates',
     pkgStatusInstalled: 'WhatsApp modules installed',
     pkgStatusMissing: 'Modules not installed on server',
     sessionEverConnectedQrHint: 'This session was previously linked — click Refresh QR to retry reconnecting, or scan the QR if WhatsApp asks to re-link.',
