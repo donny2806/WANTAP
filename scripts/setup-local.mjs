@@ -177,10 +177,10 @@ function main() {
     if (browserPath) {
       env.PUPPETEER_SKIP_DOWNLOAD = 'true';
     }
-    console.log(`\n> Memasang modul WhatsApp lokal tanpa mengubah package.json: ${missingEnginePackages.join(', ')}`);
+    console.log(`\n> Memasang modul WhatsApp lokal ke optionalDependencies (agar tidak terhapus saat npm update): ${missingEnginePackages.join(', ')}`);
     let installResult = spawnSync(
       npmCmd,
-      ['install', '--no-save', ...missingEnginePackages],
+      ['install', '--save-optional', ...missingEnginePackages],
       {
         cwd: ROOT_DIR,
         stdio: 'inherit',
@@ -192,7 +192,7 @@ function main() {
       console.log('[AUTO-FIX] Terjadi konflik peer dependency. Mencoba ulang dengan --legacy-peer-deps...');
       installResult = spawnSync(
         npmCmd,
-        ['install', '--no-save', '--legacy-peer-deps', ...missingEnginePackages],
+        ['install', '--save-optional', '--legacy-peer-deps', ...missingEnginePackages],
         {
           cwd: ROOT_DIR,
           stdio: 'inherit',
@@ -206,6 +206,31 @@ function main() {
       process.exit(installResult.status || 1);
     }
   } else {
+    try {
+      const rootPkgPath = path.join(ROOT_DIR, 'package.json');
+      const rootPkg = JSON.parse(fs.readFileSync(rootPkgPath, 'utf8'));
+      const optDeps = { ...(rootPkg.optionalDependencies || {}) };
+      const deps = rootPkg.dependencies || {};
+      const devDeps = rootPkg.devDependencies || {};
+      let changed = false;
+      for (const pkgName of ['whatsapp-web.js', 'qrcode-terminal']) {
+        if (deps[pkgName] || devDeps[pkgName] || optDeps[pkgName]) continue;
+        const pJson = path.join(ROOT_DIR, 'node_modules', pkgName, 'package.json');
+        if (!fs.existsSync(pJson)) continue;
+        const info = JSON.parse(fs.readFileSync(pJson, 'utf8'));
+        if (info && typeof info.version === 'string' && /^[0-9]+\.[0-9]+\.[0-9]+/.test(info.version)) {
+          optDeps[pkgName] = `^${info.version}`;
+          changed = true;
+        }
+      }
+      if (changed) {
+        rootPkg.optionalDependencies = optDeps;
+        fs.writeFileSync(rootPkgPath, `${JSON.stringify(rootPkg, null, 2)}\n`, 'utf8');
+        console.log('[PROTEKSI] Modul whatsapp-web.js & qrcode-terminal dikunci di optionalDependencies agar aman saat npm update.');
+      }
+    } catch {
+      // ignore
+    }
     console.log('[OK] Modul whatsapp-web.js dan qrcode-terminal sudah tersedia.');
   }
 

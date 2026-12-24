@@ -1228,6 +1228,10 @@ process.on('uncaughtException', (err) => {
   const msg = err && err.message ? err.message : String(err || '');
   serverStats.lastRecoveryMessage = `[uncaughtException] ${msg.slice(0, 120)}`;
   if (err && err.code === 'EADDRINUSE') {
+    if (typeof handlePortInUseAndRestart === 'function') {
+      handlePortInUseAndRestart(PORT);
+      return;
+    }
     console.error('[FATAL] Port sudah dipakai proses lain (EADDRINUSE):', msg);
     process.exit(1);
   }
@@ -5100,8 +5104,8 @@ const npmUpdateState = {
   exitCode: null,
 };
 
-const MAX_NPM_OUTPUT_CHARS = 4000;
-const NPM_UPDATE_TIMEOUT_MS = 180000;
+const MAX_NPM_OUTPUT_CHARS = 6000;
+const NPM_UPDATE_TIMEOUT_MS = 300000;
 
 function emitNpmUpdateStatus() {
   io.emit('npm_update_status', { ...npmUpdateState });
@@ -5300,9 +5304,104 @@ app.post('/api/system/npm-update', (req, res) => {
     });
   };
 
+  const isStandalonePkgHealthy = (pkgName) => {
+    try {
+      const pkgDir = path.join(__dirname, 'node_modules', pkgName);
+      const pkgJsonPath = path.join(pkgDir, 'package.json');
+      if (!fs.existsSync(pkgJsonPath)) return false;
+      const raw = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
+      if (raw && typeof raw.main === 'string' && raw.main.trim()) {
+        const mainPath = path.resolve(pkgDir, raw.main.trim());
+        if (!fs.existsSync(mainPath) && !fs.existsSync(`${mainPath}.js`) && !fs.existsSync(path.join(mainPath, 'index.js'))) {
+          return false;
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const getNpmEnv = () => {
+    const env = { ...process.env };
+    if (findLocalBrowserExecutableCached()) {
+      env.PUPPETEER_SKIP_DOWNLOAD = 'true';
+    }
+    return env;
+  };
+
+  const spawnNpm = (args) => {
+    const cmdLabel = `npm ${args.join(' ')}`;
+    return process.platform === 'win32'
+      ? spawn(cmdLabel, [], {
+          cwd: __dirname,
+          shell: true,
+          env: getNpmEnv(),
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+      : spawn('npm', args, {
+          cwd: __dirname,
+          shell: false,
+          env: getNpmEnv(),
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+  };
+
+  const verifyAndRestoreEngine = (legacyPeerDeps) => {
+    if (settled) return;
+    const missing = [];
+    if (!isStandalonePkgHealthy('whatsapp-web.js')) missing.push('whatsapp-web.js');
+    if (!isStandalonePkgHealthy('qrcode-terminal')) missing.push('qrcode-terminal');
+
+    if (missing.length === 0) {
+      appendNpmOutput('\n[SELESAI] Semua paket & modul WhatsApp berhasil diperbarui tanpa ada yang hilang.\n');
+      finalize(
+        'done',
+        0,
+        legacyPeerDeps
+          ? 'Semua paket berhasil diperbarui (legacy peer deps) & modul WhatsApp tetap utuh.'
+          : 'Semua paket berhasil diperbarui & modul WhatsApp tetap utuh.',
+      );
+      return;
+    }
+
+    const restoreArgs = ['install', '--legacy-peer-deps', ...missing];
+    const restoreCmd = `npm ${restoreArgs.join(' ')}`;
+    appendNpmOutput(`\n[AUTO-FIX] Memulihkan paket yang hilang (disimpan di package.json):\n$ ${restoreCmd}\n`);
+    npmUpdateState.message = `Memulihkan ${missing.join(', ')}...`;
+    emitNpmUpdateStatus();
+    try {
+      const restoreChild = spawnNpm(restoreArgs);
+      activeChild = restoreChild;
+      if (restoreChild.stdout) {
+        restoreChild.stdout.on('data', (c) => { process.stdout.write(String(c)); appendNpmOutput(c); emitNpmUpdateStatus(); });
+      }
+      if (restoreChild.stderr) {
+        restoreChild.stderr.on('data', (c) => { process.stderr.write(String(c)); appendNpmOutput(c); emitNpmUpdateStatus(); });
+      }
+      restoreChild.on('error', (err) => {
+        finalize('error', null, `Gagal memulihkan ${missing.join(', ')}: ${err && err.message ? err.message : err}`);
+      });
+      restoreChild.on('close', (eCode) => {
+        if (settled) return;
+        const allOk = missing.every((pkg) => isStandalonePkgHealthy(pkg));
+        if (eCode === 0 && allOk) {
+          appendNpmOutput('\n[SELESAI] Semua paket berhasil diperbarui & modul WhatsApp tetap utuh.\n');
+          finalize('done', 0, 'Semua paket berhasil diperbarui & modul WhatsApp tetap utuh.');
+        } else {
+          appendNpmOutput(`\n[GAGAL] Gagal memulihkan ${missing.join(', ')} (kode ${eCode ?? 'unknown'}).\n`);
+          finalize('error', eCode, `Gagal memulihkan ${missing.join(', ')}. Jalankan: npm install --legacy-peer-deps`);
+        }
+      });
+    } catch (err) {
+      finalize('error', null, `Gagal memulihkan ${missing.join(', ')}: ${err && err.message ? err.message : err}`);
+    }
+  };
+
   const runNpmAttempt = (legacyPeerDeps) => {
     if (settled) return;
-    const cmdLabel = legacyPeerDeps ? 'npm update --legacy-peer-deps' : 'npm update';
+    const args = legacyPeerDeps ? ['update', '--legacy-peer-deps'] : ['update'];
+    const cmdLabel = `npm ${args.join(' ')}`;
     let attemptOutput = '';
     if (legacyPeerDeps) {
       const notice = '\n[AUTO-FIX] Konflik peer dependency (ERESOLVE) terdeteksi. Menjalankan ulang otomatis:\n$ npm update --legacy-peer-deps\n';
@@ -5313,18 +5412,7 @@ app.post('/api/system/npm-update', (req, res) => {
     }
 
     try {
-      const child =
-        process.platform === 'win32'
-          ? spawn(cmdLabel, [], {
-              cwd: __dirname,
-              shell: true,
-              stdio: ['ignore', 'pipe', 'pipe'],
-            })
-          : spawn('npm', legacyPeerDeps ? ['update', '--legacy-peer-deps'] : ['update'], {
-              cwd: __dirname,
-              shell: false,
-              stdio: ['ignore', 'pipe', 'pipe'],
-            });
+      const child = spawnNpm(args);
       activeChild = child;
 
       if (child.stdout) {
@@ -5356,40 +5444,7 @@ app.post('/api/system/npm-update', (req, res) => {
       child.on('close', (code) => {
         if (settled) return;
         if (code === 0) {
-          const ensureArgs = ['install', '--no-save', '--force', '--legacy-peer-deps', 'whatsapp-web.js@latest', 'qrcode-terminal@latest'];
-          const ensureCmd = `npm ${ensureArgs.join(' ')}`;
-          appendNpmOutput(`\n[UPDATE ENGINE] Memastikan whatsapp-web.js & qrcode-terminal ikut diperbarui:\n$ ${ensureCmd}\n`);
-          npmUpdateState.message = 'Memperbarui whatsapp-web.js & qrcode-terminal...';
-          emitNpmUpdateStatus();
-          try {
-            const ensureChild =
-              process.platform === 'win32'
-                ? spawn(ensureCmd, [], { cwd: __dirname, shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
-                : spawn('npm', ensureArgs, { cwd: __dirname, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
-            activeChild = ensureChild;
-            if (ensureChild.stdout) {
-              ensureChild.stdout.on('data', (c) => { process.stdout.write(String(c)); appendNpmOutput(c); emitNpmUpdateStatus(); });
-            }
-            if (ensureChild.stderr) {
-              ensureChild.stderr.on('data', (c) => { process.stderr.write(String(c)); appendNpmOutput(c); emitNpmUpdateStatus(); });
-            }
-            ensureChild.on('error', () => {
-              finalize('done', 0, 'Paket server berhasil diperbarui.');
-            });
-            ensureChild.on('close', (eCode) => {
-              if (settled) return;
-              appendNpmOutput('\n[SELESAI] Semua paket berhasil diperbarui tanpa ada yang dihapus.\n');
-              finalize(
-                'done',
-                eCode === 0 ? 0 : code,
-                legacyPeerDeps
-                  ? 'Semua paket berhasil diperbarui (legacy peer deps) & modul WhatsApp tetap utuh.'
-                  : 'Semua paket berhasil diperbarui & modul WhatsApp tetap utuh.',
-              );
-            });
-          } catch {
-            finalize('done', 0, 'Paket server berhasil diperbarui.');
-          }
+          verifyAndRestoreEngine(legacyPeerDeps);
           return;
         }
 
@@ -5419,8 +5474,8 @@ app.post('/api/system/npm-update', (req, res) => {
     } catch {
       // ignore
     }
-    appendNpmOutput('\n[TIMEOUT] npm update melebihi batas waktu 3 menit.\n');
-    finalize('error', null, 'Proses npm update melebihi batas waktu (3 menit).');
+    appendNpmOutput('\n[TIMEOUT] npm update melebihi batas waktu 5 menit.\n');
+    finalize('error', null, 'Proses npm update melebihi batas waktu (5 menit).');
   }, NPM_UPDATE_TIMEOUT_MS);
 
   runNpmAttempt(false);
@@ -8433,13 +8488,164 @@ if (typeof watchdogInterval.unref === 'function') {
   watchdogInterval.unref();
 }
 
-server.on('error', (srvErr) => {
-  serverStats.recoveredErrors += 1;
-  console.error('[ERROR] Server HTTP error:', srvErr && srvErr.message ? srvErr.message : srvErr);
-});
-
 const PORT = Number(process.env.PORT) || 3000;
-server.listen(PORT, '0.0.0.0', () => {
+const MAX_PORT_RECOVERY_ATTEMPTS = 3;
+let portRecoveryAttempts = 0;
+let isRecoveringPort = false;
+let listeningHandled = false;
+
+function findPidsListeningOnPort(port) {
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) return [];
+  const pids = new Set();
+  const addPid = (raw) => {
+    const str = String(raw == null ? '' : raw).trim();
+    if (!/^\d+$/.test(str)) return;
+    const pid = Number(str);
+    if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) pids.add(pid);
+  };
+  if (process.platform === 'win32') {
+    try {
+      const out = execFileSync('netstat', ['-ano', '-p', 'TCP'], {
+        encoding: 'utf8',
+        timeout: 8000,
+        windowsHide: true,
+      });
+      const portToken = `:${port}`;
+      for (const line of out.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const parts = trimmed.split(/\s+/);
+        if (parts.length < 5) continue;
+        if (parts[0].toUpperCase() !== 'TCP') continue;
+        if (parts[3].toUpperCase() !== 'LISTENING') continue;
+        if (parts[1].endsWith(portToken)) addPid(parts[parts.length - 1]);
+      }
+    } catch {
+      // Fallback ke PowerShell di bawah
+    }
+    if (pids.size === 0) {
+      try {
+        const psCmd = `Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess`;
+        const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', psCmd], {
+          encoding: 'utf8',
+          timeout: 8000,
+          windowsHide: true,
+        });
+        for (const line of out.split(/\r?\n/)) addPid(line);
+      } catch {
+        // ignore
+      }
+    }
+  } else {
+    try {
+      const out = execFileSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], {
+        encoding: 'utf8',
+        timeout: 5000,
+      });
+      for (const line of out.split(/\r?\n/)) addPid(line);
+    } catch {
+      // Fallback ke ss
+    }
+    if (pids.size === 0 && process.platform === 'linux') {
+      try {
+        const out = execFileSync('ss', ['-lptnH', `sport = :${port}`], {
+          encoding: 'utf8',
+          timeout: 5000,
+        });
+        const matches = out.matchAll(/pid=(\d+)/g);
+        for (const m of matches) addPid(m[1]);
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return Array.from(pids);
+}
+
+function killPidsOnPort(port) {
+  const pids = findPidsListeningOnPort(port);
+  const killed = [];
+  for (const pid of pids) {
+    try {
+      if (process.platform === 'win32') {
+        execFileSync('taskkill', ['/F', '/T', '/PID', String(pid)], {
+          stdio: 'ignore',
+          timeout: 8000,
+          windowsHide: true,
+        });
+      } else {
+        process.kill(pid, 'SIGKILL');
+      }
+      killed.push(pid);
+    } catch {
+      // ignore
+    }
+  }
+  if (killed.length === 0 && process.platform === 'linux') {
+    try {
+      execFileSync('fuser', ['-k', `${port}/tcp`], { stdio: 'ignore', timeout: 5000 });
+    } catch {
+      // ignore
+    }
+  }
+  return killed;
+}
+
+async function waitForPortAvailable(port, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const isFree = await new Promise((resolve) => {
+      const probe = net.createServer();
+      probe.once('error', () => {
+        try { probe.close(); } catch {}
+        resolve(false);
+      });
+      probe.once('listening', () => {
+        probe.close(() => resolve(true));
+      });
+      probe.listen(port, '0.0.0.0');
+    });
+    if (isFree) return true;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
+}
+
+function handlePortInUseAndRestart(targetPort) {
+  if (isRecoveringPort) return;
+  isRecoveringPort = true;
+  portRecoveryAttempts += 1;
+  if (portRecoveryAttempts > MAX_PORT_RECOVERY_ATTEMPTS) {
+    console.error(`[FATAL] Port ${targetPort} masih dipakai proses lain setelah ${MAX_PORT_RECOVERY_ATTEMPTS} percobaan. Tutup aplikasi lain di port ${targetPort} atau jalankan sebagai Administrator.`);
+    process.exit(1);
+  }
+  console.warn(`[PORT] Port ${targetPort} sedang dipakai proses lain (EADDRINUSE). Menutup port & memulai ulang otomatis (percobaan ${portRecoveryAttempts}/${MAX_PORT_RECOVERY_ATTEMPTS})...`);
+  (async () => {
+    try {
+      const killedPids = killPidsOnPort(targetPort);
+      if (killedPids.length > 0) {
+        console.log(`[PORT] Proses di port ${targetPort} dihentikan: PID ${killedPids.join(', ')}`);
+      } else {
+        console.log(`[PORT] Menunggu pelepasan port ${targetPort} oleh sistem operasi...`);
+      }
+      const freed = await waitForPortAvailable(targetPort, 5000);
+      if (freed) console.log(`[PORT] Port ${targetPort} berhasil dibebaskan! Memulai ulang server...`);
+      else console.warn(`[PORT] Port ${targetPort} belum sepenuhnya bebas, mencoba mengikat ulang...`);
+    } catch (err) {
+      console.warn('[PORT] Peringatan saat membebaskan port:', err && err.message ? err.message : err);
+    } finally {
+      isRecoveringPort = false;
+      try { server.close(() => {}); } catch {}
+      setTimeout(() => {
+        server.listen(targetPort, '0.0.0.0');
+      }, 350);
+    }
+  })();
+}
+
+function onServerListening() {
+  if (listeningHandled) return;
+  listeningHandled = true;
   console.log(`Server berjalan di http://localhost:${PORT}`);
   console.log('Menginisialisasi sesi aktif & perangkat yang pernah tertaut...');
   initializeSessionClient(activeSessionId, { priority: true }).catch((err) => {
@@ -8466,4 +8672,16 @@ server.listen(PORT, '0.0.0.0', () => {
     }, 2500);
     if (typeof secondaryTimer.unref === 'function') secondaryTimer.unref();
   }
+}
+
+server.on('error', (srvErr) => {
+  if (srvErr && srvErr.code === 'EADDRINUSE') {
+    handlePortInUseAndRestart(PORT);
+    return;
+  }
+  serverStats.recoveredErrors += 1;
+  console.error('[ERROR] Server HTTP error:', srvErr && srvErr.message ? srvErr.message : srvErr);
 });
+
+server.on('listening', onServerListening);
+server.listen(PORT, '0.0.0.0');

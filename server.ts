@@ -534,6 +534,206 @@ function tryLoadWhatsAppEngine(): WhatsAppEngineModules | null {
   return tryFromLoader('module resolution default', requireFromHere);
 }
 
+function findPidsListeningOnPort(port: number): number[] {
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) return [];
+  const pids = new Set<number>();
+  const addPid = (raw: string | number | null | undefined) => {
+    const str = String(raw ?? '').trim();
+    if (!/^\d+$/.test(str)) return;
+    const pid = Number(str);
+    if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) {
+      pids.add(pid);
+    }
+  };
+
+  if (process.platform === 'win32') {
+    try {
+      const out = execFileSync('netstat', ['-ano', '-p', 'TCP'], {
+        encoding: 'utf8',
+        timeout: 8000,
+        windowsHide: true,
+      });
+      const portToken = `:${port}`;
+      for (const line of out.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const parts = trimmed.split(/\s+/);
+        if (parts.length < 5) continue;
+        if (parts[0].toUpperCase() !== 'TCP') continue;
+        if (parts[3].toUpperCase() !== 'LISTENING') continue;
+        if (parts[1].endsWith(portToken)) {
+          addPid(parts[parts.length - 1]);
+        }
+      }
+    } catch {
+      // Fallback ke PowerShell di bawah
+    }
+    if (pids.size === 0) {
+      try {
+        const psCmd = `Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess`;
+        const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', psCmd], {
+          encoding: 'utf8',
+          timeout: 8000,
+          windowsHide: true,
+        });
+        for (const line of out.split(/\r?\n/)) {
+          addPid(line);
+        }
+      } catch {
+        // ignore
+      }
+    }
+  } else {
+    try {
+      const out = execFileSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], {
+        encoding: 'utf8',
+        timeout: 5000,
+      });
+      for (const line of out.split(/\r?\n/)) {
+        addPid(line);
+      }
+    } catch {
+      // Fallback ke ss pada Linux
+    }
+    if (pids.size === 0 && process.platform === 'linux') {
+      try {
+        const out = execFileSync('ss', ['-lptnH', `sport = :${port}`], {
+          encoding: 'utf8',
+          timeout: 5000,
+        });
+        const matches = out.matchAll(/pid=(\d+)/g);
+        for (const m of matches) {
+          addPid(m[1]);
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  return Array.from(pids);
+}
+
+function killPidsOnPort(port: number): number[] {
+  const pids = findPidsListeningOnPort(port);
+  const killed: number[] = [];
+  for (const pid of pids) {
+    try {
+      if (process.platform === 'win32') {
+        execFileSync('taskkill', ['/F', '/T', '/PID', String(pid)], {
+          stdio: 'ignore',
+          timeout: 8000,
+          windowsHide: true,
+        });
+      } else {
+        process.kill(pid, 'SIGKILL');
+      }
+      killed.push(pid);
+    } catch {
+      // Coba abaikan jika proses sudah keluar atau butuh hak akses lebih
+    }
+  }
+  if (killed.length === 0 && process.platform === 'linux') {
+    try {
+      execFileSync('fuser', ['-k', `${port}/tcp`], {
+        stdio: 'ignore',
+        timeout: 5000,
+      });
+    } catch {
+      // ignore
+    }
+  }
+  return killed;
+}
+
+async function waitForPortAvailable(port: number, timeoutMs = 5000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const isFree = await new Promise<boolean>((resolve) => {
+      const probe = net.createServer();
+      probe.once('error', () => {
+        try {
+          probe.close();
+        } catch {
+          // ignore
+        }
+        resolve(false);
+      });
+      probe.once('listening', () => {
+        probe.close(() => resolve(true));
+      });
+      probe.listen(port, '0.0.0.0');
+    });
+    if (isFree) return true;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
+}
+
+function readInstalledPackageVersion(baseDir: string, pkgName: string): string | null {
+  try {
+    const pkgJsonPath = path.join(baseDir, 'node_modules', pkgName, 'package.json');
+    if (!fs.existsSync(pkgJsonPath)) return null;
+    const raw = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8')) as { version?: unknown };
+    const ver = typeof raw.version === 'string' ? raw.version.trim() : '';
+    return /^[0-9]+\.[0-9]+\.[0-9]+/.test(ver) ? ver : null;
+  } catch {
+    return null;
+  }
+}
+
+function isPackageHealthyOnDisk(baseDir: string, pkgName: string): boolean {
+  try {
+    const pkgDir = path.join(baseDir, 'node_modules', pkgName);
+    const pkgJsonPath = path.join(pkgDir, 'package.json');
+    if (!fs.existsSync(pkgJsonPath)) return false;
+    const raw = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8')) as { main?: unknown; exports?: unknown };
+    if (typeof raw.main === 'string' && raw.main.trim()) {
+      const mainPath = path.resolve(pkgDir, raw.main.trim());
+      if (!fs.existsSync(mainPath) && !fs.existsSync(`${mainPath}.js`) && !fs.existsSync(path.join(mainPath, 'index.js'))) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function syncEnginePackagesIntoOptionalDeps(
+  baseDir: string,
+  pkgVersions: Record<string, string>,
+): string[] {
+  const pkgJsonPath = path.join(baseDir, 'package.json');
+  const added: string[] = [];
+  if (!fs.existsSync(pkgJsonPath)) return added;
+  const entries = Object.entries(pkgVersions).filter(([name, ver]) => name && ver);
+  if (entries.length === 0) return added;
+  try {
+    const raw = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8')) as Record<string, unknown>;
+    const deps = (raw.dependencies && typeof raw.dependencies === 'object' ? raw.dependencies : {}) as Record<string, string>;
+    const devDeps = (raw.devDependencies && typeof raw.devDependencies === 'object' ? raw.devDependencies : {}) as Record<string, string>;
+    const optDeps = (raw.optionalDependencies && typeof raw.optionalDependencies === 'object'
+      ? { ...(raw.optionalDependencies as Record<string, string>) }
+      : {}) as Record<string, string>;
+    let changed = false;
+    for (const [name, version] of entries) {
+      if (deps[name] || devDeps[name] || optDeps[name]) continue;
+      optDeps[name] = `^${version}`;
+      added.push(`${name}@^${version}`);
+      changed = true;
+    }
+    if (!changed) return added;
+    raw.optionalDependencies = optDeps;
+    const tmpPath = `${pkgJsonPath}.wantap.tmp`;
+    fs.writeFileSync(tmpPath, `${JSON.stringify(raw, null, 2)}\n`, 'utf8');
+    fs.renameSync(tmpPath, pkgJsonPath);
+  } catch (err) {
+    console.warn('[WARN] Gagal menyimpan optionalDependencies ke package.json:', err instanceof Error ? err.message : err);
+  }
+  return added;
+}
+
 async function startServer() {
   const app = express();
   const server = http.createServer(app);
@@ -1918,6 +2118,10 @@ async function startServer() {
     serverStats.lastRecoveryMessage = `[uncaughtException] ${msg.slice(0, 120)}`;
     const code = (err as { code?: string } | null)?.code;
     if (code === 'EADDRINUSE') {
+      if (typeof handlePortInUseAndRestart === 'function') {
+        handlePortInUseAndRestart(PORT);
+        return;
+      }
       console.error('[FATAL] Port sudah dipakai proses lain (EADDRINUSE):', msg);
       process.exit(1);
     }
@@ -6953,18 +7157,16 @@ async function startServer() {
   };
 
   const MAX_NPM_OUTPUT_CHARS = 6000;
-  const NPM_UPDATE_TIMEOUT_MS = 180_000;
+  const NPM_UPDATE_TIMEOUT_MS = 300_000;
   const SETUP_TASK_TIMEOUT_MS = 300_000;
 
   const isPkgResolvableGlobally = (pkgName: string): boolean => {
     const roots = Array.from(
-      new Set([
-        path.join(__dirname, 'package.json'),
-        path.join(process.cwd(), 'package.json'),
-        path.join(STANDALONE_DIR, 'package.json'),
-      ]),
+      new Set([__dirname, process.cwd(), STANDALONE_DIR]),
     );
-    for (const pkgPath of roots) {
+    for (const rootDir of roots) {
+      if (isPackageHealthyOnDisk(rootDir, pkgName)) return true;
+      const pkgPath = path.join(rootDir, 'package.json');
       if (!fs.existsSync(pkgPath)) continue;
       try {
         createRequire(pkgPath).resolve(pkgName);
@@ -7274,6 +7476,15 @@ async function startServer() {
       child.on('close', (code) => {
         if (settled) return;
         if (code === 0) {
+          const versionsToSave: Record<string, string> = {};
+          const waVer = readInstalledPackageVersion(__dirname, 'whatsapp-web.js');
+          const qrVer = readInstalledPackageVersion(__dirname, 'qrcode-terminal');
+          if (waVer) versionsToSave['whatsapp-web.js'] = waVer;
+          if (qrVer) versionsToSave['qrcode-terminal'] = qrVer;
+          const protectedList = syncEnginePackagesIntoOptionalDeps(__dirname, versionsToSave);
+          if (protectedList.length > 0) {
+            appendNpmOutput(`\n[PROTEKSI] Disimpan ke optionalDependencies agar tidak terhapus saat npm update: ${protectedList.join(', ')}\n`);
+          }
           const needRestart = !engineAvailable;
           appendNpmOutput(
             needRestart
@@ -7285,7 +7496,7 @@ async function startServer() {
             0,
             needRestart
               ? 'Modul WhatsApp berhasil dipasang! Server sedang restart otomatis...'
-              : 'Modul whatsapp-web.js & qrcode-terminal sudah terpasang & diperbarui.',
+              : 'Modul whatsapp-web.js & qrcode-terminal sudah terpasang & terlindungi dari penghapusan.',
             needRestart,
           );
           return;
@@ -7363,8 +7574,53 @@ async function startServer() {
       });
     };
 
+    const prevRootVersions: Record<string, string> = {};
+    const prevWaRoot = readInstalledPackageVersion(__dirname, 'whatsapp-web.js');
+    const prevQrRoot = readInstalledPackageVersion(__dirname, 'qrcode-terminal');
+    if (prevWaRoot) prevRootVersions['whatsapp-web.js'] = prevWaRoot;
+    if (prevQrRoot) prevRootVersions['qrcode-terminal'] = prevQrRoot;
+
     const hadWaBefore = isPkgResolvableGlobally('whatsapp-web.js');
     const hadQrTermBefore = isPkgResolvableGlobally('qrcode-terminal');
+    const waInStandaloneOnly =
+      !prevWaRoot && isPackageHealthyOnDisk(STANDALONE_DIR, 'whatsapp-web.js');
+
+    // Daftarkan modul lokal yang sudah terpasang ke optionalDependencies SEBELUM npm update
+    // agar npm tidak menghapus (prune) whatsapp-web.js & qrcode-terminal dari node_modules!
+    if (Object.keys(prevRootVersions).length > 0) {
+      const protectedEntries = syncEnginePackagesIntoOptionalDeps(__dirname, prevRootVersions);
+      if (protectedEntries.length > 0) {
+        appendNpmOutput(
+          `[PROTEKSI] Mendaftarkan paket engine ke optionalDependencies agar tidak terhapus saat npm update: ${protectedEntries.join(', ')}\n`,
+        );
+        emitNpmUpdateStatus();
+      }
+    }
+
+    const baseNpmEnv = () => {
+      const env = { ...process.env };
+      if (findLocalBrowserExecutable()) {
+        env.PUPPETEER_SKIP_DOWNLOAD = 'true';
+      }
+      return env;
+    };
+
+    const spawnNpm = (cwd: string, args: string[]) => {
+      const cmdLabel = `npm ${args.join(' ')}`;
+      return process.platform === 'win32'
+        ? spawn(cmdLabel, [], {
+            cwd,
+            shell: true,
+            env: baseNpmEnv(),
+            stdio: ['ignore', 'pipe', 'pipe'],
+          })
+        : spawn('npm', args, {
+            cwd,
+            shell: false,
+            env: baseNpmEnv(),
+            stdio: ['ignore', 'pipe', 'pipe'],
+          });
+    };
 
     const runStandaloneUpdateIfInstalled = (
       usedLegacy: boolean,
@@ -7373,12 +7629,21 @@ async function startServer() {
       if (settled) return;
       const standaloneNodeModules = path.join(STANDALONE_DIR, 'node_modules');
       if (!fs.existsSync(path.join(STANDALONE_DIR, 'package.json')) || !fs.existsSync(standaloneNodeModules)) {
+        const waNowOk = isPkgResolvableGlobally('whatsapp-web.js');
+        if (!waNowOk && hadWaBefore) {
+          finalize(
+            'error',
+            1,
+            'Peringatan: whatsapp-web.js hilang setelah update dan gagal dipulihkan. Klik "npm install --no-save --legacy-peer-deps" untuk memulihkan.',
+          );
+          return;
+        }
         appendNpmOutput('\n[SELESAI] Seluruh paket proyek & modul WhatsApp berhasil diperbarui tanpa ada yang dihapus.\n');
         finalize(
           'done',
           0,
           needsRestart
-            ? 'Semua paket diperbarui & modul WhatsApp dipasang! Server sedang restart otomatis...'
+            ? 'Semua paket diperbarui & modul WhatsApp siap! Server sedang restart otomatis...'
             : usedLegacy
               ? 'Semua paket berhasil diperbarui (legacy peer deps) & modul WhatsApp tetap utuh.'
               : 'Semua paket berhasil diperbarui & modul WhatsApp tetap utuh.',
@@ -7394,26 +7659,8 @@ async function startServer() {
       npmUpdateState.message = 'Memperbarui paket fixed-standalone...';
       emitNpmUpdateStatus();
 
-      const env = { ...process.env };
-      if (findLocalBrowserExecutable()) {
-        env.PUPPETEER_SKIP_DOWNLOAD = 'true';
-      }
-
       try {
-        const child =
-          process.platform === 'win32'
-            ? spawn('npm update --legacy-peer-deps', [], {
-                cwd: STANDALONE_DIR,
-                shell: true,
-                env,
-                stdio: ['ignore', 'pipe', 'pipe'],
-              })
-            : spawn('npm', args, {
-                cwd: STANDALONE_DIR,
-                shell: false,
-                env,
-                stdio: ['ignore', 'pipe', 'pipe'],
-              });
+        const child = spawnNpm(STANDALONE_DIR, args);
         activeChild = child;
 
         child.stdout?.on('data', (chunk) => {
@@ -7431,11 +7678,7 @@ async function startServer() {
         child.on('error', (err) => {
           const errMsg = err instanceof Error ? err.message : String(err);
           appendNpmOutput(`\n[WARN] Standalone update error: ${errMsg}\n`);
-          finalize(
-            'done',
-            0,
-            'Paket utama & whatsapp-web.js berhasil diperbarui.',
-          );
+          finalize('done', 0, 'Paket utama & whatsapp-web.js berhasil diperbarui.');
           if (needsRestart) scheduleSelfRestart('Update paket selesai');
         });
         child.on('close', (code) => {
@@ -7444,6 +7687,31 @@ async function startServer() {
             appendNpmOutput('\n[SELESAI] Seluruh paket proyek, modul WhatsApp, dan standalone berhasil diperbarui.\n');
           } else {
             appendNpmOutput(`\n[INFO] ${cmdLabel} keluar dengan kode ${code}.\n`);
+          }
+          // Verifikasi akhir apakah whatsapp-web.js masih utuh (root maupun fixed-standalone)
+          if (!isPackageHealthyOnDisk(STANDALONE_DIR, 'whatsapp-web.js') && waInStandaloneOnly) {
+            appendNpmOutput('\n[AUTO-FIX] Memulihkan whatsapp-web.js di folder fixed-standalone...\n');
+            const fixChild = spawnNpm(STANDALONE_DIR, ['install', '--legacy-peer-deps', 'whatsapp-web.js', 'qrcode-terminal']);
+            activeChild = fixChild;
+            fixChild.stdout?.on('data', (c) => { process.stdout.write(String(c)); appendNpmOutput(c); emitNpmUpdateStatus(); });
+            fixChild.stderr?.on('data', (c) => { process.stderr.write(String(c)); appendNpmOutput(c); emitNpmUpdateStatus(); });
+            fixChild.on('close', () => {
+              if (settled) return;
+              const okNow = isPkgResolvableGlobally('whatsapp-web.js');
+              if (!okNow) {
+                finalize('error', 1, 'Gagal menjaga whatsapp-web.js setelah update. Jalankan npm run setup.');
+                return;
+              }
+              finalize(
+                'done',
+                0,
+                needsRestart
+                  ? 'Semua paket diperbarui & modul WhatsApp dipulihkan! Server sedang restart otomatis...'
+                  : 'Semua paket proyek & whatsapp-web.js tetap utuh setelah update.',
+              );
+              if (needsRestart) scheduleSelfRestart('Update paket selesai');
+            });
+            return;
           }
           finalize(
             'done',
@@ -7463,46 +7731,53 @@ async function startServer() {
     };
 
     const runEnsureAndUpdateEnginePackages = (
-      useLegacyPeerDeps: boolean,
       usedLegacyForUpdate: boolean,
+      attemptFallbackVersion = false,
     ) => {
       if (settled) return;
-      const args = ['install', '--no-save', '--force'];
-      if (useLegacyPeerDeps) args.push('--legacy-peer-deps');
-      args.push('whatsapp-web.js@latest', 'qrcode-terminal@latest');
-      const cmdLabel = `npm ${args.join(' ')}`;
-      const notice = `\n[UPDATE ENGINE] Memastikan seluruh modul WhatsApp ikut diperbarui & tidak terhapus:\n$ ${cmdLabel}\n`;
-      appendNpmOutput(notice);
-      console.log(`[NPM UPDATE] ${notice.trim()}`);
-      npmUpdateState.message = 'Memperbarui whatsapp-web.js & qrcode-terminal...';
-      emitNpmUpdateStatus();
-
-      const env = { ...process.env };
-      if (findLocalBrowserExecutable()) {
-        env.PUPPETEER_SKIP_DOWNLOAD = 'true';
+      const missingNow: string[] = [];
+      if (!isPkgResolvableGlobally('whatsapp-web.js')) {
+        const spec = attemptFallbackVersion && prevWaRoot ? `whatsapp-web.js@^${prevWaRoot}` : 'whatsapp-web.js';
+        missingNow.push(spec);
+      }
+      if (!isPkgResolvableGlobally('qrcode-terminal')) {
+        const spec = attemptFallbackVersion && prevQrRoot ? `qrcode-terminal@^${prevQrRoot}` : 'qrcode-terminal';
+        missingNow.push(spec);
       }
 
-      let restoreOutput = '';
+      // Bila keduanya masih utuh dan sehat di disk, tidak perlu reinstall --force yang berisiko merusak!
+      if (missingNow.length === 0) {
+        const latestVerMap: Record<string, string> = {};
+        const curWa = readInstalledPackageVersion(__dirname, 'whatsapp-web.js');
+        const curQr = readInstalledPackageVersion(__dirname, 'qrcode-terminal');
+        if (curWa) latestVerMap['whatsapp-web.js'] = curWa;
+        if (curQr) latestVerMap['qrcode-terminal'] = curQr;
+        if (Object.keys(latestVerMap).length > 0) {
+          syncEnginePackagesIntoOptionalDeps(__dirname, latestVerMap);
+        }
+        appendNpmOutput('\n[OK] Modul whatsapp-web.js & qrcode-terminal tetap utuh dan tidak terhapus.\n');
+        emitNpmUpdateStatus();
+        const needRestart = !engineAvailable && isPkgResolvableGlobally('whatsapp-web.js');
+        runStandaloneUpdateIfInstalled(usedLegacyForUpdate, needRestart);
+        return;
+      }
+
+      // Hanya pasang yang benar-benar belum ada / hilang menggunakan --save-optional (TANPA --force!)
+      // sehingga disimpan permanen di package.json dan tidak pernah terhapus lagi saat npm update.
+      const args = ['install', '--save-optional', '--legacy-peer-deps', ...missingNow];
+      const cmdLabel = `npm ${args.join(' ')}`;
+      const notice = `\n[PROTEKSI ENGINE] Memulihkan & mengunci modul WhatsApp agar tidak hilang lagi:\n$ ${cmdLabel}\n`;
+      appendNpmOutput(notice);
+      console.log(`[NPM UPDATE] ${notice.trim()}`);
+      npmUpdateState.message = 'Memulihkan & mengunci modul whatsapp-web.js...';
+      emitNpmUpdateStatus();
+
       try {
-        const child =
-          process.platform === 'win32'
-            ? spawn(cmdLabel, [], {
-                cwd: __dirname,
-                shell: true,
-                env,
-                stdio: ['ignore', 'pipe', 'pipe'],
-              })
-            : spawn('npm', args, {
-                cwd: __dirname,
-                shell: false,
-                env,
-                stdio: ['ignore', 'pipe', 'pipe'],
-              });
+        const child = spawnNpm(__dirname, args);
         activeChild = child;
 
         child.stdout?.on('data', (chunk) => {
           const text = String(chunk || '');
-          restoreOutput += text;
           process.stdout.write(text);
           appendNpmOutput(text);
           emitNpmUpdateStatus();
@@ -7510,7 +7785,6 @@ async function startServer() {
 
         child.stderr?.on('data', (chunk) => {
           const text = String(chunk || '');
-          restoreOutput += text;
           process.stderr.write(text);
           appendNpmOutput(text);
           emitNpmUpdateStatus();
@@ -7518,43 +7792,45 @@ async function startServer() {
 
         child.on('error', (err) => {
           const errMsg = err instanceof Error ? err.message : String(err);
-          appendNpmOutput(`\n[ERROR] Gagal memperbarui whatsapp-web.js: ${errMsg}\n`);
-          finalize('error', null, `Paket utama terupdate, tetapi gagal memperbarui whatsapp-web.js: ${errMsg}`);
+          appendNpmOutput(`\n[ERROR] Gagal memulihkan modul WhatsApp: ${errMsg}\n`);
+          finalize('error', null, `Paket utama terupdate, tetapi gagal memulihkan whatsapp-web.js: ${errMsg}`);
         });
 
         child.on('close', (code) => {
           if (settled) return;
-          if (code === 0) {
+          const waHealthyNow = isPkgResolvableGlobally('whatsapp-web.js');
+          if (code === 0 && waHealthyNow) {
             const needRestart = !engineAvailable;
             runStandaloneUpdateIfInstalled(usedLegacyForUpdate, needRestart);
             return;
           }
-          const hasEresolve =
-            !useLegacyPeerDeps &&
-            /ERESOLVE|unable to resolve dependency tree|conflicting peer dependency/i.test(
-              restoreOutput,
-            );
-          if (hasEresolve) {
-            runEnsureAndUpdateEnginePackages(true, usedLegacyForUpdate);
+          if (!attemptFallbackVersion && (prevWaRoot || prevQrRoot)) {
+            appendNpmOutput('\n[AUTO-FIX] Mencoba memulihkan versi sebelumnya yang sebelumnya berjalan stabil...\n');
+            runEnsureAndUpdateEnginePackages(usedLegacyForUpdate, true);
             return;
           }
-          appendNpmOutput(`\n[GAGAL] Pembaruan modul WhatsApp keluar dengan kode ${code}.\n`);
+          if (waHealthyNow && !hadQrTermBefore) {
+            runStandaloneUpdateIfInstalled(usedLegacyForUpdate, !engineAvailable);
+            return;
+          }
+          appendNpmOutput(`\n[GAGAL] Pemulihan modul WhatsApp keluar dengan kode ${code}.\n`);
           finalize(
             'error',
             code,
-            `Paket terupdate, tetapi gagal memperbarui whatsapp-web.js (kode ${code ?? 'unknown'}). Jalankan: npm run setup`,
+            `Paket terupdate, tetapi gagal memulihkan whatsapp-web.js (kode ${code ?? 'unknown'}). Jalankan: npm run setup`,
           );
         });
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
         appendNpmOutput(`\n[ERROR] ${errMsg}\n`);
-        finalize('error', null, `Gagal memperbarui whatsapp-web.js: ${errMsg}`);
+        finalize('error', null, `Gagal memulihkan whatsapp-web.js: ${errMsg}`);
       }
     };
 
     const runNpmAttempt = (legacyPeerDeps: boolean) => {
       if (settled) return;
-      const cmdLabel = legacyPeerDeps ? 'npm update --legacy-peer-deps' : 'npm update';
+      const args = legacyPeerDeps ? ['update', '--legacy-peer-deps'] : ['update'];
+      const cmdLabel = `npm ${args.join(' ')}`;
       let attemptOutput = '';
       if (legacyPeerDeps) {
         const notice = '\n[AUTO-FIX] Konflik peer dependency (ERESOLVE) terdeteksi. Menjalankan ulang otomatis:\n$ npm update --legacy-peer-deps\n';
@@ -7565,18 +7841,7 @@ async function startServer() {
       }
 
       try {
-        const child =
-          process.platform === 'win32'
-            ? spawn(cmdLabel, [], {
-                cwd: __dirname,
-                shell: true,
-                stdio: ['ignore', 'pipe', 'pipe'],
-              })
-            : spawn('npm', legacyPeerDeps ? ['update', '--legacy-peer-deps'] : ['update'], {
-                cwd: __dirname,
-                shell: false,
-                stdio: ['ignore', 'pipe', 'pipe'],
-              });
+        const child = spawnNpm(__dirname, args);
         activeChild = child;
 
         child.stdout?.on('data', (chunk) => {
@@ -7604,7 +7869,7 @@ async function startServer() {
         child.on('close', (code) => {
           if (settled) return;
           if (code === 0) {
-            runEnsureAndUpdateEnginePackages(true, legacyPeerDeps);
+            runEnsureAndUpdateEnginePackages(legacyPeerDeps, false);
             return;
           }
 
@@ -7634,8 +7899,8 @@ async function startServer() {
       } catch {
         // ignore
       }
-      appendNpmOutput('\n[TIMEOUT] npm update melebihi batas waktu 3 menit.\n');
-      finalize('error', null, 'Proses npm update melebihi batas waktu (3 menit).');
+      appendNpmOutput('\n[TIMEOUT] npm update melebihi batas waktu 5 menit.\n');
+      finalize('error', null, 'Proses npm update melebihi batas waktu (5 menit).');
     }, NPM_UPDATE_TIMEOUT_MS);
 
     runNpmAttempt(false);
@@ -10687,13 +10952,15 @@ async function startServer() {
     }
   }
 
-  server.on('error', (srvErr: Error) => {
-    serverStats.recoveredErrors += 1;
-    console.error('[ERROR] Server HTTP error:', srvErr.message);
-  });
-
   const PORT = Number(process.env.PORT) || 3000;
-  server.listen(PORT, '0.0.0.0', () => {
+  const MAX_PORT_RECOVERY_ATTEMPTS = 3;
+  let portRecoveryAttempts = 0;
+  let isRecoveringPort = false;
+  let listeningHandled = false;
+
+  const onServerListening = () => {
+    if (listeningHandled) return;
+    listeningHandled = true;
     console.log(`Server berjalan di http://localhost:${PORT}`);
     if (engineAvailable) {
       console.log('Engine whatsapp-web.js terdeteksi! Menginisialisasi sesi aktif & perangkat tertaut...');
@@ -10732,7 +10999,68 @@ async function startServer() {
       console.log('  Opsi 2 (Cepat): npm install --no-save --legacy-peer-deps whatsapp-web.js qrcode-terminal  (lalu npm start)');
       console.log('  Opsi 3 (Standalone): cd fixed-standalone && npm install && npm start');
     }
+  };
+
+  function handlePortInUseAndRestart(targetPort: number) {
+    if (isRecoveringPort) return;
+    isRecoveringPort = true;
+    portRecoveryAttempts += 1;
+
+    if (portRecoveryAttempts > MAX_PORT_RECOVERY_ATTEMPTS) {
+      console.error(
+        `[FATAL] Port ${targetPort} masih dipakai proses lain setelah ${MAX_PORT_RECOVERY_ATTEMPTS} percobaan penutupan otomatis. Tutup aplikasi lain di port ${targetPort} (atau jalankan sebagai Administrator).`,
+      );
+      process.exit(1);
+    }
+
+    console.warn(
+      `[PORT] Port ${targetPort} sedang dipakai proses lain (EADDRINUSE). Menutup port & memulai ulang otomatis (percobaan ${portRecoveryAttempts}/${MAX_PORT_RECOVERY_ATTEMPTS})...`,
+    );
+
+    void (async () => {
+      try {
+        const killedPids = killPidsOnPort(targetPort);
+        if (killedPids.length > 0) {
+          console.log(`[PORT] Proses di port ${targetPort} dihentikan: PID ${killedPids.join(', ')}`);
+        } else {
+          console.log(`[PORT] Menunggu pelepasan port ${targetPort} oleh sistem operasi...`);
+        }
+        const freed = await waitForPortAvailable(targetPort, 5000);
+        if (freed) {
+          console.log(`[PORT] Port ${targetPort} berhasil dibebaskan! Memulai ulang server...`);
+        } else {
+          console.warn(`[PORT] Port ${targetPort} belum sepenuhnya bebas, mencoba mengikat ulang...`);
+        }
+      } catch (err) {
+        console.warn('[PORT] Peringatan saat membebaskan port:', err instanceof Error ? err.message : err);
+      } finally {
+        isRecoveringPort = false;
+        try {
+          server.close(() => {
+            // abaikan
+          });
+        } catch {
+          // ignore
+        }
+        setTimeout(() => {
+          server.listen(targetPort, '0.0.0.0');
+        }, 350);
+      }
+    })();
+  }
+
+  server.on('error', (srvErr: Error) => {
+    const code = (srvErr as { code?: string } | null)?.code;
+    if (code === 'EADDRINUSE') {
+      handlePortInUseAndRestart(PORT);
+      return;
+    }
+    serverStats.recoveredErrors += 1;
+    console.error('[ERROR] Server HTTP error:', srvErr.message);
   });
+
+  server.on('listening', onServerListening);
+  server.listen(PORT, '0.0.0.0');
 }
 
 startServer().catch((err) => {
