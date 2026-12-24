@@ -369,6 +369,7 @@ interface InboxStoryItem {
   hasMedia: boolean;
   viewed: boolean;
   mimetype: string;
+  thumbnail?: string | null;
 }
 
 interface InboxStoryGroup {
@@ -1425,6 +1426,9 @@ export default function App() {
   const [inboxStoriesError, setInboxStoriesError] = useState('');
   const [activeStoryGroupIdx, setActiveStoryGroupIdx] = useState<number | null>(null);
   const [activeStoryItemIdx, setActiveStoryItemIdx] = useState(0);
+  const [storyPaused, setStoryPaused] = useState(false);
+  const [storyViewedIds, setStoryViewedIds] = useState<Record<string, boolean>>({});
+  const [groupContactSearch, setGroupContactSearch] = useState('');
   const [storyMediaCache, setStoryMediaCache] = useState<
     Record<string, { loading: boolean; dataUrl?: string; mimetype?: string; error?: string }>
   >({});
@@ -1551,6 +1555,9 @@ export default function App() {
       socketRef.current.emit('inbox_get_chats');
       setInboxLoadingCalls(true);
       socketRef.current.emit('inbox_get_calls');
+      // Preload kontak & story di background agar pencarian nama & story terasa instan
+      socketRef.current.emit('inbox_get_contacts');
+      socketRef.current.emit('inbox_get_stories');
     } else if (activePage !== 'inbox') {
       clearInboxAutoRetry();
     }
@@ -2861,6 +2868,24 @@ export default function App() {
       setInboxContacts(list);
     });
 
+    socket.on('inbox_contacts_pics', (data: { updates?: Array<{ phoneDigits?: string; profilePicUrl?: string }> }) => {
+      const updates = Array.isArray(data?.updates) ? data.updates : [];
+      if (updates.length === 0) return;
+      const picMap = new Map<string, string>();
+      for (const u of updates) {
+        const d = String(u?.phoneDigits || '').replace(/[^0-9]/g, '');
+        const safe = getSafeExternalUrl(u?.profilePicUrl);
+        if (d && safe) picMap.set(d, safe);
+      }
+      if (picMap.size === 0) return;
+      setInboxContacts((prev) =>
+        prev.map((c) => {
+          const hit = picMap.get(c.phoneDigits);
+          return hit ? { ...c, profilePicUrl: hit } : c;
+        }),
+      );
+    });
+
     socket.on(
       'inbox_save_contact_result',
       (data: { ok?: boolean; syncedToPhone?: boolean; contact?: InboxContact; error?: string }) => {
@@ -3954,6 +3979,7 @@ export default function App() {
 
   const filteredInboxChats = useMemo(() => {
     const q = inboxSearchQuery.trim().toLowerCase();
+    const qDigits = q.replace(/[^0-9]/g, '');
     return inboxChats.filter((c) => {
       if (inboxFilter === 'unread' && !(c.unreadCount > 0)) return false;
       if (inboxFilter === 'groups' && !c.isGroup) return false;
@@ -3962,19 +3988,163 @@ export default function App() {
       const safeName = getSafeChatDisplayName(c.id, c.name, validPhone);
       return (
         safeName.toLowerCase().includes(q) ||
-        validPhone.includes(q) ||
+        (qDigits.length > 0 && validPhone.includes(qDigits)) ||
         c.lastMessagePreview.toLowerCase().includes(q)
       );
     });
   }, [inboxChats, inboxSearchQuery, inboxFilter, lang]);
 
+  // Kontak tersimpan yang cocok dengan kotak pencarian utama (muncul langsung di bawah daftar chat)
+  const matchingContactsInMainSearch = useMemo(() => {
+    const q = inboxSearchQuery.trim().toLowerCase();
+    if (!q || inboxFilter === 'calls' || inboxFilter === 'stories' || inboxFilter === 'groups') return [];
+    const qDigits = q.replace(/[^0-9]/g, '');
+    const chatPhones = new Set(
+      filteredInboxChats
+        .map((c) => getValidDisplayPhoneDigits(c.id, c.phoneDigits))
+        .filter((d) => d.length >= 8),
+    );
+    return inboxContacts
+      .filter((c) => {
+        if (chatPhones.has(c.phoneDigits)) return false;
+        const nameMatch = (c.name || '').toLowerCase().includes(q);
+        const digitMatch = qDigits.length > 0 && c.phoneDigits.includes(qDigits);
+        return nameMatch || digitMatch;
+      })
+      .slice(0, 12);
+  }, [inboxSearchQuery, inboxFilter, inboxContacts, filteredInboxChats]);
+
+  // Daftar kontak di drawer Chat Baru (bug pencarian huruf vs string kosong sudah diperbaiki!)
+  const groupedFabContacts = useMemo(() => {
+    const q = inboxContactSearch.trim().toLowerCase();
+    const qDigits = q.replace(/[^0-9]/g, '');
+    const filtered = q
+      ? inboxContacts.filter((c) => {
+          const nameMatch = (c.name || '').toLowerCase().includes(q);
+          const digitMatch = qDigits.length > 0 && c.phoneDigits.includes(qDigits);
+          return nameMatch || digitMatch;
+        })
+      : inboxContacts;
+    const buckets: Array<{ letter: string; items: InboxContact[] }> = [];
+    const map = new Map<string, InboxContact[]>();
+    for (const c of filtered) {
+      const ch = (c.name || c.phoneDigits || '#').trim().charAt(0).toUpperCase();
+      const letter = /^[A-Z]$/.test(ch) ? ch : '#';
+      if (!map.has(letter)) {
+        const arr: InboxContact[] = [];
+        map.set(letter, arr);
+        buckets.push({ letter, items: arr });
+      }
+      map.get(letter)!.push(c);
+    }
+    buckets.sort((a, b) => (a.letter === '#' ? 1 : b.letter === '#' ? -1 : a.letter.localeCompare(b.letter)));
+    return buckets;
+  }, [inboxContacts, inboxContactSearch]);
+
+  const filteredGroupContacts = useMemo(() => {
+    const q = groupContactSearch.trim().toLowerCase();
+    const qDigits = q.replace(/[^0-9]/g, '');
+    if (!q) return inboxContacts;
+    return inboxContacts.filter((c) => {
+      const nameMatch = (c.name || '').toLowerCase().includes(q);
+      const digitMatch = qDigits.length > 0 && c.phoneDigits.includes(qDigits);
+      return nameMatch || digitMatch;
+    });
+  }, [inboxContacts, groupContactSearch]);
+
+  const hasUnviewedStories = useMemo(
+    () =>
+      inboxStories.some(
+        (g) => g.hasUnviewed && g.items.some((it) => !it.viewed && !it.isFromMe && !storyViewedIds[it.id]),
+      ),
+    [inboxStories, storyViewedIds],
+  );
+
+  // Auto-mark story viewed + prefetch next story media + keyboard/auto-advance timer
+  useEffect(() => {
+    if (activeStoryGroupIdx === null) return;
+    const group = inboxStories[activeStoryGroupIdx];
+    const item = group?.items?.[activeStoryItemIdx];
+    if (!group || !item) return;
+
+    setStoryViewedIds((prev) => (prev[item.id] ? prev : { ...prev, [item.id]: true }));
+
+    // Pastikan media item saat ini dimuat
+    if (item.hasMedia && !storyMediaCache[item.id] && socketRef.current && isSocketConnected && isWhatsAppReady) {
+      setStoryMediaCache((prev) => ({ ...prev, [item.id]: { loading: true } }));
+      socketRef.current.emit('inbox_get_story_media', { storyId: item.id });
+    }
+    // Prefetch 1 story berikutnya di background agar pindah story instan
+    const nextItem =
+      group.items[activeStoryItemIdx + 1] || inboxStories[activeStoryGroupIdx + 1]?.items?.[0];
+    if (
+      nextItem &&
+      nextItem.hasMedia &&
+      !storyMediaCache[nextItem.id] &&
+      socketRef.current &&
+      isSocketConnected &&
+      isWhatsAppReady
+    ) {
+      setStoryMediaCache((prev) => ({ ...prev, [nextItem.id]: { loading: true } }));
+      socketRef.current.emit('inbox_get_story_media', { storyId: nextItem.id });
+    }
+
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveStoryGroupIdx(null);
+      } else if (e.key === 'ArrowRight') {
+        if (activeStoryItemIdx + 1 < group.items.length) setActiveStoryItemIdx((v) => v + 1);
+        else if (activeStoryGroupIdx + 1 < inboxStories.length) {
+          setActiveStoryGroupIdx((v) => (v === null ? null : v + 1));
+          setActiveStoryItemIdx(0);
+        } else {
+          setActiveStoryGroupIdx(null);
+        }
+      } else if (e.key === 'ArrowLeft') {
+        if (activeStoryItemIdx > 0) setActiveStoryItemIdx((v) => v - 1);
+        else if (activeStoryGroupIdx > 0) {
+          const prevG = inboxStories[activeStoryGroupIdx - 1];
+          setActiveStoryGroupIdx(activeStoryGroupIdx - 1);
+          setActiveStoryItemIdx(Math.max(0, (prevG?.items?.length || 1) - 1));
+        }
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        setStoryPaused((p) => !p);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+
+    // Auto-advance setiap 5.5 detik untuk story teks / foto (video memakai onEnded)
+    const isVideo = item.type === 'video' || Boolean(storyMediaCache[item.id]?.mimetype?.startsWith('video/'));
+    const waitingMedia = item.hasMedia && !storyMediaCache[item.id]?.dataUrl && !storyMediaCache[item.id]?.error;
+    let timerId: number | null = null;
+    if (!storyPaused && !isVideo && !waitingMedia) {
+      timerId = window.setTimeout(() => {
+        if (activeStoryItemIdx + 1 < group.items.length) {
+          setActiveStoryItemIdx((v) => v + 1);
+        } else if (activeStoryGroupIdx + 1 < inboxStories.length) {
+          setActiveStoryGroupIdx((v) => (v === null ? null : v + 1));
+          setActiveStoryItemIdx(0);
+        } else {
+          setActiveStoryGroupIdx(null);
+        }
+      }, 5500);
+    }
+
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [activeStoryGroupIdx, activeStoryItemIdx, inboxStories, storyMediaCache, storyPaused, isSocketConnected, isWhatsAppReady]);
+
   const filteredInboxCalls = useMemo(() => {
     const q = inboxSearchQuery.trim().toLowerCase();
+    const qDigits = q.replace(/[^0-9]/g, '');
     return inboxCalls.filter((c) => {
       if (!q) return true;
       const validPhone = getValidDisplayPhoneDigits(c.chatId, c.phoneDigits);
       const safeName = getSafeChatDisplayName(c.chatId, c.name, validPhone);
-      return safeName.toLowerCase().includes(q) || validPhone.includes(q);
+      return safeName.toLowerCase().includes(q) || (qDigits.length > 0 && validPhone.includes(qDigits));
     });
   }, [inboxCalls, inboxSearchQuery, lang]);
 
@@ -6767,45 +6937,165 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="grid h-full min-h-0 grid-cols-1 overflow-hidden lg:grid-cols-[360px_1fr]">
+                <div className="grid h-full min-h-0 grid-cols-1 overflow-hidden lg:grid-cols-[64px_380px_1fr]">
+                  {/* Navigation Rail Vertikal Kiri 100% Ala WhatsApp Web Desktop */}
+                  <nav
+                    aria-label="Navigasi WhatsApp Web"
+                    className="hidden lg:flex h-full flex-col items-center justify-between border-r border-[#222e35] bg-[#202c33] py-3"
+                  >
+                    <div className="flex flex-col items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowInboxFabPopover(false);
+                          setInboxFilter('all');
+                        }}
+                        title={t.inboxChatHeading}
+                        className={`relative flex h-10 w-10 items-center justify-center rounded-full transition ${
+                          !showInboxFabPopover && inboxFilter !== 'stories' && inboxFilter !== 'calls'
+                            ? 'bg-[#374248] text-[#e9edef]'
+                            : 'text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]'
+                        }`}
+                      >
+                        <MessageSquare className="h-[20px] w-[20px]" />
+                        {totalUnreadInbox > 0 && (
+                          <span className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#00a884] px-1 text-[10px] font-bold text-[#111b21] tabular-nums">
+                            {totalUnreadInbox > 99 ? '99+' : totalUnreadInbox}
+                          </span>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowInboxFabPopover(false);
+                          setInboxFilter('stories');
+                          if (isSocketConnected && isWhatsAppReady && socketRef.current) {
+                            if (inboxStories.length === 0) setInboxLoadingStories(true);
+                            socketRef.current.emit('inbox_get_stories');
+                          }
+                        }}
+                        title={t.inboxStoriesTitle}
+                        className={`relative flex h-10 w-10 items-center justify-center rounded-full transition ${
+                          !showInboxFabPopover && inboxFilter === 'stories'
+                            ? 'bg-[#374248] text-[#00a884]'
+                            : 'text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]'
+                        }`}
+                      >
+                        <svg viewBox="0 0 24 24" className="h-[21px] w-[21px]" fill="none" stroke="currentColor" strokeWidth="2">
+                          <path d="M12 3a9 9 0 0 1 7.8 4.5" strokeLinecap="round" />
+                          <path d="M20.9 11a9 9 0 0 1-3.4 8" strokeLinecap="round" />
+                          <path d="M13 20.9a9 9 0 0 1-8.5-3.4" strokeLinecap="round" />
+                          <path d="M3.1 13A9 9 0 0 1 8.5 3.7" strokeLinecap="round" />
+                          <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+                        </svg>
+                        {hasUnviewedStories && (
+                          <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border-2 border-[#202c33] bg-[#00a884]" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowInboxFabPopover(false);
+                          setInboxFilter('calls');
+                          if (isSocketConnected && isWhatsAppReady && socketRef.current) {
+                            setInboxLoadingCalls(true);
+                            socketRef.current.emit('inbox_get_calls');
+                          }
+                        }}
+                        title={t.inboxFilterCalls}
+                        className={`flex h-10 w-10 items-center justify-center rounded-full transition ${
+                          !showInboxFabPopover && inboxFilter === 'calls'
+                            ? 'bg-[#374248] text-[#e9edef]'
+                            : 'text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]'
+                        }`}
+                      >
+                        <Phone className="h-[19px] w-[19px]" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInboxFabTab('contacts');
+                          setShowInboxFabPopover(true);
+                          if (isSocketConnected && isWhatsAppReady && socketRef.current) {
+                            if (inboxContacts.length === 0) setInboxLoadingContacts(true);
+                            socketRef.current.emit('inbox_get_contacts');
+                          }
+                        }}
+                        title={t.inboxNewChatFabTitle}
+                        className={`flex h-10 w-10 items-center justify-center rounded-full transition ${
+                          showInboxFabPopover
+                            ? 'bg-[#374248] text-[#00a884]'
+                            : 'text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]'
+                        }`}
+                      >
+                        <Users className="h-[20px] w-[20px]" />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col items-center gap-2">
+                      <a
+                        href="https://web.whatsapp.com"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={t.inboxOpenWebTitle}
+                        className="flex h-10 w-10 items-center justify-center rounded-full text-[#aebac1] transition hover:bg-[#2a3942] hover:text-[#00a884]"
+                      >
+                        <ExternalLink className="h-[18px] w-[18px]" />
+                      </a>
+                    </div>
+                  </nav>
+
                   {/* Sidebar Kiri Ala WhatsApp Web */}
                   <aside
                     className={`${
                       mobileShowChatPanel ? 'hidden lg:flex' : 'flex'
                     } relative h-full min-h-0 flex-col overflow-hidden border-b border-[#222e35] bg-[#111b21] lg:border-b-0 lg:border-r`}
                   >
-                    {/* Header Sidebar (#202c33) */}
-                    <div className="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#202c33] px-4">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#00a884] text-[#111b21]">
-                          <MessageSquare className="h-4.5 w-4.5" />
-                        </div>
-                        <h2 className="truncate text-[16px] font-semibold text-[#e9edef]">{t.inboxChatHeading}</h2>
-                      </div>
+                    {/* Header Sidebar (#111b21 modern WhatsApp Web) */}
+                    <div className="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#111b21] px-4">
+                      <h2 className="truncate text-[22px] font-bold tracking-tight text-[#e9edef]">
+                        {inboxFilter === 'stories'
+                          ? 'Status'
+                          : inboxFilter === 'calls'
+                            ? t.inboxFilterCalls
+                            : t.inboxChatHeading}
+                      </h2>
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => {
-                            setInboxFilter('stories');
+                            setInboxFabTab('contacts');
+                            setShowInboxFabPopover(true);
                             if (isSocketConnected && isWhatsAppReady && socketRef.current) {
-                              setInboxLoadingStories(true);
-                              socketRef.current.emit('inbox_get_stories');
+                              if (inboxContacts.length === 0) setInboxLoadingContacts(true);
+                              socketRef.current.emit('inbox_get_contacts');
                             }
                           }}
-                          title={t.inboxStoriesTitle}
-                          className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
-                            inboxFilter === 'stories'
-                              ? 'bg-[#2a3942] text-[#00a884]'
-                              : 'text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]'
-                          }`}
+                          title={t.inboxNewChatFabTitle}
+                          className="flex h-9 w-9 items-center justify-center rounded-full text-[#aebac1] transition hover:bg-[#202c33] hover:text-[#e9edef]"
                         >
-                          <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2">
-                            <path d="M12 3a9 9 0 0 1 7.8 4.5" strokeLinecap="round" />
-                            <path d="M20.9 11a9 9 0 0 1-3.4 8" strokeLinecap="round" />
-                            <path d="M13 20.9a9 9 0 0 1-8.5-3.4" strokeLinecap="round" />
-                            <path d="M3.1 13A9 9 0 0 1 8.5 3.7" strokeLinecap="round" />
-                            <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
-                          </svg>
+                          <MessageSquarePlus className="h-[20px] w-[20px]" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (inboxFilter === 'stories') {
+                              if (socketRef.current && isSocketConnected && isWhatsAppReady) {
+                                setInboxLoadingStories(true);
+                                socketRef.current.emit('inbox_get_stories', { force: true });
+                              }
+                            } else {
+                              handleRefreshInboxChats();
+                            }
+                          }}
+                          disabled={!isSocketConnected || !isWhatsAppReady || inboxLoadingChats}
+                          title={t.inboxRefreshTitle}
+                          className="flex h-9 w-9 items-center justify-center rounded-full text-[#aebac1] transition hover:bg-[#202c33] hover:text-[#e9edef] disabled:opacity-40"
+                        >
+                          <RefreshCw className={`h-[18px] w-[18px] ${inboxLoadingChats || inboxLoadingStories ? 'animate-spin' : ''}`} />
                         </button>
                         <button
                           type="button"
@@ -6814,34 +7104,16 @@ export default function App() {
                           className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
                             showInboxNewChatBar
                               ? 'bg-[#2a3942] text-[#00a884]'
-                              : 'text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]'
+                              : 'text-[#aebac1] hover:bg-[#202c33] hover:text-[#e9edef]'
                           }`}
                         >
                           <UserPlus className="h-[18px] w-[18px]" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={handleRefreshInboxChats}
-                          disabled={!isSocketConnected || !isWhatsAppReady || inboxLoadingChats}
-                          title={t.inboxRefreshTitle}
-                          className="flex h-9 w-9 items-center justify-center rounded-full text-[#aebac1] transition hover:bg-[#2a3942] hover:text-[#e9edef] disabled:opacity-40"
-                        >
-                          <RefreshCw className={`h-[18px] w-[18px] ${inboxLoadingChats ? 'animate-spin' : ''}`} />
-                        </button>
-                        <a
-                          href="https://web.whatsapp.com"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title={t.inboxOpenWebTitle}
-                          className="flex h-9 w-9 items-center justify-center rounded-full text-[#aebac1] transition hover:bg-[#2a3942] hover:text-[#00a884]"
-                        >
-                          <ExternalLink className="h-[18px] w-[18px]" />
-                        </a>
                       </div>
                     </div>
 
                     {/* Panel Pencarian & Filter Ala WhatsApp Web */}
-                    <div className="space-y-2 border-b border-[#222e35] bg-[#111b21] px-3 py-2">
+                    <div className="space-y-2 bg-[#111b21] px-3 pb-2">
                       {showInboxNewChatBar && (
                         <form
                           onSubmit={(e) => {
@@ -6867,20 +7139,36 @@ export default function App() {
                         </form>
                       )}
 
-                      <div className="relative flex items-center rounded-lg bg-[#202c33]">
-                        <Search className="pointer-events-none ml-3 h-4 w-4 shrink-0 text-[#8696a0]" />
+                      <div className="relative flex h-[36px] items-center rounded-lg bg-[#202c33] px-3 transition focus-within:ring-1 focus-within:ring-[#00a884]/70">
+                        {inboxSearchQuery ? (
+                          <button
+                            type="button"
+                            onClick={() => setInboxSearchQuery('')}
+                            className="mr-2 shrink-0 text-[#00a884] hover:text-[#06cf9c]"
+                            aria-label={t.inboxClearSearch}
+                          >
+                            <ChevronLeft className="h-4 w-4" />
+                          </button>
+                        ) : (
+                          <Search className="pointer-events-none mr-3 h-4 w-4 shrink-0 text-[#8696a0]" />
+                        )}
                         <input
                           type="text"
                           value={inboxSearchQuery}
-                          onChange={(e) => setInboxSearchQuery(e.target.value)}
+                          onChange={(e) => {
+                            setInboxSearchQuery(e.target.value);
+                            if (inboxContacts.length === 0 && socketRef.current && isSocketConnected && isWhatsAppReady) {
+                              socketRef.current.emit('inbox_get_contacts');
+                            }
+                          }}
                           placeholder={t.inboxSearchPlaceholder}
-                          className="w-full bg-transparent px-3 py-1.5 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none"
+                          className="w-full bg-transparent text-[13.5px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none"
                         />
                         {inboxSearchQuery && (
                           <button
                             type="button"
                             onClick={() => setInboxSearchQuery('')}
-                            className="mr-2 text-[#8696a0] hover:text-[#e9edef]"
+                            className="ml-1 text-[#8696a0] hover:text-[#e9edef]"
                             aria-label={t.inboxClearSearch}
                           >
                             <X className="h-3.5 w-3.5" />
@@ -6983,74 +7271,84 @@ export default function App() {
                                     <div className="px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#8696a0]">
                                       {bucket === 'recent' ? t.inboxStoryRecent : t.inboxStoryViewed}
                                     </div>
-                                    {subset.map(({ g, idx }) => {
-                                      const latest = g.items[g.items.length - 1];
-                                      return (
-                                        <button
-                                          key={g.authorId}
-                                          type="button"
-                                          onClick={() => {
-                                            setActiveStoryGroupIdx(idx);
-                                            setActiveStoryItemIdx(0);
-                                            const first = g.items[0];
-                                            if (first?.hasMedia && !storyMediaCache[first.id] && socketRef.current) {
-                                              setStoryMediaCache((prev) => ({ ...prev, [first.id]: { loading: true } }));
-                                              socketRef.current.emit('inbox_get_story_media', { storyId: first.id });
-                                            }
-                                          }}
-                                          className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-[#202c33]"
-                                        >
-                                          <div
-                                            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-[2.5px] ${
-                                              g.hasUnviewed
-                                                ? 'bg-gradient-to-tr from-[#00a884] to-[#25d366]'
-                                                : 'bg-[#54656f]'
-                                            }`}
+                                      {subset.map(({ g, idx }) => {
+                                        const latest = g.items[g.items.length - 1];
+                                        const isGroupUnseen =
+                                          g.hasUnviewed &&
+                                          g.items.some((it) => !it.viewed && !it.isFromMe && !storyViewedIds[it.id]);
+                                        const segCount = Math.max(1, Math.min(10, g.items.length));
+                                        const circ = 2 * Math.PI * 22;
+                                        const gap = segCount > 1 ? 4 : 0;
+                                        const dash = segCount > 1 ? Math.max(2, circ / segCount - gap) : circ;
+                                        return (
+                                          <button
+                                            key={g.authorId}
+                                            type="button"
+                                            onClick={() => {
+                                              setStoryPaused(false);
+                                              setActiveStoryGroupIdx(idx);
+                                              const firstUnseen = g.items.findIndex(
+                                                (it) => !it.viewed && !it.isFromMe && !storyViewedIds[it.id],
+                                              );
+                                              setActiveStoryItemIdx(firstUnseen >= 0 ? firstUnseen : 0);
+                                            }}
+                                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-[#202c33]"
                                           >
-                                            <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-full border-2 border-[#111b21] bg-[#2a3942] text-xs font-semibold text-[#e9edef]">
-                                              {g.profilePicUrl ? (
-                                                <img
-                                                  src={g.profilePicUrl}
-                                                  alt={g.name}
-                                                  className="h-full w-full object-cover"
+                                            <div className="relative flex h-[50px] w-[50px] shrink-0 items-center justify-center">
+                                              <svg viewBox="0 0 50 50" className="absolute inset-0 h-full w-full -rotate-90">
+                                                <circle
+                                                  cx="25"
+                                                  cy="25"
+                                                  r="22"
+                                                  fill="none"
+                                                  stroke={isGroupUnseen ? '#00a884' : '#667781'}
+                                                  strokeWidth="2.4"
+                                                  strokeLinecap="round"
+                                                  strokeDasharray={segCount > 1 ? `${dash} ${gap}` : undefined}
                                                 />
-                                              ) : (
-                                                (g.name || '?').slice(0, 2).toUpperCase()
-                                              )}
+                                              </svg>
+                                              <div className="flex h-[40px] w-[40px] items-center justify-center overflow-hidden rounded-full bg-[#2a3942] text-xs font-semibold text-[#e9edef]">
+                                                {g.profilePicUrl ? (
+                                                  <img
+                                                    src={g.profilePicUrl}
+                                                    alt={g.name}
+                                                    referrerPolicy="no-referrer"
+                                                    className="h-full w-full object-cover"
+                                                  />
+                                                ) : (
+                                                  (g.name || '?').slice(0, 2).toUpperCase()
+                                                )}
+                                              </div>
                                             </div>
-                                          </div>
-                                          <div className="min-w-0 flex-1">
-                                            <div className="flex items-center justify-between gap-2">
-                                              <p className="truncate text-[14px] font-medium text-[#e9edef]">{g.name}</p>
-                                              <span className="shrink-0 text-[11px] text-[#8696a0]">
-                                                {g.items.length} story
-                                              </span>
+                                            <div className="min-w-0 flex-1 border-b border-[#222e35]/70 pb-2">
+                                              <div className="flex items-center justify-between gap-2">
+                                                <p className="truncate text-[15px] font-normal text-[#e9edef]">{g.name}</p>
+                                                <span className="shrink-0 text-[11px] text-[#8696a0] tabular-nums">
+                                                  {g.items.length} story
+                                                </span>
+                                              </div>
+                                              <p className="truncate text-[12.5px] text-[#8696a0]">
+                                                {latest?.timestamp
+                                                  ? formatChatTimestamp(latest.timestamp)
+                                                  : ''}{' '}
+                                                {latest?.hasMedia
+                                                  ? latest.type === 'video'
+                                                    ? '· Video'
+                                                    : '· Foto'
+                                                  : latest?.body
+                                                    ? `· ${latest.body.slice(0, 32)}`
+                                                    : ''}
+                                              </p>
                                             </div>
-                                            <p className="truncate text-[12px] text-[#8696a0]">
-                                              {latest?.timestamp
-                                                ? new Date(latest.timestamp * 1000).toLocaleTimeString('id-ID', {
-                                                    hour: '2-digit',
-                                                    minute: '2-digit',
-                                                  })
-                                                : ''}{' '}
-                                              {latest?.hasMedia
-                                                ? latest.type === 'video'
-                                                  ? '· Video'
-                                                  : '· Foto'
-                                                : latest?.body
-                                                  ? `· ${latest.body.slice(0, 32)}`
-                                                  : ''}
-                                            </p>
-                                          </div>
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                );
-                              })}
-                            </>
-                          )}
-                        </div>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  );
+                                })}
+                              </>
+                            )}
+                          </div>
                       ) : inboxFilter === 'calls' ? (
                         inboxLoadingCalls && filteredInboxCalls.length === 0 ? (
                           <div className="flex flex-col items-center justify-center gap-2.5 p-8 text-center text-[13px] text-[#8696a0]">
@@ -7140,69 +7438,134 @@ export default function App() {
                             );
                           })
                         )
-                      ) : filteredInboxChats.length === 0 ? (
-                        <div className="p-8 text-center text-[13px] text-[#8696a0]">
-                          {t.inboxNoChats}
+                      ) : filteredInboxChats.length === 0 && matchingContactsInMainSearch.length === 0 ? (
+                        <div className="space-y-3 p-8 text-center text-[13px] text-[#8696a0]">
+                          <p>{t.inboxNoChats}</p>
+                          {inboxSearchQuery.replace(/[^0-9]/g, '').length >= 8 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleOpenChatByPhone(inboxSearchQuery.replace(/[^0-9]/g, ''));
+                                setInboxSearchQuery('');
+                              }}
+                              className="inline-flex items-center gap-2 rounded-full bg-[#00a884] px-4 py-2 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c]"
+                            >
+                              <MessageSquarePlus className="h-4 w-4" />
+                              <span>Chat +{inboxSearchQuery.replace(/[^0-9]/g, '')}</span>
+                            </button>
+                          )}
                         </div>
                       ) : (
-                        filteredInboxChats.map((chat) => {
-                          const isActive = chat.id === activeChatId;
-                          const avatarBroken = brokenAvatarMap[chat.id];
-                          const safeChatName = getSafeChatDisplayName(chat.id, chat.name, chat.phoneDigits);
-                          return (
-                            <button
-                              key={chat.id}
-                              type="button"
-                              onClick={() => handleSelectInboxChat(chat)}
-                              className={`flex h-[72px] w-full items-center gap-3 px-3 text-left transition-colors ${
-                                isActive ? 'bg-[#2a3942]' : 'hover:bg-[#202c33]'
-                              }`}
-                            >
-                              {chat.profilePicUrl && !avatarBroken ? (
-                                <img
-                                  src={chat.profilePicUrl}
-                                  alt={safeChatName}
-                                  referrerPolicy="no-referrer"
-                                  onError={() =>
-                                    setBrokenAvatarMap((prev) => ({ ...prev, [chat.id]: true }))
-                                  }
-                                  className="h-[49px] w-[49px] shrink-0 rounded-full object-cover"
-                                />
-                              ) : (
-                                <div className="flex h-[49px] w-[49px] shrink-0 items-center justify-center rounded-full bg-[#6a7175]/35 text-[15px] font-medium text-[#d1d7db]">
-                                  {getAvatarInitials(safeChatName)}
-                                </div>
-                              )}
-                              <div className="flex h-full min-w-0 flex-1 flex-col justify-center border-b border-[#222e35] pr-1">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="truncate text-[15px] font-normal text-[#e9edef]">
-                                    {safeChatName}
-                                  </span>
-                                  <span
-                                    className={`shrink-0 text-[11px] tabular-nums ${
-                                      chat.unreadCount > 0 ? 'text-[#00a884]' : 'text-[#8696a0]'
-                                    }`}
-                                  >
-                                    {formatChatTimestamp(chat.timestamp)}
-                                  </span>
-                                </div>
-                                <div className="mt-0.5 flex items-center justify-between gap-2">
-                                  <p className="inline-flex min-w-0 items-center gap-1 truncate text-[13px] text-[#8696a0]">
-                                    {chat.lastMessageFromMe && renderAckIcon(chat.lastMessageAck, true)}
-                                    <span className="truncate">
-                                      {chat.lastMessagePreview || t.inboxNoMessages}
+                        <>
+                          {filteredInboxChats.map((chat) => {
+                            const isActive = chat.id === activeChatId;
+                            const avatarBroken = brokenAvatarMap[chat.id];
+                            const safeChatName = getSafeChatDisplayName(chat.id, chat.name, chat.phoneDigits);
+                            return (
+                              <button
+                                key={chat.id}
+                                type="button"
+                                onClick={() => handleSelectInboxChat(chat)}
+                                className={`flex h-[72px] w-full items-center gap-3 px-3 text-left transition-colors ${
+                                  isActive ? 'bg-[#2a3942]' : 'hover:bg-[#202c33]'
+                                }`}
+                              >
+                                {chat.profilePicUrl && !avatarBroken ? (
+                                  <img
+                                    src={chat.profilePicUrl}
+                                    alt={safeChatName}
+                                    referrerPolicy="no-referrer"
+                                    onError={() =>
+                                      setBrokenAvatarMap((prev) => ({ ...prev, [chat.id]: true }))
+                                    }
+                                    className="h-[49px] w-[49px] shrink-0 rounded-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-[49px] w-[49px] shrink-0 items-center justify-center rounded-full bg-[#6a7175]/35 text-[15px] font-medium text-[#d1d7db]">
+                                    {getAvatarInitials(safeChatName)}
+                                  </div>
+                                )}
+                                <div className="flex h-full min-w-0 flex-1 flex-col justify-center border-b border-[#222e35] pr-1">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="truncate text-[16px] font-normal text-[#e9edef]">
+                                      {safeChatName}
                                     </span>
-                                  </p>
-                                  {chat.unreadCount > 0 && (
-                                    <span className="flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-[#00a884] px-1.5 text-[11px] font-semibold text-[#111b21] tabular-nums">
-                                      {chat.unreadCount}
+                                    <span
+                                      className={`shrink-0 text-[12px] tabular-nums ${
+                                        chat.unreadCount > 0 ? 'text-[#00a884]' : 'text-[#8696a0]'
+                                      }`}
+                                    >
+                                      {formatChatTimestamp(chat.timestamp)}
                                     </span>
-                                  )}
+                                  </div>
+                                  <div className="mt-0.5 flex items-center justify-between gap-2">
+                                    <p className="inline-flex min-w-0 items-center gap-1 truncate text-[13.5px] text-[#8696a0]">
+                                      {chat.lastMessageFromMe && renderAckIcon(chat.lastMessageAck, true)}
+                                      <span className="truncate">
+                                        {chat.lastMessagePreview || t.inboxNoMessages}
+                                      </span>
+                                    </p>
+                                    {chat.unreadCount > 0 && (
+                                      <span className="flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-[#00a884] px-1.5 text-[11px] font-semibold text-[#111b21] tabular-nums">
+                                        {chat.unreadCount}
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
+                              </button>
+                            );
+                          })}
+                          {matchingContactsInMainSearch.length > 0 && (
+                            <div className="pt-2">
+                              <div className="px-4 py-2 text-[12px] font-medium uppercase tracking-wide text-[#00a884]">
+                                Kontak
                               </div>
+                              {matchingContactsInMainSearch.map((c) => (
+                                <button
+                                  key={`search-c-${c.phoneDigits}`}
+                                  type="button"
+                                  onClick={() => {
+                                    handleOpenChatByPhone(c.phoneDigits);
+                                    setInboxSearchQuery('');
+                                  }}
+                                  className="flex h-[68px] w-full items-center gap-3 px-3 text-left transition-colors hover:bg-[#202c33]"
+                                >
+                                  {c.profilePicUrl ? (
+                                    <img
+                                      src={c.profilePicUrl}
+                                      alt={c.name}
+                                      referrerPolicy="no-referrer"
+                                      className="h-[46px] w-[46px] shrink-0 rounded-full object-cover"
+                                    />
+                                  ) : (
+                                    <div className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-full bg-[#6a7175]/35 text-[14px] font-medium text-[#d1d7db]">
+                                      {getAvatarInitials(c.name || c.phoneDigits)}
+                                    </div>
+                                  )}
+                                  <div className="flex h-full min-w-0 flex-1 flex-col justify-center border-b border-[#222e35] pr-1">
+                                    <p className="truncate text-[15.5px] font-normal text-[#e9edef]">{c.name}</p>
+                                    <p className="truncate text-[12.5px] text-[#8696a0] tabular-nums">+{c.phoneDigits}</p>
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {inboxSearchQuery.replace(/[^0-9]/g, '').length >= 8 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleOpenChatByPhone(inboxSearchQuery.replace(/[^0-9]/g, ''));
+                                setInboxSearchQuery('');
+                              }}
+                              className="flex w-full items-center gap-3 px-4 py-3 text-left text-[13.5px] text-[#00a884] hover:bg-[#202c33]"
+                            >
+                              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#00a884]/20 text-[#00a884]">
+                                <MessageSquarePlus className="h-5 w-5" />
+                              </div>
+                              <span>Mulai chat dengan +{inboxSearchQuery.replace(/[^0-9]/g, '')}</span>
                             </button>
-                          );
-                        })
+                          )}
+                        </>
                       )}
                     </div>
 
@@ -7276,16 +7639,26 @@ export default function App() {
 
                         {inboxFabTab === 'contacts' && (
                           <div className="flex min-h-0 flex-1 flex-col">
-                            <div className="space-y-2 border-b border-[#222e35] p-3">
-                              <div className="flex items-center rounded-lg bg-[#202c33] px-3">
+                            <div className="space-y-2 border-b border-[#222e35] bg-[#111b21] px-3 py-2.5">
+                              <div className="flex h-[36px] items-center rounded-lg bg-[#202c33] px-3 focus-within:ring-1 focus-within:ring-[#00a884]/70">
                                 <Search className="h-4 w-4 shrink-0 text-[#8696a0]" />
                                 <input
                                   type="text"
                                   value={inboxContactSearch}
                                   onChange={(e) => setInboxContactSearch(e.target.value)}
-                                  placeholder={t.inboxContactsSearchPlaceholder}
-                                  className="w-full bg-transparent px-2.5 py-2 text-[12.5px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none"
+                                  placeholder="Cari nama atau nomor"
+                                  autoFocus
+                                  className="w-full bg-transparent px-3 text-[13.5px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none"
                                 />
+                                {inboxContactSearch && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setInboxContactSearch('')}
+                                    className="text-[#8696a0] hover:text-[#e9edef]"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
                               </div>
                               <form
                                 onSubmit={(e) => {
@@ -7303,7 +7676,7 @@ export default function App() {
                                   value={inboxFabPhone}
                                   onChange={(e) => setInboxFabPhone(sanitizePrefixInput(e.target.value, true))}
                                   placeholder={t.inboxPhonePlaceholder}
-                                  className="min-w-0 flex-1 rounded-lg border border-[#2f3d45] bg-[#182229] px-3 py-1.5 text-[12px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none tabular-nums"
+                                  className="min-w-0 flex-1 rounded-lg bg-[#202c33] px-3 py-1.5 text-[12.5px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none focus:ring-1 focus:ring-[#00a884] tabular-nums"
                                 />
                                 <button
                                   type="submit"
@@ -7315,6 +7688,40 @@ export default function App() {
                               </form>
                             </div>
                             <div className="wa-scroll min-h-0 flex-1 overflow-y-auto pb-16">
+                              {/* Baris Aksi Atas Ala WhatsApp Web: Grup Baru & Kontak Baru */}
+                              {!inboxContactSearch.trim() && (
+                                <div className="border-b border-[#222e35]/70">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setInboxFabTab('group');
+                                      setCreateGroupMsg(null);
+                                    }}
+                                    className="flex h-[68px] w-full items-center gap-3.5 px-4 text-left transition hover:bg-[#202c33]"
+                                  >
+                                    <div className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-full bg-[#00a884] text-[#111b21]">
+                                      <Users className="h-5 w-5" />
+                                    </div>
+                                    <span className="text-[15.5px] font-normal text-[#e9edef]">{t.inboxFabTabNewGroup}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setInboxFabTab('add');
+                                      setSaveContactMsg(null);
+                                    }}
+                                    className="flex h-[68px] w-full items-center gap-3.5 px-4 text-left transition hover:bg-[#202c33]"
+                                  >
+                                    <div className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-full bg-[#00a884] text-[#111b21]">
+                                      <UserPlus className="h-5 w-5" />
+                                    </div>
+                                    <span className="text-[15.5px] font-normal text-[#e9edef]">{t.inboxFabTabAddContact}</span>
+                                  </button>
+                                </div>
+                              )}
+                              <div className="px-6 py-3 text-[13px] font-medium uppercase tracking-wide text-[#00a884]">
+                                Kontak di WhatsApp
+                              </div>
                               {inboxLoadingContacts && inboxContacts.length === 0 ? (
                                 <div className="flex flex-col items-center justify-center gap-2 p-8 text-center text-[12.5px] text-[#8696a0]">
                                   <Loader2 className="h-5 w-5 animate-spin text-[#00a884]" />
@@ -7322,50 +7729,49 @@ export default function App() {
                                 </div>
                               ) : inboxContactsError && inboxContacts.length === 0 ? (
                                 <p className="p-6 text-center text-[12px] text-amber-300">{inboxContactsError}</p>
+                              ) : groupedFabContacts.length === 0 ? (
+                                <p className="p-6 text-center text-[12.5px] text-[#8696a0]">
+                                  {t.inboxContactsEmpty}
+                                </p>
                               ) : (
-                                (() => {
-                                  const q = inboxContactSearch.trim().toLowerCase();
-                                  const filtered = q
-                                    ? inboxContacts.filter(
-                                        (c) =>
-                                          c.name.toLowerCase().includes(q) ||
-                                          c.phoneDigits.includes(q.replace(/[^0-9]/g, '')),
-                                      )
-                                    : inboxContacts;
-                                  if (filtered.length === 0) {
-                                    return (
-                                      <p className="p-6 text-center text-[12.5px] text-[#8696a0]">
-                                        {t.inboxContactsEmpty}
-                                      </p>
-                                    );
-                                  }
-                                  return filtered.map((c) => (
-                                    <button
-                                      key={c.phoneDigits}
-                                      type="button"
-                                      onClick={() => {
-                                        handleOpenChatByPhone(c.phoneDigits);
-                                        setShowInboxFabPopover(false);
-                                      }}
-                                      className="flex w-full items-center gap-3 border-b border-[#222e35]/50 px-4 py-2.5 text-left transition hover:bg-[#202c33]"
-                                    >
-                                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2a3942] text-xs font-semibold text-[#d1d7db]">
-                                        {c.profilePicUrl ? (
-                                          <img src={c.profilePicUrl} alt={c.name} className="h-full w-full object-cover" />
-                                        ) : (
-                                          (c.name || c.phoneDigits).slice(0, 2).toUpperCase()
-                                        )}
-                                      </div>
-                                      <div className="min-w-0 flex-1">
-                                        <p className="truncate text-[13.5px] font-medium text-[#e9edef]">{c.name}</p>
-                                        <p className="truncate text-[11.5px] text-[#8696a0] tabular-nums">
-                                          +{c.phoneDigits}
-                                          {c.isCustom ? ' · Disimpan' : ''}
-                                        </p>
-                                      </div>
-                                    </button>
-                                  ));
-                                })()
+                                groupedFabContacts.map((bucket) => (
+                                  <div key={`letter-${bucket.letter}`}>
+                                    <div className="sticky top-0 z-10 bg-[#111b21]/95 px-6 py-2 text-[14px] font-medium text-[#00a884] backdrop-blur-sm">
+                                      {bucket.letter}
+                                    </div>
+                                    {bucket.items.map((c) => (
+                                      <button
+                                        key={c.phoneDigits}
+                                        type="button"
+                                        onClick={() => {
+                                          handleOpenChatByPhone(c.phoneDigits);
+                                          setShowInboxFabPopover(false);
+                                        }}
+                                        className="flex h-[68px] w-full items-center gap-3.5 px-4 text-left transition hover:bg-[#202c33]"
+                                      >
+                                        <div className="flex h-[46px] w-[46px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#6a7175]/35 text-[14px] font-medium text-[#d1d7db]">
+                                          {c.profilePicUrl ? (
+                                            <img
+                                              src={c.profilePicUrl}
+                                              alt={c.name}
+                                              referrerPolicy="no-referrer"
+                                              className="h-full w-full object-cover"
+                                            />
+                                          ) : (
+                                            getAvatarInitials(c.name || c.phoneDigits)
+                                          )}
+                                        </div>
+                                        <div className="flex h-full min-w-0 flex-1 flex-col justify-center border-b border-[#222e35]/70">
+                                          <p className="truncate text-[16px] font-normal text-[#e9edef]">{c.name}</p>
+                                          <p className="truncate text-[12.5px] text-[#8696a0] tabular-nums">
+                                            +{c.phoneDigits}
+                                            {c.isCustom ? ' · Disimpan' : ''}
+                                          </p>
+                                        </div>
+                                      </button>
+                                    ))}
+                                  </div>
+                                ))
                               )}
                             </div>
                           </div>
@@ -7455,6 +7861,34 @@ export default function App() {
                                 maxLength={100}
                                 className="w-full rounded-lg border border-[#2f3d45] bg-[#202c33] px-3 py-2 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none"
                               />
+                              <div className="flex h-[34px] items-center rounded-lg bg-[#202c33] px-2.5 focus-within:ring-1 focus-within:ring-[#00a884]/70">
+                                <Search className="mr-2 h-3.5 w-3.5 shrink-0 text-[#8696a0]" />
+                                <input
+                                  type="text"
+                                  value={groupContactSearch}
+                                  onChange={(e) => setGroupContactSearch(e.target.value)}
+                                  placeholder="Cari nama peserta..."
+                                  className="w-full bg-transparent text-[12.5px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none"
+                                />
+                              </div>
+                              {newGroupSelectedPhones.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
+                                  {newGroupSelectedPhones.map((digits) => {
+                                    const found = inboxContacts.find((x) => x.phoneDigits === digits);
+                                    return (
+                                      <button
+                                        key={`chip-${digits}`}
+                                        type="button"
+                                        onClick={() => setNewGroupSelectedPhones((prev) => prev.filter((p) => p !== digits))}
+                                        className="inline-flex items-center gap-1 rounded-full bg-[#202c33] border border-[#00a884]/45 px-2.5 py-0.5 text-[11px] text-[#e9edef] hover:bg-red-950/60"
+                                      >
+                                        <span className="max-w-[120px] truncate">{found ? found.name : `+${digits}`}</span>
+                                        <X className="h-3 w-3 text-[#8696a0]" />
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
                               <form
                                 onSubmit={(e) => {
                                   e.preventDefault();
@@ -7530,7 +7964,7 @@ export default function App() {
                               </button>
                             </div>
                             <div className="wa-scroll min-h-0 flex-1 overflow-y-auto pb-16">
-                              {inboxContacts.map((c) => {
+                              {filteredGroupContacts.map((c) => {
                                 const selected = newGroupSelectedPhones.includes(c.phoneDigits);
                                 return (
                                   <button
@@ -7543,7 +7977,7 @@ export default function App() {
                                           : [...prev, c.phoneDigits],
                                       )
                                     }
-                                    className={`flex w-full items-center gap-3 border-b border-[#222e35]/40 px-4 py-2 text-left transition ${
+                                    className={`flex h-[60px] w-full items-center gap-3 border-b border-[#222e35]/40 px-4 text-left transition ${
                                       selected ? 'bg-[#0a332c]/70' : 'hover:bg-[#202c33]'
                                     }`}
                                   >
@@ -7556,9 +7990,16 @@ export default function App() {
                                     >
                                       {selected && <Check className="h-3.5 w-3.5" />}
                                     </span>
+                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#6a7175]/35 text-[11px] font-medium text-[#d1d7db]">
+                                      {c.profilePicUrl ? (
+                                        <img src={c.profilePicUrl} alt={c.name} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                                      ) : (
+                                        getAvatarInitials(c.name || c.phoneDigits)
+                                      )}
+                                    </div>
                                     <div className="min-w-0 flex-1">
-                                      <p className="truncate text-[13px] font-medium text-[#e9edef]">{c.name}</p>
-                                      <p className="truncate text-[11px] text-[#8696a0] tabular-nums">+{c.phoneDigits}</p>
+                                      <p className="truncate text-[14px] font-normal text-[#e9edef]">{c.name}</p>
+                                      <p className="truncate text-[11.5px] text-[#8696a0] tabular-nums">+{c.phoneDigits}</p>
                                     </div>
                                   </button>
                                 );
@@ -10992,54 +11433,30 @@ export default function App() {
         </div>
       )}
 
-      {/* Story / Status Viewer Modal Ala WhatsApp Web */}
+      {/* Story / Status Viewer Modal 100% Ala WhatsApp Web (Instant Thumbnail + Auto-Advance + Balas) */}
       {activeStoryGroupIdx !== null && inboxStories[activeStoryGroupIdx] && (() => {
         const group = inboxStories[activeStoryGroupIdx];
         const item = group.items[activeStoryItemIdx] || group.items[0];
         if (!item) return null;
         const cached = storyMediaCache[item.id];
+        const safeThumb = getSafeMediaDataUrl(item.thumbnail);
         const goNext = () => {
           if (activeStoryItemIdx + 1 < group.items.length) {
-            const nextIdx = activeStoryItemIdx + 1;
-            setActiveStoryItemIdx(nextIdx);
-            const nextIt = group.items[nextIdx];
-            if (nextIt?.hasMedia && !storyMediaCache[nextIt.id] && socketRef.current) {
-              setStoryMediaCache((prev) => ({ ...prev, [nextIt.id]: { loading: true } }));
-              socketRef.current.emit('inbox_get_story_media', { storyId: nextIt.id });
-            }
+            setActiveStoryItemIdx(activeStoryItemIdx + 1);
           } else if (activeStoryGroupIdx + 1 < inboxStories.length) {
-            const nextGIdx = activeStoryGroupIdx + 1;
-            setActiveStoryGroupIdx(nextGIdx);
+            setActiveStoryGroupIdx(activeStoryGroupIdx + 1);
             setActiveStoryItemIdx(0);
-            const nextIt = inboxStories[nextGIdx]?.items[0];
-            if (nextIt?.hasMedia && !storyMediaCache[nextIt.id] && socketRef.current) {
-              setStoryMediaCache((prev) => ({ ...prev, [nextIt.id]: { loading: true } }));
-              socketRef.current.emit('inbox_get_story_media', { storyId: nextIt.id });
-            }
           } else {
             setActiveStoryGroupIdx(null);
           }
         };
         const goPrev = () => {
           if (activeStoryItemIdx > 0) {
-            const prevIdx = activeStoryItemIdx - 1;
-            setActiveStoryItemIdx(prevIdx);
-            const prevIt = group.items[prevIdx];
-            if (prevIt?.hasMedia && !storyMediaCache[prevIt.id] && socketRef.current) {
-              setStoryMediaCache((prev) => ({ ...prev, [prevIt.id]: { loading: true } }));
-              socketRef.current.emit('inbox_get_story_media', { storyId: prevIt.id });
-            }
+            setActiveStoryItemIdx(activeStoryItemIdx - 1);
           } else if (activeStoryGroupIdx > 0) {
-            const prevGIdx = activeStoryGroupIdx - 1;
-            const prevGroup = inboxStories[prevGIdx];
-            const lastIdx = Math.max(0, prevGroup.items.length - 1);
-            setActiveStoryGroupIdx(prevGIdx);
-            setActiveStoryItemIdx(lastIdx);
-            const prevIt = prevGroup.items[lastIdx];
-            if (prevIt?.hasMedia && !storyMediaCache[prevIt.id] && socketRef.current) {
-              setStoryMediaCache((prev) => ({ ...prev, [prevIt.id]: { loading: true } }));
-              socketRef.current.emit('inbox_get_story_media', { storyId: prevIt.id });
-            }
+            const prevGroup = inboxStories[activeStoryGroupIdx - 1];
+            setActiveStoryGroupIdx(activeStoryGroupIdx - 1);
+            setActiveStoryItemIdx(Math.max(0, (prevGroup?.items?.length || 1) - 1));
           }
         };
         const bgHex = /^#[0-9a-fA-F]{6}$/.test(item.backgroundColor) ? item.backgroundColor : '#075e54';
@@ -11063,14 +11480,14 @@ export default function App() {
                 <div className="flex min-w-0 items-center gap-2.5">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2a3942] text-xs font-semibold text-white">
                     {group.profilePicUrl ? (
-                      <img src={group.profilePicUrl} alt={group.name} className="h-full w-full object-cover" />
+                      <img src={group.profilePicUrl} alt={group.name} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
                     ) : (
                       (group.name || '?').slice(0, 2).toUpperCase()
                     )}
                   </div>
                   <div className="min-w-0">
                     <p className="truncate text-[13.5px] font-semibold text-white">{group.name}</p>
-                    <p className="text-[11px] text-white/65">
+                    <p className="text-[11px] text-white/65 tabular-nums">
                       {item.timestamp
                         ? new Date(item.timestamp * 1000).toLocaleString('id-ID', {
                             day: '2-digit',
@@ -11082,14 +11499,24 @@ export default function App() {
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveStoryGroupIdx(null)}
-                  aria-label="Tutup Story"
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setStoryPaused((p) => !p)}
+                    aria-label={storyPaused ? 'Lanjutkan story' : 'Jeda story'}
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
+                  >
+                    {storyPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveStoryGroupIdx(null)}
+                    aria-label="Tutup Story"
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
               {/* Story Content */}
               <div
@@ -11103,6 +11530,7 @@ export default function App() {
                         src={cached.dataUrl}
                         controls
                         autoPlay
+                        onEnded={goNext}
                         className="max-h-full max-w-full rounded-lg object-contain"
                       />
                     ) : (
@@ -11115,9 +11543,18 @@ export default function App() {
                   ) : cached?.error ? (
                     <p className="px-6 text-center text-xs text-amber-300">{cached.error}</p>
                   ) : (
-                    <div className="flex flex-col items-center gap-2 text-white/80">
-                      <Loader2 className="h-7 w-7 animate-spin text-[#00a884]" />
-                      <span className="text-xs">Memuat media story...</span>
+                    <div className="relative flex h-full w-full items-center justify-center">
+                      {safeThumb && (
+                        <img
+                          src={safeThumb}
+                          alt=""
+                          className="max-h-full max-w-full rounded-lg object-contain opacity-75 blur-[3px] scale-105"
+                        />
+                      )}
+                      <div className="absolute flex flex-col items-center gap-2 rounded-xl bg-black/45 px-4 py-3 text-white/90 backdrop-blur-sm">
+                        <Loader2 className="h-6 w-6 animate-spin text-[#00a884]" />
+                        <span className="text-xs">Memuat HD...</span>
+                      </div>
                     </div>
                   )
                 ) : (
@@ -11144,10 +11581,29 @@ export default function App() {
                 </button>
               </div>
               {item.hasMedia && (item.caption || item.body) && (
-                <div className="bg-black/75 px-4 py-3 text-center text-[13px] text-white/95">
+                <div className="bg-black/75 px-4 py-2.5 text-center text-[13px] text-white/95">
                   {item.caption || item.body}
                 </div>
               )}
+              <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-[#111b21]/95 px-4 py-2.5">
+                <span className="text-[11px] text-white/60 tabular-nums">
+                  {activeStoryItemIdx + 1} / {group.items.length}
+                </span>
+                {(group.phoneDigits || group.authorId) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = group.phoneDigits || group.authorId;
+                      setActiveStoryGroupIdx(null);
+                      if (target) handleOpenChatByPhone(target);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#00a884] px-3.5 py-1.5 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c]"
+                  >
+                    <Reply className="h-3.5 w-3.5" />
+                    <span>Balas di Chat</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         );

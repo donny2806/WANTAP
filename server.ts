@@ -2012,6 +2012,13 @@ async function startServer() {
     return false;
   }
 
+  function isBrowserAlreadyRunningError(err: unknown): boolean {
+    const msg = err instanceof Error ? err.message : String(err ?? '');
+    return /already running for|use a different .?userDataDir|stop the running browser|user data directory is already in use|processsingleton|singletonlock/i.test(
+      msg,
+    );
+  }
+
   function cleanStaleBrowserLocks(sessionId: SessionId = activeSessionId) {
     const profileDir = getSessionProfileDir(sessionId);
     const lockCandidates = [
@@ -2021,6 +2028,9 @@ async function startServer() {
       path.join(profileDir, 'lockfile'),
       path.join(profileDir, 'DevToolsActivePort'),
       path.join(profileDir, 'Default', 'LOCK'),
+      path.join(profileDir, 'Default', 'SingletonLock'),
+      path.join(profileDir, 'Default', 'SingletonSocket'),
+      path.join(profileDir, 'Default', 'SingletonCookie'),
     ];
     for (const lockPath of lockCandidates) {
       try {
@@ -2031,6 +2041,140 @@ async function startServer() {
       }
     }
   }
+
+  function killOrphanedBrowsersForProfile(profileDir: string): number {
+    let killedCount = 0;
+    try {
+      const resolvedRoot = path.resolve(SESSION_DIR);
+      const resolvedProfile = path.resolve(profileDir);
+      if (
+        !resolvedProfile ||
+        resolvedProfile === resolvedRoot ||
+        !resolvedProfile.startsWith(resolvedRoot + path.sep)
+      ) {
+        return 0;
+      }
+
+      if (process.platform === 'win32') {
+        const psScript = [
+          '$target = $env:WANTAP_PROFILE_DIR',
+          'if (-not $target) { exit 0 }',
+          '$targetNorm = $target.ToLowerInvariant().Replace("/", "\\")',
+          'Get-CimInstance Win32_Process | Where-Object {',
+          '  $_.Name -match "^(chrome|chromium|msedge)(\\.exe)?$" -and $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Replace("/", "\\").Contains($targetNorm)',
+          '} | ForEach-Object {',
+          '  try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output $_.ProcessId } catch {}',
+          '}',
+        ].join('\n');
+        const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
+          encoding: 'utf8',
+          timeout: 8000,
+          stdio: ['ignore', 'pipe', 'ignore'],
+          env: { ...process.env, WANTAP_PROFILE_DIR: resolvedProfile },
+        }).trim();
+        if (out) {
+          killedCount = out.split(/\r?\n/).filter((l) => /^\d+$/.test(l.trim())).length;
+        }
+      } else {
+        const out = execFileSync('ps', ['-eo', 'pid=,args='], {
+          encoding: 'utf8',
+          timeout: 5000,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        });
+        const targetLower = resolvedProfile.toLowerCase();
+        for (const rawLine of out.split('\n')) {
+          const line = rawLine.trim();
+          const match = /^(\d+)\s+(.*)$/.exec(line);
+          if (!match) continue;
+          const pid = Number(match[1]);
+          const args = match[2];
+          if (!Number.isFinite(pid) || pid <= 1 || pid === process.pid) continue;
+          const argsLower = args.toLowerCase();
+          const isBrowser =
+            argsLower.includes('chrome') ||
+            argsLower.includes('chromium') ||
+            argsLower.includes('msedge');
+          if (!isBrowser || !argsLower.includes(targetLower)) continue;
+          try {
+            process.kill(pid, 'SIGKILL');
+            killedCount += 1;
+          } catch {
+            // Proses sudah keluar
+          }
+        }
+      }
+      if (killedCount > 0) {
+        console.warn(`[LOCK-REPAIR] Menghentikan ${killedCount} proses browser sisa yang mengunci ${path.basename(resolvedProfile)}.`);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn('[LOCK-REPAIR] Pemeriksaan proses browser sisa gagal:', msg);
+    }
+    return killedCount;
+  }
+
+  async function releaseBrowserProfileLock(sessionId: SessionId = activeSessionId, forceKillOrphans = true): Promise<number> {
+    const profileDir = getSessionProfileDir(sessionId);
+    let killed = 0;
+    if (forceKillOrphans) {
+      killed = killOrphanedBrowsersForProfile(profileDir);
+      if (killed > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 650));
+      }
+    }
+    cleanStaleBrowserLocks(sessionId);
+    if (killed > 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 250));
+      cleanStaleBrowserLocks(sessionId);
+    }
+    return killed;
+  }
+
+  interface CachedInboxContact {
+    id: string;
+    jid: string;
+    name: string;
+    phoneDigits: string;
+    profilePicUrl: string | null;
+    isCustom?: boolean;
+    isMyContact?: boolean;
+    pushname?: string;
+  }
+  interface CachedInboxStoryItem {
+    id: string;
+    type: string;
+    body: string;
+    caption: string;
+    backgroundColor: string;
+    timestamp: number;
+    isFromMe: boolean;
+    hasMedia: boolean;
+    viewed: boolean;
+    mimetype: string;
+    thumbnail?: string | null;
+  }
+  interface CachedInboxStoryGroup {
+    authorId: string;
+    name: string;
+    phoneDigits: string;
+    profilePicUrl: string | null;
+    hasUnviewed: boolean;
+    latestTimestamp: number;
+    items: CachedInboxStoryItem[];
+  }
+  const sessionContactsCache = new Map<SessionId, { list: CachedInboxContact[]; expiresAt: number }>();
+  const sessionStoriesCache = new Map<SessionId, { list: CachedInboxStoryGroup[]; expiresAt: number }>();
+  const storyMediaMemoryCache = new Map<string, { dataUrl: string; mimetype: string; expiresAt: number }>();
+  const STORY_MEDIA_CACHE_MAX = 45;
+  const setStoryMediaCacheEntry = (key: string, dataUrl: string, mimetype: string) => {
+    if (storyMediaMemoryCache.has(key)) storyMediaMemoryCache.delete(key);
+    storyMediaMemoryCache.set(key, { dataUrl, mimetype, expiresAt: Date.now() + 10 * 60 * 1000 });
+    while (storyMediaMemoryCache.size > STORY_MEDIA_CACHE_MAX) {
+      const oldestKey = storyMediaMemoryCache.keys().next().value;
+      if (!oldestKey) break;
+      storyMediaMemoryCache.delete(oldestKey);
+    }
+  };
 
   let isRecoveringFromCrash = false;
   function handleTransientPuppeteerCrash(source: string, err: unknown) {
@@ -2077,13 +2221,11 @@ async function startServer() {
     rt.instance = null;
     safeDestroyInstance(inst)
       .then(async () => {
-        if (crashedBeforeReady) {
-          cleanStaleBrowserLocks(crashedId);
-          if (shouldResetSession) {
-            await new Promise((r) => setTimeout(r, 700));
-            await removeDirSafely(getSessionProfileDir(crashedId));
-            rt.consecutiveInitFailures = 0;
-          }
+        await releaseBrowserProfileLock(crashedId, true);
+        if (crashedBeforeReady && shouldResetSession) {
+          await new Promise((r) => setTimeout(r, 700));
+          await removeDirSafely(getSessionProfileDir(crashedId));
+          rt.consecutiveInitFailures = 0;
         }
       })
       .catch(() => {})
@@ -4444,8 +4586,8 @@ async function startServer() {
       await safeDestroyInstance(oldInst);
     }
 
-    // Bersihkan file lock sisa crash Chrome sebelumnya untuk sesi ini
-    cleanStaleBrowserLocks(sessionId);
+    // Bersihkan file lock & proses browser sisa crash/sleep yang mengunci profile sesi ini
+    await releaseBrowserProfileLock(sessionId, true);
 
     // Flag Chromium minimal yang hemat bandwidth & stabil di jaringan lambat maupun cepat
     const launchArgs = [
@@ -5295,7 +5437,33 @@ async function startServer() {
       if (wasActive) syncActiveSessionPointers();
       broadcastSessionsUpdate();
       await safeDestroyInstance(instance);
-      cleanStaleBrowserLocks(sessionId);
+      const isProfileLockedErr = isBrowserAlreadyRunningError(initError);
+      await releaseBrowserProfileLock(sessionId, isProfileLockedErr || isTransientPuppeteerError(initError));
+
+      if (isProfileLockedErr) {
+        serverStats.recoveredErrors += 1;
+        serverStats.lastRecoveryAt = Date.now();
+        serverStats.lastRecoveryMessage = `[${sessionId}] Browser lock dibersihkan otomatis`;
+        console.warn(
+          `[LOCK-REPAIR][${sessionId}] Error userDataDir terkunci terdeteksi. Proses sisa dihentikan & lock dibersihkan tanpa menghapus sesi login!`,
+        );
+        if (wasActive) {
+          io.emit('self_heal_notice', {
+            type: 'warning',
+            title: 'Memperbaiki Kunci Browser',
+            message: `${meta.label}: Browser sisa pasca-sleep/crash terdeteksi mengunci sesi. Menghentikan proses lama & menyambung ulang tanpa logout...`,
+          });
+          io.emit('whatsapp_disconnected', {
+            sessionId,
+            reason: `${meta.label}: Membersihkan proses browser sisa & menyambung ulang otomatis...`,
+          });
+        }
+        // Jangan hapus folder sesi karena hanya terkunci oleh proses Chrome lama
+        if (rt.consecutiveInitFailures <= 6 && !rt.intentionalLogout) {
+          scheduleSessionReconnect(sessionId, 1600);
+        }
+        return;
+      }
 
       const shouldAutoClean = isWaitingTimeoutError(initError) || isTransientPuppeteerError(initError);
       const shouldAutoResetSession = shouldAutoClean && rt.consecutiveInitFailures >= 2;
@@ -10471,7 +10639,7 @@ async function startServer() {
       }
     };
 
-    socket.on('inbox_get_contacts', async () => {
+    socket.on('inbox_get_contacts', async (payload: { force?: boolean } = {}) => {
       if (!engineAvailable) {
         socket.emit('inbox_contacts', { contacts: [], error: ENGINE_UNAVAILABLE_MSG });
         return;
@@ -10480,37 +10648,51 @@ async function startServer() {
         socket.emit('inbox_contacts', { contacts: [], error: 'Klien WhatsApp belum siap.' });
         return;
       }
+      const targetSid = activeSessionId;
+      const rtSnap = sessionRuntimes.get(targetSid);
+      const forceRefresh = Boolean(payload && payload.force);
+      const cached = sessionContactsCache.get(targetSid);
+      if (!forceRefresh && cached && cached.expiresAt > Date.now() && cached.list.length > 0) {
+        // Hydrate latest cached avatars in 0ms
+        const hydrated = cached.list.map((item) => {
+          const hit = rtSnap?.profilePicCache.get(item.jid) || (item.phoneDigits ? rtSnap?.profilePicCache.get(`${item.phoneDigits}@c.us`) : undefined);
+          return hit?.url ? { ...item, profilePicUrl: hit.url } : item;
+        });
+        socket.emit('inbox_contacts', { contacts: hydrated, cached: true });
+        return;
+      }
       try {
-        const savedRes = await fetchSavedPhoneContacts(activeSessionId);
+        const savedRes = await fetchSavedPhoneContacts(targetSid);
         const store = readCustomContactsStore();
-        const customList = Array.isArray(store[activeSessionId]) ? store[activeSessionId] : [];
-        const byDigits = new Map<
-          string,
-          { id: string; jid: string; name: string; phoneDigits: string; profilePicUrl: string | null; isCustom?: boolean }
-        >();
+        const customList = Array.isArray(store[targetSid]) ? store[targetSid] : [];
+        const byDigits = new Map<string, CachedInboxContact>();
 
         for (const c of customList) {
           const digits = String(c.number || '').replace(/[^0-9]/g, '');
           if (digits.length < 8) continue;
+          const jid = c.jid || `${digits}@c.us`;
+          const picHit = rtSnap?.profilePicCache.get(jid) || rtSnap?.profilePicCache.get(`${digits}@c.us`);
           byDigits.set(digits, {
-            id: c.jid || `${digits}@c.us`,
-            jid: c.jid || `${digits}@c.us`,
+            id: jid,
+            jid,
             name: String(c.name || `+${digits}`).trim(),
             phoneDigits: digits,
-            profilePicUrl: null,
+            profilePicUrl: picHit?.url || null,
             isCustom: true,
           });
         }
         for (const c of savedRes.contacts || []) {
           const digits = String(c.number || '').replace(/[^0-9]/g, '');
           if (digits.length < 8) continue;
+          const jid = `${digits}@c.us`;
+          const picHit = rtSnap?.profilePicCache.get(jid);
           if (!byDigits.has(digits)) {
             byDigits.set(digits, {
-              id: `${digits}@c.us`,
-              jid: `${digits}@c.us`,
+              id: jid,
+              jid,
               name: String(c.name || `+${digits}`).trim(),
               phoneDigits: digits,
-              profilePicUrl: null,
+              profilePicUrl: picHit?.url || null,
             });
           } else if (!byDigits.get(digits)?.name && c.name) {
             const existing = byDigits.get(digits)!;
@@ -10521,21 +10703,39 @@ async function startServer() {
         const list = Array.from(byDigits.values()).sort((a, b) =>
           (a.name || a.phoneDigits).localeCompare(b.name || b.phoneDigits, 'id', { sensitivity: 'base' }),
         );
+        sessionContactsCache.set(targetSid, { list, expiresAt: Date.now() + 90 * 1000 });
 
-        // Enrich foto profil secara cepat untuk 30 kontak teratas
-        const topSlice = list.slice(0, 30);
-        await Promise.all(
-          topSlice.map(async (item) => {
-            try {
-              const pic = await withTimeout(getCachedProfilePicUrl(item.jid, item.phoneDigits), 3000, 'contactPic');
-              if (pic) item.profilePicUrl = pic;
-            } catch {
-              // skip photo error
-            }
-          }),
-        );
-
+        // Kirim daftar kontak SECARA INSTAN tanpa menunggu unduhan foto profil
         socket.emit('inbox_contacts', { contacts: list });
+
+        // Ambil foto profil missing di background lalu kirim update ringan
+        const missingPics = list.filter((it) => !it.profilePicUrl).slice(0, 35);
+        if (missingPics.length > 0) {
+          void (async () => {
+            const updates: Array<{ phoneDigits: string; profilePicUrl: string }> = [];
+            const batchSize = 6;
+            for (let i = 0; i < missingPics.length; i += batchSize) {
+              if (targetSid !== activeSessionId || !isClientReady) break;
+              const batch = missingPics.slice(i, i + batchSize);
+              await Promise.all(
+                batch.map(async (item) => {
+                  try {
+                    const pic = await withTimeout(getCachedProfilePicUrl(item.jid, item.phoneDigits), 2500, 'contactPic');
+                    if (pic) {
+                      item.profilePicUrl = pic;
+                      updates.push({ phoneDigits: item.phoneDigits, profilePicUrl: pic });
+                    }
+                  } catch {
+                    // ignore
+                  }
+                }),
+              );
+            }
+            if (updates.length > 0) {
+              socket.emit('inbox_contacts_pics', { updates });
+            }
+          })();
+        }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         socket.emit('inbox_contacts', { contacts: [], error: `Gagal memuat daftar kontak: ${msg}` });
@@ -10599,6 +10799,7 @@ async function startServer() {
       };
       store[activeSessionId] = [entry, ...filtered];
       writeCustomContactsStore(store);
+      sessionContactsCache.delete(activeSessionId);
 
       socket.emit('inbox_save_contact_result', {
         ok: true,
@@ -10690,7 +10891,7 @@ async function startServer() {
       }
     });
 
-    socket.on('inbox_get_stories', async () => {
+    socket.on('inbox_get_stories', async (payload: { force?: boolean } = {}) => {
       if (!engineAvailable) {
         socket.emit('inbox_stories', { stories: [], error: ENGINE_UNAVAILABLE_MSG });
         return;
@@ -10699,27 +10900,16 @@ async function startServer() {
         socket.emit('inbox_stories', { stories: [], error: 'Klien WhatsApp belum siap.' });
         return;
       }
+      const targetSid = activeSessionId;
+      const rtSnap = sessionRuntimes.get(targetSid);
+      const forceRefresh = Boolean(payload && payload.force);
+      const cached = sessionStoriesCache.get(targetSid);
+      if (!forceRefresh && cached && cached.expiresAt > Date.now() && cached.list.length > 0) {
+        socket.emit('inbox_stories', { stories: cached.list, cached: true });
+        return;
+      }
       try {
-        const rawGroups: Array<{
-          authorId: string;
-          name: string;
-          phoneDigits: string;
-          profilePicUrl: string | null;
-          hasUnviewed: boolean;
-          latestTimestamp: number;
-          items: Array<{
-            id: string;
-            type: string;
-            body: string;
-            caption: string;
-            backgroundColor: string;
-            timestamp: number;
-            isFromMe: boolean;
-            hasMedia: boolean;
-            viewed: boolean;
-            mimetype: string;
-          }>;
-        }> = [];
+        const rawGroups: CachedInboxStoryGroup[] = [];
 
         if (client.pupPage && !isPupPageDetached(client)) {
           const evaluated = await withTimeout(
@@ -10770,6 +10960,7 @@ async function startServer() {
                   hasMedia: boolean;
                   viewed: boolean;
                   mimetype: string;
+                  thumbnail: string | null;
                 }>;
               }> = [];
 
@@ -10811,6 +11002,7 @@ async function startServer() {
                   hasMedia: boolean;
                   viewed: boolean;
                   mimetype: string;
+                  thumbnail: string | null;
                 }> = [];
 
                 for (const m of msgList.slice(-20)) {
@@ -10828,10 +11020,14 @@ async function startServer() {
                         ? m.backgroundColor
                         : '#075e54';
                   const hasMedia = type === 'image' || type === 'video' || Boolean(m.isMedia);
+                  const rawBody = typeof m.body === 'string' ? m.body : '';
+                  const isBase64Thumb =
+                    hasMedia && rawBody.length > 40 && rawBody.length < 40000 && /^[A-Za-z0-9+/=]+$/.test(rawBody.slice(0, 120));
+                  const thumbnail = isBase64Thumb ? `data:image/jpeg;base64,${rawBody}` : null;
                   items.push({
                     id: idRaw,
                     type,
-                    body: typeof m.body === 'string' ? m.body : '',
+                    body: hasMedia && isBase64Thumb ? '' : rawBody,
                     caption: typeof m.caption === 'string' ? m.caption : '',
                     backgroundColor: bgHex,
                     timestamp: Number(m.t || m.timestamp || 0),
@@ -10839,6 +11035,7 @@ async function startServer() {
                     hasMedia,
                     viewed: Boolean(m.viewed || m.isViewed),
                     mimetype: typeof m.mimetype === 'string' ? m.mimetype : '',
+                    thumbnail,
                   });
                 }
                 if (!items.length) continue;
@@ -10855,14 +11052,19 @@ async function startServer() {
               }
               return out;
             }),
-            12000,
+            8000,
             'getStories',
           ).catch(() => []);
 
           for (const g of evaluated) {
+            const picHit = rtSnap?.profilePicCache.get(g.authorId) || (g.phoneDigits ? rtSnap?.profilePicCache.get(`${g.phoneDigits}@c.us`) : undefined);
+            const lidHit = !g.phoneDigits && g.authorId.endsWith('@lid') ? lidPhoneCache.get(g.authorId)?.digits : '';
+            const resolvedDigits = g.phoneDigits || lidHit || '';
             rawGroups.push({
               ...g,
-              profilePicUrl: null,
+              phoneDigits: resolvedDigits,
+              name: g.name === 'Kontak' && resolvedDigits ? `+${resolvedDigits}` : g.name,
+              profilePicUrl: picHit?.url || null,
             });
           }
         }
@@ -10870,21 +11072,22 @@ async function startServer() {
         // Fallback via status@broadcast chat if Store.StatusV3 returned empty
         if (rawGroups.length === 0 && typeof client.getChatById === 'function') {
           try {
-            const statusChat = await withTimeout(client.getChatById('status@broadcast'), 8000, 'statusChat');
+            const statusChat = await withTimeout(client.getChatById('status@broadcast'), 6000, 'statusChat');
             if (statusChat && typeof statusChat.fetchMessages === 'function') {
-              const msgs = await withTimeout(statusChat.fetchMessages({ limit: 40 }), 8000, 'statusMessages');
-              const map = new Map<string, (typeof rawGroups)[number]>();
+              const msgs = await withTimeout(statusChat.fetchMessages({ limit: 40 }), 6000, 'statusMessages');
+              const map = new Map<string, CachedInboxStoryGroup>();
               for (const m of msgs) {
                 const authorId = String((m as unknown as { author?: string }).author || m.from || '');
                 if (!authorId || authorId === 'status@broadcast') continue;
                 const phoneDigits = authorId.endsWith('@c.us') ? authorId.split('@')[0].replace(/[^0-9]/g, '') : '';
                 let g = map.get(authorId);
                 if (!g) {
+                  const picHit = rtSnap?.profilePicCache.get(authorId) || (phoneDigits ? rtSnap?.profilePicCache.get(`${phoneDigits}@c.us`) : undefined);
                   g = {
                     authorId,
                     name: phoneDigits ? `+${phoneDigits}` : 'Kontak',
                     phoneDigits,
-                    profilePicUrl: null,
+                    profilePicUrl: picHit?.url || null,
                     hasUnviewed: true,
                     latestTimestamp: 0,
                     items: [],
@@ -10903,6 +11106,7 @@ async function startServer() {
                   hasMedia: Boolean(m.hasMedia || m.type === 'image' || m.type === 'video'),
                   viewed: false,
                   mimetype: '',
+                  thumbnail: null,
                 });
                 g.latestTimestamp = Math.max(g.latestTimestamp, ts);
               }
@@ -10913,30 +11117,57 @@ async function startServer() {
           }
         }
 
-        // Resolve @lid phone digits & profile pics
-        await resolveLidPhonesBatch(rawGroups.map((g) => g.authorId)).catch(() => new Map());
-        await Promise.all(
-          rawGroups.slice(0, 25).map(async (g) => {
-            if (!g.phoneDigits && g.authorId.endsWith('@lid')) {
-              const cached = lidPhoneCache.get(g.authorId)?.digits;
-              if (cached) g.phoneDigits = cached;
-            }
-            if ((g.name === 'Kontak' || !g.name) && g.phoneDigits) g.name = `+${g.phoneDigits}`;
-            try {
-              const pic = await withTimeout(getCachedProfilePicUrl(g.authorId, g.phoneDigits), 3000, 'storyPic');
-              if (pic) g.profilePicUrl = pic;
-            } catch {
-              // ignore
-            }
-          }),
-        );
-
         rawGroups.sort((a, b) => {
           if (a.hasUnviewed !== b.hasUnviewed) return a.hasUnviewed ? -1 : 1;
           return b.latestTimestamp - a.latestTimestamp;
         });
 
+        sessionStoriesCache.set(targetSid, { list: rawGroups, expiresAt: Date.now() + 25 * 1000 });
+        // Emit daftar story SECARA INSTAN tanpa menunggu avatar & @lid batch
         socket.emit('inbox_stories', { stories: rawGroups });
+
+        // Perkaya foto profil & nomor @lid di background tanpa memblokir tampilan
+        void (async () => {
+          try {
+            let changed = false;
+            const lidAuthors = rawGroups.filter((g) => !g.phoneDigits && g.authorId.endsWith('@lid')).map((g) => g.authorId);
+            if (lidAuthors.length > 0) {
+              await resolveLidPhonesBatch(lidAuthors).catch(() => new Map());
+              for (const g of rawGroups) {
+                if (!g.phoneDigits && g.authorId.endsWith('@lid')) {
+                  const resolved = lidPhoneCache.get(g.authorId)?.digits;
+                  if (resolved) {
+                    g.phoneDigits = resolved;
+                    if (!g.name || g.name === 'Kontak') g.name = `+${resolved}`;
+                    changed = true;
+                  }
+                }
+              }
+            }
+            const missingPics = rawGroups.filter((g) => !g.profilePicUrl).slice(0, 20);
+            if (missingPics.length > 0) {
+              await Promise.all(
+                missingPics.map(async (g) => {
+                  try {
+                    const pic = await withTimeout(getCachedProfilePicUrl(g.authorId, g.phoneDigits), 2500, 'storyPic');
+                    if (pic) {
+                      g.profilePicUrl = pic;
+                      changed = true;
+                    }
+                  } catch {
+                    // ignore
+                  }
+                }),
+              );
+            }
+            if (changed && targetSid === activeSessionId) {
+              sessionStoriesCache.set(targetSid, { list: rawGroups, expiresAt: Date.now() + 25 * 1000 });
+              socket.emit('inbox_stories', { stories: rawGroups, updated: true });
+            }
+          } catch {
+            // ignore background error
+          }
+        })();
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         socket.emit('inbox_stories', { stories: [], error: `Gagal memuat status/story: ${msg}` });
@@ -10949,15 +11180,26 @@ async function startServer() {
         socket.emit('inbox_story_media', { storyId, error: 'Story belum siap dimuat.' });
         return;
       }
+      const cacheKey = `${activeSessionId}::${storyId}`;
+      const hit = storyMediaMemoryCache.get(cacheKey);
+      if (hit && hit.expiresAt > Date.now()) {
+        socket.emit('inbox_story_media', {
+          storyId,
+          mimetype: hit.mimetype,
+          dataUrl: hit.dataUrl,
+          cached: true,
+        });
+        return;
+      }
       try {
         let targetMsg: WhatsAppMessage | null = null;
         if (typeof client.getMessageById === 'function') {
-          targetMsg = (await withTimeout(client.getMessageById(storyId), 8000, 'story.getMessageById').catch(() => null)) || null;
+          targetMsg = (await withTimeout(client.getMessageById(storyId), 4500, 'story.getMessageById').catch(() => null)) || null;
         }
         if (!targetMsg && typeof client.getChatById === 'function') {
-          const statusChat = await withTimeout(client.getChatById('status@broadcast'), 8000, 'story.statusChat').catch(() => null);
+          const statusChat = await withTimeout(client.getChatById('status@broadcast'), 5000, 'story.statusChat').catch(() => null);
           if (statusChat && typeof statusChat.fetchMessages === 'function') {
-            const list = await withTimeout(statusChat.fetchMessages({ limit: 80 }), 8000, 'story.fetchMessages').catch(() => []);
+            const list = await withTimeout(statusChat.fetchMessages({ limit: 80 }), 6000, 'story.fetchMessages').catch(() => []);
             targetMsg = list.find((m) => m.id?._serialized === storyId) || null;
           }
         }
@@ -10965,7 +11207,7 @@ async function startServer() {
           socket.emit('inbox_story_media', { storyId, error: 'Media status tidak tersedia atau sudah kedaluwarsa.' });
           return;
         }
-        const media = await withTimeout(targetMsg.downloadMedia(), 30000, 'story.downloadMedia');
+        const media = await withTimeout(targetMsg.downloadMedia(), 20000, 'story.downloadMedia');
         if (!media || !media.data) {
           socket.emit('inbox_story_media', { storyId, error: 'Media status kosong.' });
           return;
@@ -10975,10 +11217,12 @@ async function startServer() {
           socket.emit('inbox_story_media', { storyId, error: 'Format media status tidak didukung.' });
           return;
         }
+        const dataUrl = `data:${mime};base64,${media.data}`;
+        setStoryMediaCacheEntry(cacheKey, dataUrl, mime);
         socket.emit('inbox_story_media', {
           storyId,
           mimetype: mime,
-          dataUrl: `data:${mime};base64,${media.data}`,
+          dataUrl,
         });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -11698,6 +11942,20 @@ async function startServer() {
           for (const sid of SESSION_IDS) {
             const wRt = sessionRuntimes.get(sid);
             if (!wRt || wRt.intentionalLogout) continue;
+            if (wRt.isInitializing && (!wRt.instance || isPupPageDetached(wRt.instance))) {
+              // Bersihkan browser sisa yang menggantung pasca-sleep lalu sambung ulang otomatis
+              releaseInitSlot(sid);
+              wRt.isInitializing = false;
+              wRt.hasAuthenticated = false;
+              wRt.initStartedAt = 0;
+              wRt.status = 'disconnected';
+              const staleInst = wRt.instance;
+              wRt.instance = null;
+              void safeDestroyInstance(staleInst)
+                .then(() => releaseBrowserProfileLock(sid, true))
+                .finally(() => scheduleSessionReconnect(sid, 2000));
+              continue;
+            }
             if (wRt.isReady) {
               wRt.qrCodeUrl = null;
               wRt.pairingCode = null;
@@ -11706,41 +11964,57 @@ async function startServer() {
                 wRt.status = 'disconnected';
                 wRt.lastFailedAt = now;
                 wRt.consecutiveWatchdogMisses = 0;
-                if (sid === activeSessionId) {
-                  syncActiveSessionPointers();
-                  if (currentScan.isActive && !currentScan.cancelRequested) {
-                    pauseScanForFailover(`Sesi ${sessionMetaMap.get(sid)?.label || sid} terputus saat PC sleep. Mencari sesi cadangan...`);
-                  }
-                  void attemptAutoFailover(sid, 'Sesi terputus saat PC sleep').then((didFail) => {
-                    if (!didFail) scheduleSessionReconnect(sid, 1500);
-                  });
-                } else {
-                  scheduleSessionReconnect(sid, 2000);
-                }
-              } else if (wRt.instance.pupPage) {
-                void inspectAndRepairPage(wRt.instance, 5000)
-                  .then((res) => {
-                    if (!wRt.isReady) return;
-                    if (!res.pageAlive || (!res.hasAppShell && !res.hasBridge)) {
-                      wRt.isReady = false;
-                      wRt.qrCodeUrl = null;
-                      wRt.status = 'disconnected';
-                      wRt.lastFailedAt = Date.now();
-                      if (sid === activeSessionId) {
-                        syncActiveSessionPointers();
-                        if (currentScan.isActive && !currentScan.cancelRequested) {
-                          pauseScanForFailover(`Sesi ${sessionMetaMap.get(sid)?.label || sid} tidak merespons pasca-sleep. Beralih ke sesi cadangan...`);
-                        }
-                        void attemptAutoFailover(sid, 'Tidak merespons pasca-sleep').then((didFail) => {
-                          if (!didFail) scheduleSessionReconnect(sid, 1500);
-                        });
-                      } else {
-                        scheduleSessionReconnect(sid, 2000);
+                const staleInst = wRt.instance;
+                wRt.instance = null;
+                void safeDestroyInstance(staleInst)
+                  .then(() => releaseBrowserProfileLock(sid, true))
+                  .finally(() => {
+                    if (sid === activeSessionId) {
+                      syncActiveSessionPointers();
+                      if (currentScan.isActive && !currentScan.cancelRequested) {
+                        pauseScanForFailover(`Sesi ${sessionMetaMap.get(sid)?.label || sid} terputus saat PC sleep. Mencari sesi cadangan...`);
                       }
-                      broadcastSessionsUpdate();
+                      void attemptAutoFailover(sid, 'Sesi terputus saat PC sleep').then((didFail) => {
+                        if (!didFail) scheduleSessionReconnect(sid, 1800);
+                      });
+                    } else {
+                      scheduleSessionReconnect(sid, 2500);
                     }
-                  })
-                  .catch(() => {});
+                  });
+              } else if (wRt.instance.pupPage) {
+                // Tunggu 1.5s agar adaptor jaringan PC stabil setelah wake sebelum probe
+                setTimeout(() => {
+                  if (!wRt.isReady || !wRt.instance || !wRt.instance.pupPage) return;
+                  void inspectAndRepairPage(wRt.instance, 6000)
+                    .then((res) => {
+                      if (!wRt.isReady) return;
+                      if (!res.pageAlive || (!res.hasAppShell && !res.hasBridge)) {
+                        wRt.isReady = false;
+                        wRt.qrCodeUrl = null;
+                        wRt.status = 'disconnected';
+                        wRt.lastFailedAt = Date.now();
+                        const staleInst = wRt.instance;
+                        wRt.instance = null;
+                        void safeDestroyInstance(staleInst)
+                          .then(() => releaseBrowserProfileLock(sid, true))
+                          .finally(() => {
+                            if (sid === activeSessionId) {
+                              syncActiveSessionPointers();
+                              if (currentScan.isActive && !currentScan.cancelRequested) {
+                                pauseScanForFailover(`Sesi ${sessionMetaMap.get(sid)?.label || sid} tidak merespons pasca-sleep. Beralih ke sesi cadangan...`);
+                              }
+                              void attemptAutoFailover(sid, 'Tidak merespons pasca-sleep').then((didFail) => {
+                                if (!didFail) scheduleSessionReconnect(sid, 1800);
+                              });
+                            } else {
+                              scheduleSessionReconnect(sid, 2500);
+                            }
+                            broadcastSessionsUpdate();
+                          });
+                      }
+                    })
+                    .catch(() => {});
+                }, 1500);
               }
             }
           }

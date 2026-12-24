@@ -923,13 +923,62 @@
             <button id="inboxRetryNowBtn" type="button" class="hidden mt-5 inline-flex items-center gap-1.5 rounded-full bg-[#00a884] px-4 py-1.5 text-[12px] font-semibold text-[#111b21] shadow hover:bg-[#06cf9c]">↻ Coba Ulang Sekarang</button>
             <p class="mt-8 text-[11px] text-[#8696a0]/80">🔒 Terenkripsi end-to-end melalui sesi WhatsApp Anda</p>
           </div>
-          <div class="grid h-full min-h-0 overflow-hidden grid-cols-1 lg:grid-cols-[360px_1fr]">
+          <div class="grid h-full min-h-0 overflow-hidden grid-cols-1 lg:grid-cols-[64px_380px_1fr]">
+            <nav aria-label="Navigasi WhatsApp Web" class="hidden lg:flex h-full flex-col items-center justify-between border-r border-[#222e35] bg-[#202c33] py-3">
+              <div class="flex flex-col items-center gap-2">
+                <button id="inboxRailChatsBtn" type="button" title="Chat" aria-label="Chat" class="relative flex h-10 w-10 items-center justify-center rounded-full bg-[#374248] text-[#e9edef] transition-colors">
+                  <svg viewBox="0 0 24 24" class="h-[22px] w-[22px]" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+                  </svg>
+                  <span id="inboxRailUnreadBadge" class="hidden absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#00a884] text-[#111b21] text-[10px] font-bold flex items-center justify-center tabular-nums">0</span>
+                </button>
+                <button id="inboxRailStoriesBtn" type="button" title="Status / Story" aria-label="Status / Story" class="relative flex h-10 w-10 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef] transition-colors">
+                  <svg viewBox="0 0 24 24" class="h-[22px] w-[22px]" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3a9 9 0 0 1 8.49 6"></path>
+                    <path d="M21 12a9 9 0 0 1-6 8.49"></path>
+                    <path d="M12 21a9 9 0 0 1-8.49-6"></path>
+                    <path d="M3 12a9 9 0 0 1 6-8.49"></path>
+                    <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"></circle>
+                  </svg>
+                  <span id="inboxRailStoryDot" class="hidden absolute top-1.5 right-1.5 h-2.5 w-2.5 rounded-full bg-[#00a884] ring-2 ring-[#202c33]"></span>
+                </button>
+                <button id="inboxRailCallsBtn" type="button" title="Panggilan" aria-label="Panggilan" class="flex h-10 w-10 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef] transition-colors">
+                  <svg viewBox="0 0 24 24" class="h-[21px] w-[21px]" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
+                  </svg>
+                </button>
+                <button id="inboxRailContactsBtn" type="button" title="Kontak & Chat Baru" aria-label="Kontak & Chat Baru" class="flex h-10 w-10 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef] transition-colors">
+                  <svg viewBox="0 0 24 24" class="h-[21px] w-[21px]" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+                    <circle cx="9" cy="7" r="4"></circle>
+                    <path d="M19 8v6"></path>
+                    <path d="M22 11h-6"></path>
+                  </svg>
+                </button>
+              </div>
+              <div class="flex flex-col items-center gap-2">
+                <a href="https://web.whatsapp.com" target="_blank" rel="noopener noreferrer" title="Buka web.whatsapp.com" aria-label="Buka web.whatsapp.com" class="flex h-10 w-10 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#00a884] transition-colors">
+                  <svg viewBox="0 0 24 24" class="h-[20px] w-[20px]" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                    <polyline points="15 3 21 3 21 9"></polyline>
+                    <line x1="10" y1="14" x2="21" y2="3"></line>
+                  </svg>
+                </a>
+              </div>
+            </nav>
             <aside id="inboxSidebar" class="relative flex h-full min-h-0 overflow-hidden flex-col border-b lg:border-b-0 lg:border-r border-[#222e35] bg-[#111b21]">
-              <div class="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#202c33] px-4">
-                <h2 class="text-[16px] font-semibold text-[#e9edef]">Chat</h2>
-                <div class="flex items-center gap-1.5">
-                  <button id="inboxHeaderStoryBtn" type="button" title="Status / Story" aria-label="Status / Story" class="flex h-7 w-7 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#00a884]">
-                    <svg viewBox="0 0 24 24" class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <div class="flex h-[60px] shrink-0 items-center justify-between gap-2 bg-[#111b21] px-4">
+                <h2 id="inboxSidebarTitle" class="text-[22px] font-bold tracking-tight text-[#e9edef]">Chat</h2>
+                <div class="flex items-center gap-1">
+                  <button id="inboxHeaderNewChatBtn" type="button" title="Chat baru" aria-label="Chat baru" class="flex h-9 w-9 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]">
+                    <svg viewBox="0 0 24 24" class="h-[19px] w-[19px]" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                      <line x1="12" y1="7" x2="12" y2="13"></line>
+                      <line x1="9" y1="10" x2="15" y2="10"></line>
+                    </svg>
+                  </button>
+                  <button id="inboxHeaderStoryBtn" type="button" title="Status / Story" aria-label="Status / Story" class="flex h-9 w-9 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#00a884]">
+                    <svg viewBox="0 0 24 24" class="h-[19px] w-[19px]" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M12 3a9 9 0 0 1 8.49 6"></path>
                       <path d="M21 12a9 9 0 0 1-6 8.49"></path>
                       <path d="M12 21a9 9 0 0 1-8.49-6"></path>
@@ -937,34 +986,41 @@
                       <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"></circle>
                     </svg>
                   </button>
-                  <button id="inboxRefreshBtn" type="button" class="rounded-full px-2.5 py-1 text-[11px] text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]">Segarkan</button>
-                  <a href="https://web.whatsapp.com" target="_blank" rel="noopener noreferrer" class="rounded-full px-2.5 py-1 text-[11px] text-[#00a884] hover:bg-[#2a3942]">web.whatsapp.com ↗</a>
+                  <button id="inboxRefreshBtn" type="button" title="Segarkan" aria-label="Segarkan" class="flex h-9 w-9 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef] text-[17px]">↻</button>
                 </div>
               </div>
-              <div class="px-3 py-2 border-b border-[#222e35] space-y-2">
+              <div class="px-3 pb-2.5 space-y-2 bg-[#111b21]">
                 <form id="inboxOpenPhoneForm" class="flex gap-1.5">
-                  <input id="inboxOpenPhoneInput" type="text" placeholder="Buka nomor: +62812..." class="flex-1 min-w-0 px-3 py-1.5 text-[13px] rounded-lg bg-[#202c33] text-[#e9edef] placeholder-[#8696a0] tabular-nums focus:outline-none" />
+                  <input id="inboxOpenPhoneInput" type="text" placeholder="Buka nomor: +62812..." class="flex-1 min-w-0 px-3 py-1.5 text-[12.5px] rounded-lg bg-[#202c33] text-[#e9edef] placeholder-[#8696a0] tabular-nums focus:outline-none focus:ring-1 focus:ring-[#00a884]/60" />
                   <button type="submit" class="px-3 py-1.5 text-xs font-semibold bg-[#00a884] text-[#111b21] rounded-lg hover:bg-[#06cf9c]">Buka</button>
                 </form>
-                <input id="inboxSearchInput" type="text" placeholder="Cari atau mulai chat baru" class="w-full px-3 py-1.5 text-[13px] rounded-lg bg-[#202c33] text-[#e9edef] placeholder-[#8696a0] focus:outline-none" />
-                <div class="flex flex-wrap items-center gap-1.5 pb-0.5">
-                  <button type="button" data-inbox-filter="all" id="inboxFilterAllBtn" class="inbox-filter-btn rounded-full bg-[#0a332c] px-3 py-1 text-[12px] font-medium text-[#00a884]">Semua</button>
-                  <button type="button" data-inbox-filter="unread" id="inboxFilterUnreadBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Belum dibaca</button>
-                  <button type="button" data-inbox-filter="groups" id="inboxFilterGroupsBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Grup</button>
-                  <button type="button" data-inbox-filter="calls" id="inboxFilterCallsBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Panggilan</button>
-                  <button type="button" data-inbox-filter="stories" id="inboxFilterStoriesBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Story</button>
+                <div class="relative flex items-center rounded-lg bg-[#202c33]">
+                  <button id="inboxSearchClearBtn" type="button" aria-label="Bersihkan pencarian" class="flex h-9 w-9 shrink-0 items-center justify-center text-[#8696a0]">
+                    <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="11" cy="11" r="8"></circle>
+                      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                  </button>
+                  <input id="inboxSearchInput" type="text" placeholder="Cari atau mulai chat baru" class="w-full py-2 pr-3 text-[13px] bg-transparent text-[#e9edef] placeholder-[#8696a0] focus:outline-none" />
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <button type="button" data-inbox-filter="all" id="inboxFilterAllBtn" class="inbox-filter-btn rounded-full bg-[#0a332c] px-3 py-1 text-[12.5px] font-medium text-[#00a884]">Semua</button>
+                  <button type="button" data-inbox-filter="unread" id="inboxFilterUnreadBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12.5px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Belum dibaca</button>
+                  <button type="button" data-inbox-filter="groups" id="inboxFilterGroupsBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12.5px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Grup</button>
+                  <button type="button" data-inbox-filter="calls" id="inboxFilterCallsBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12.5px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Panggilan</button>
+                  <button type="button" data-inbox-filter="stories" id="inboxFilterStoriesBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12.5px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Story</button>
                 </div>
               </div>
               <div id="inboxChatList" class="min-h-0 flex-1 overflow-y-auto bg-[#111b21] pb-20">
                 <p class="p-6 text-center text-[13px] text-[#8696a0]">Pindai QR Code WhatsApp untuk memuat daftar chat.</p>
               </div>
               <div id="inboxNewChatPopover" class="hidden absolute inset-0 z-30 flex flex-col bg-[#111b21]">
-                <div class="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#202c33] px-3.5 border-b border-[#222e35]">
-                  <span id="inboxFabHeaderTitle" class="text-[15px] font-semibold text-[#e9edef]">Kontak &amp; Chat Baru</span>
-                  <div class="flex items-center gap-1">
-                    <button id="inboxFabRefreshContactsBtn" type="button" title="Segarkan kontak" class="rounded-full px-2 py-1 text-[11px] text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]">↻</button>
-                    <button id="inboxFabCloseBtn" type="button" aria-label="Tutup" class="rounded-full px-2 py-0.5 text-lg text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]">×</button>
+                <div class="flex h-[60px] shrink-0 items-center justify-between gap-2 bg-[#202c33] px-3.5 border-b border-[#222e35]">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <button id="inboxFabCloseBtn" type="button" aria-label="Tutup" class="flex h-8 w-8 items-center justify-center rounded-full text-lg text-[#d9dee0] hover:bg-[#2a3942]">←</button>
+                    <span id="inboxFabHeaderTitle" class="truncate text-[16px] font-medium text-[#e9edef]">Chat baru</span>
                   </div>
+                  <button id="inboxFabRefreshContactsBtn" type="button" title="Segarkan kontak" class="flex h-8 w-8 items-center justify-center rounded-full text-sm text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]">↻</button>
                 </div>
                 <div class="grid grid-cols-3 border-b border-[#222e35] bg-[#182229] text-[12px] font-medium">
                   <button type="button" data-fab-tab="contacts" id="inboxFabTabContactsBtn" class="inbox-fab-tab py-2.5 border-b-2 border-[#00a884] text-[#00a884]">Kontak</button>
@@ -973,14 +1029,27 @@
                 </div>
                 <div id="inboxFabFeedback" class="hidden mx-3 mt-2.5 rounded-lg border px-2.5 py-2 text-[11.5px]"></div>
                 <div id="inboxFabTabContactsPane" class="flex min-h-0 flex-1 flex-col">
-                  <div class="p-3 space-y-2 border-b border-[#222e35]">
+                  <div class="p-2.5 space-y-2 border-b border-[#222e35]">
+                    <div class="relative flex items-center rounded-lg bg-[#202c33]">
+                      <span class="pl-3 pr-2 text-[#8696a0] text-xs" aria-hidden="true">🔍</span>
+                      <input id="inboxFabContactSearchInput" type="text" placeholder="Cari nama atau nomor kontak..." class="w-full bg-transparent py-2 pr-3 text-[13px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none" />
+                    </div>
                     <form id="inboxFabForm" class="flex gap-1.5">
-                      <input id="inboxFabPhoneInput" type="text" placeholder="Chat cepat: +62812..." class="min-w-0 flex-1 rounded-lg border border-[#2f3d45] bg-[#202c33] px-3 py-1.5 text-[12.5px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none tabular-nums" />
+                      <input id="inboxFabPhoneInput" type="text" placeholder="Chat cepat: +62812..." class="min-w-0 flex-1 rounded-lg bg-[#202c33] px-3 py-1.5 text-[12.5px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none focus:ring-1 focus:ring-[#00a884]/60 tabular-nums" />
                       <button type="submit" class="whitespace-nowrap rounded-lg bg-[#00a884] px-3 py-1.5 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c]">Buka</button>
                     </form>
-                    <input id="inboxFabContactSearchInput" type="text" placeholder="Cari nama atau nomor kontak..." class="w-full rounded-lg bg-[#202c33] px-3 py-1.5 text-[12.5px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none" />
                   </div>
-                  <div id="inboxFabContactsList" class="min-h-0 flex-1 overflow-y-auto divide-y divide-[#222d34]"></div>
+                  <div class="border-b border-[#222d34]">
+                    <button id="inboxFabQuickGroupBtn" type="button" class="w-full flex items-center gap-3.5 px-4 py-3 text-left hover:bg-[#202c33] transition-colors">
+                      <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] text-lg font-bold" aria-hidden="true">👥</span>
+                      <span class="text-[15px] font-medium text-[#e9edef]">Grup baru</span>
+                    </button>
+                    <button id="inboxFabQuickAddBtn" type="button" class="w-full flex items-center gap-3.5 px-4 py-3 text-left hover:bg-[#202c33] transition-colors border-t border-[#222d34]">
+                      <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] text-lg font-bold" aria-hidden="true">+</span>
+                      <span class="text-[15px] font-medium text-[#e9edef]">Kontak baru</span>
+                    </button>
+                  </div>
+                  <div id="inboxFabContactsList" class="min-h-0 flex-1 overflow-y-auto"></div>
                 </div>
                 <div id="inboxFabTabAddPane" class="hidden min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3">
                   <div>
@@ -1002,11 +1071,12 @@
                       <label for="inboxGroupTitleInput" id="inboxGroupTitleLabel" class="block mb-1 text-[11.5px] text-[#aebac1]">Nama Grup</label>
                       <input id="inboxGroupTitleInput" type="text" maxlength="100" placeholder="Contoh: Tim Proyek" class="w-full rounded-lg border border-[#2f3d45] bg-[#202c33] px-3 py-2 text-[12.5px] text-[#e9edef] placeholder-[#8696a0] focus:border-[#00a884] focus:outline-none" />
                     </div>
+                    <input id="inboxGroupSearchInput" type="text" placeholder="Cari nama atau nomor peserta..." class="w-full rounded-lg bg-[#202c33] px-3 py-1.5 text-[12.5px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none focus:ring-1 focus:ring-[#00a884]/60" />
                     <form id="inboxGroupManualForm" class="flex gap-1.5">
                       <input id="inboxGroupManualPhoneInput" type="text" placeholder="Tambah nomor: +62812..." class="min-w-0 flex-1 rounded-lg bg-[#202c33] px-3 py-1.5 text-[12.5px] text-[#e9edef] placeholder-[#8696a0] focus:outline-none tabular-nums" />
                       <button type="submit" class="rounded-lg bg-[#2a3942] px-3 py-1.5 text-xs font-medium text-[#e9edef] hover:bg-[#374a55]">+</button>
                     </form>
-                    <div id="inboxGroupSelectedChips" class="flex flex-wrap gap-1"></div>
+                    <div id="inboxGroupSelectedChips" class="flex flex-wrap gap-1 max-h-20 overflow-y-auto"></div>
                   </div>
                   <div id="inboxGroupContactsList" class="min-h-0 flex-1 overflow-y-auto divide-y divide-[#222d34]"></div>
                   <div class="p-3 border-t border-[#222e35] bg-[#182229]">
@@ -1015,7 +1085,7 @@
                 </div>
               </div>
               <button id="inboxNewChatFab" type="button" title="Kontak, Grup & Chat Baru" aria-label="Kontak, Grup & Chat Baru" aria-expanded="false"
-                class="absolute bottom-4 right-4 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] text-xl font-bold shadow-[0_6px_18px_rgba(0,0,0,0.45)] transition-transform hover:scale-105 hover:bg-[#06cf9c] active:scale-95">
+                class="absolute bottom-4 right-4 z-20 flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[#00a884] text-[#111b21] text-xl font-bold shadow-[0_6px_18px_rgba(0,0,0,0.45)] transition-transform hover:scale-105 hover:bg-[#06cf9c] active:scale-95">
                 <span id="inboxNewChatFabIcon" aria-hidden="true">💬</span>
               </button>
             </aside>
@@ -1257,30 +1327,37 @@
   </div>
 
   <!-- Dialog Penampil Story / Status WhatsApp -->
-  <div id="inboxStoryModal" class="hidden fixed inset-0 bg-black/92 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Story WhatsApp">
-    <div class="relative flex h-[88vh] max-h-[760px] w-full max-w-[430px] flex-col overflow-hidden rounded-2xl border border-[#2a3942] bg-[#0b141a] shadow-2xl">
+  <div id="inboxStoryModal" class="hidden fixed inset-0 bg-black/95 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Story WhatsApp">
+    <div class="relative flex h-[88vh] max-h-[780px] w-full max-w-[440px] flex-col overflow-hidden rounded-2xl border border-[#2a3942] bg-[#0b141a] shadow-2xl">
       <div id="inboxStoryProgressBars" class="absolute top-2.5 left-3 right-3 z-20 flex gap-1"></div>
       <div class="absolute top-6 left-3 right-3 z-20 flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
-          <div id="inboxStoryAuthorAvatar" class="h-9 w-9 shrink-0 rounded-full overflow-hidden bg-[#202c33] flex items-center justify-center text-xs font-semibold text-[#e9edef]"></div>
+          <div id="inboxStoryAuthorAvatar" class="h-10 w-10 shrink-0 rounded-full overflow-hidden bg-[#202c33] flex items-center justify-center text-xs font-semibold text-[#e9edef] ring-1 ring-white/25"></div>
           <div class="min-w-0">
-            <p id="inboxStoryAuthorName" class="truncate text-[13.5px] font-semibold text-white drop-shadow"></p>
-            <p id="inboxStoryTimestamp" class="text-[11px] text-white/80 drop-shadow"></p>
+            <p id="inboxStoryAuthorName" class="truncate text-[14px] font-semibold text-white drop-shadow"></p>
+            <p id="inboxStoryTimestamp" class="text-[11px] text-white/85 drop-shadow"></p>
           </div>
         </div>
-        <button id="inboxStoryCloseBtn" type="button" aria-label="Tutup story" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/45 text-white text-base hover:bg-black/75">✕</button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="inboxStoryPauseBtn" type="button" aria-label="Jeda atau lanjutkan story" class="flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white text-xs hover:bg-black/75">❚❚</button>
+          <button id="inboxStoryCloseBtn" type="button" aria-label="Tutup story" class="flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white text-base hover:bg-black/75">✕</button>
+        </div>
       </div>
-      <div id="inboxStoryStage" class="relative flex flex-1 min-h-0 items-center justify-center overflow-hidden p-6 pt-20 pb-20 text-center">
-        <div id="inboxStoryTextContent" class="hidden max-w-full whitespace-pre-wrap break-words text-xl font-semibold leading-snug text-white drop-shadow"></div>
-        <img id="inboxStoryImg" alt="Story" class="hidden max-h-full max-w-full rounded-lg object-contain" />
-        <video id="inboxStoryVideo" controls playsinline class="hidden max-h-full max-w-full rounded-lg object-contain"></video>
-        <p id="inboxStoryStatusMsg" class="hidden text-xs text-white/85"></p>
+      <div id="inboxStoryStage" class="relative flex flex-1 min-h-0 items-center justify-center overflow-hidden p-6 pt-20 pb-24 text-center">
+        <img id="inboxStoryThumb" alt="" class="hidden absolute inset-0 h-full w-full object-cover blur-md opacity-45 scale-105 pointer-events-none" />
+        <div id="inboxStoryTextContent" class="hidden relative z-10 max-w-full whitespace-pre-wrap break-words text-xl font-semibold leading-snug text-white drop-shadow"></div>
+        <img id="inboxStoryImg" alt="Story" class="hidden relative z-10 max-h-full max-w-full rounded-lg object-contain" />
+        <video id="inboxStoryVideo" controls playsinline class="hidden relative z-10 max-h-full max-w-full rounded-lg object-contain"></video>
+        <p id="inboxStoryStatusMsg" class="hidden relative z-10 rounded-full bg-black/55 px-3.5 py-1.5 text-xs text-white/90"></p>
       </div>
-      <p id="inboxStoryCaption" class="hidden absolute bottom-12 left-4 right-4 z-20 rounded-lg bg-black/55 px-3 py-1.5 text-center text-xs text-white whitespace-pre-wrap break-words"></p>
+      <p id="inboxStoryCaption" class="hidden absolute bottom-16 left-4 right-4 z-20 rounded-lg bg-black/60 px-3 py-1.5 text-center text-xs text-white whitespace-pre-wrap break-words"></p>
       <div class="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-2">
-        <button id="inboxStoryPrevBtn" type="button" class="rounded-full bg-black/50 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-black/80">‹ Sebelumnya</button>
-        <span id="inboxStoryCounter" class="text-[11px] text-white/75 tabular-nums"></span>
-        <button id="inboxStoryNextBtn" type="button" class="rounded-full bg-black/50 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-black/80">Berikutnya ›</button>
+        <button id="inboxStoryPrevBtn" type="button" class="rounded-full bg-black/55 px-3 py-1.5 text-xs font-semibold text-white hover:bg-black/80 disabled:opacity-40">‹ Prev</button>
+        <div class="flex items-center gap-2 min-w-0">
+          <button id="inboxStoryReplyBtn" type="button" class="hidden rounded-full bg-[#00a884] px-3 py-1.5 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c]">Balas di Chat</button>
+          <span id="inboxStoryCounter" class="text-[11px] text-white/75 tabular-nums"></span>
+        </div>
+        <button id="inboxStoryNextBtn" type="button" class="rounded-full bg-black/55 px-3 py-1.5 text-xs font-semibold text-white hover:bg-black/80">Next ›</button>
       </div>
     </div>
   </div>
@@ -2281,6 +2358,8 @@
           showInboxLoader(10, isEn() ? 'Connecting to WhatsApp session...' : 'Menghubungkan ke sesi WhatsApp...');
           socket.emit('inbox_get_chats');
           socket.emit('inbox_get_calls');
+          socket.emit('inbox_get_contacts', { force: false });
+          socket.emit('inbox_get_stories', { force: false });
           if (inboxActiveChatId && !inboxActiveChatId.endsWith('@g.us')) {
             startInboxPresencePolling(inboxActiveChatId);
           }
@@ -3634,7 +3713,11 @@
       if (activeTab === 'inbox' && isSocketConnected) {
         clearInboxAutoRetry();
         window.setTimeout(() => {
-          if (activeTab === 'inbox' && isSocketConnected) socket.emit('inbox_get_chats');
+          if (activeTab === 'inbox' && isSocketConnected) {
+            socket.emit('inbox_get_chats');
+            socket.emit('inbox_get_contacts', { force: false });
+            socket.emit('inbox_get_stories', { force: false });
+          }
         }, 1200);
       }
     });
@@ -4508,6 +4591,8 @@
     let inboxViewedStoryIds = new Set();
     const inboxStoryMediaCache = {};
     let inboxStoryViewerState = null;
+    let inboxStoryPaused = false;
+    let inboxStoryAutoTimerId = null;
     const inboxMediaCache = {};
     const inboxPresenceMap = {};
     let stagedAttachment = null;
@@ -4797,11 +4882,12 @@
         listEl.appendChild(p);
         return;
       }
+      const qDigits = sanitizeDigits(q);
       const visibleCalls = inboxCalls.filter((c) => {
         if (!q) return true;
         const vp = getValidDisplayPhoneDigits(c.chatId || c.peerId, c.phoneDigits);
         const sn = getSafeChatDisplayName(c.chatId || c.peerId, c.name, vp);
-        return sn.toLowerCase().includes(q) || vp.includes(q);
+        return sn.toLowerCase().includes(q) || (qDigits.length > 0 && vp.includes(qDigits));
       });
       if (visibleCalls.length === 0) {
         const p = document.createElement('p');
@@ -4817,7 +4903,7 @@
         const safeCallName = getSafeChatDisplayName(call.chatId || call.peerId, call.name, safeCallDigits);
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'w-full flex items-center gap-3 px-3.5 py-3 text-left border-b border-[#222d34] hover:bg-[#202c33] transition-colors';
+        btn.className = 'w-full flex items-center gap-3 px-3.5 py-3 text-left border-b border-[#222d34]/70 hover:bg-[#202c33] transition-colors';
         const pic = safeUrl(call.profilePicUrl, false);
         if (pic) {
           const img = document.createElement('img');
@@ -4836,7 +4922,7 @@
         const top = document.createElement('div');
         top.className = 'flex items-center justify-between gap-2';
         const nm = document.createElement('span');
-        nm.className = `text-[14px] font-medium truncate ${call.missed ? 'text-red-400' : 'text-[#e9edef]'}`;
+        nm.className = `text-[14.5px] font-normal truncate ${call.missed ? 'text-red-400' : 'text-[#e9edef]'}`;
         nm.textContent = safeCallName;
         const tm = document.createElement('span');
         tm.className = 'text-[11px] shrink-0 text-[#8696a0] tabular-nums';
@@ -4876,9 +4962,35 @@
       });
     }
 
+    function updateInboxRailState(totalUnread) {
+      const unreadBadge = byId('inboxRailUnreadBadge');
+      if (unreadBadge) {
+        unreadBadge.textContent = totalUnread > 99 ? '99+' : String(totalUnread || 0);
+        unreadBadge.classList.toggle('hidden', !(totalUnread > 0));
+      }
+      const hasUnseenStory = inboxStories.some((g) => Boolean(g.hasUnviewed) && Array.isArray(g.items) && g.items.some((it) => !inboxViewedStoryIds.has(it.id) && !it.viewed));
+      const storyDot = byId('inboxRailStoryDot');
+      if (storyDot) storyDot.classList.toggle('hidden', !hasUnseenStory);
+      const activeCls = 'relative flex h-10 w-10 items-center justify-center rounded-full bg-[#374248] text-[#e9edef] transition-colors';
+      const idleCls = 'relative flex h-10 w-10 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef] transition-colors';
+      if (byId('inboxRailChatsBtn')) byId('inboxRailChatsBtn').className = (inboxFilter === 'stories' || inboxFilter === 'calls') ? idleCls : activeCls;
+      if (byId('inboxRailStoriesBtn')) byId('inboxRailStoriesBtn').className = inboxFilter === 'stories' ? activeCls : idleCls;
+      if (byId('inboxRailCallsBtn')) byId('inboxRailCallsBtn').className = inboxFilter === 'calls' ? activeCls : idleCls;
+      const titleEl = byId('inboxSidebarTitle');
+      if (titleEl) {
+        titleEl.textContent = inboxFilter === 'stories'
+          ? 'Status'
+          : inboxFilter === 'calls'
+            ? (isEn() ? 'Calls' : 'Panggilan')
+            : 'Chat';
+      }
+    }
+
     function renderInboxChatList() {
       const listEl = byId('inboxChatList');
-      const q = byId('inboxSearchInput').value.trim().toLowerCase();
+      const qRaw = byId('inboxSearchInput').value.trim();
+      const q = qRaw.toLowerCase();
+      const qDigits = sanitizeDigits(qRaw);
       listEl.textContent = '';
 
       const totalUnread = inboxChats.reduce((s, c) => s + (c.unreadCount > 0 ? c.unreadCount : 0), 0);
@@ -4890,6 +5002,28 @@
       if (mDot) {
         mDot.textContent = String(totalUnread);
         mDot.classList.toggle('hidden', totalUnread <= 0);
+      }
+      updateInboxRailState(totalUnread);
+
+      const clearBtn = byId('inboxSearchClearBtn');
+      if (clearBtn) {
+        clearBtn.textContent = qRaw ? '←' : '';
+        if (!qRaw) {
+          const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          svg.setAttribute('viewBox', '0 0 24 24');
+          svg.setAttribute('class', 'h-4 w-4');
+          svg.setAttribute('fill', 'none');
+          svg.setAttribute('stroke', 'currentColor');
+          svg.setAttribute('stroke-width', '2');
+          svg.setAttribute('stroke-linecap', 'round');
+          svg.setAttribute('stroke-linejoin', 'round');
+          const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          c.setAttribute('cx', '11'); c.setAttribute('cy', '11'); c.setAttribute('r', '8');
+          const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+          l.setAttribute('x1', '21'); l.setAttribute('y1', '21'); l.setAttribute('x2', '16.65'); l.setAttribute('y2', '16.65');
+          svg.appendChild(c); svg.appendChild(l);
+          clearBtn.appendChild(svg);
+        }
       }
 
       if (inboxFilter === 'calls') {
@@ -4907,14 +5041,28 @@
         if (!q) return true;
         const vp = getValidDisplayPhoneDigits(c.id, c.phoneDigits);
         const sn = getSafeChatDisplayName(c.id, c.name, vp);
-        return sn.toLowerCase().includes(q) || vp.includes(q) || (c.lastMessagePreview || '').toLowerCase().includes(q);
+        return sn.toLowerCase().includes(q)
+          || (qDigits.length > 0 && vp.includes(qDigits))
+          || (c.lastMessagePreview || '').toLowerCase().includes(q);
       });
 
-      if (visible.length === 0) {
+      const shownChatPhones = new Set(visible.map((c) => sanitizeDigits(getValidDisplayPhoneDigits(c.id, c.phoneDigits))).filter(Boolean));
+      const matchingContacts = q
+        ? inboxContacts.filter((c) => {
+            const nameMatch = String(c.name || '').toLowerCase().includes(q);
+            const digits = sanitizeDigits(c.phoneDigits);
+            const phoneMatch = qDigits.length > 0 && digits.includes(qDigits);
+            if (!nameMatch && !phoneMatch) return false;
+            return !digits || !shownChatPhones.has(digits);
+          }).slice(0, 15)
+        : [];
+      const canQuickStartPhone = qDigits.length >= 8 && qDigits.length <= 15;
+
+      if (visible.length === 0 && matchingContacts.length === 0 && !canQuickStartPhone) {
         const p = document.createElement('p');
         p.className = 'p-5 text-center text-xs text-[#8696a0]';
         p.textContent = isWhatsAppReady
-          ? (isEn() ? 'No conversations found.' : 'Belum ada percakapan ditemukan.')
+          ? (q ? (isEn() ? 'No chats or contacts match.' : 'Tidak ada chat atau kontak yang cocok.') : (isEn() ? 'No conversations found.' : 'Belum ada percakapan ditemukan.'))
           : (isEn() ? 'Scan WhatsApp QR Code to load chats.' : 'Pindai QR Code WhatsApp untuk memuat daftar chat.');
         listEl.appendChild(p);
         return;
@@ -4924,18 +5072,24 @@
         const safeChatName = getSafeChatDisplayName(chat.id, chat.name, chat.phoneDigits);
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `w-full flex items-center gap-3 px-3.5 py-3 text-left border-b border-[#222d34] transition-colors ${chat.id === inboxActiveChatId ? 'bg-[#2a3942]' : 'hover:bg-[#202c33]'}`;
+        btn.className = `w-full flex items-center gap-3 px-3.5 py-2.5 text-left border-b border-[#222d34]/70 transition-colors ${chat.id === inboxActiveChatId ? 'bg-[#2a3942]' : 'hover:bg-[#202c33]'}`;
         const pic = safeUrl(chat.profilePicUrl, false);
         if (pic) {
           const img = document.createElement('img');
           img.src = pic;
           img.alt = safeChatName;
           img.referrerPolicy = 'no-referrer';
-          img.className = 'w-11 h-11 rounded-full object-cover bg-[#6b7c85]/30 shrink-0';
-          img.onerror = () => img.replaceWith(makeInitialsBadge(safeChatName));
+          img.className = 'w-12 h-12 rounded-full object-cover bg-[#6b7c85]/30 shrink-0';
+          img.onerror = () => {
+            const b = makeInitialsBadge(safeChatName);
+            b.className = 'w-12 h-12 rounded-full bg-[#6b7c85]/40 flex items-center justify-center text-sm font-semibold text-[#d1d7db] shrink-0';
+            img.replaceWith(b);
+          };
           btn.appendChild(img);
         } else {
-          btn.appendChild(makeInitialsBadge(safeChatName));
+          const b = makeInitialsBadge(safeChatName);
+          b.className = 'w-12 h-12 rounded-full bg-[#6b7c85]/40 flex items-center justify-center text-sm font-semibold text-[#d1d7db] shrink-0';
+          btn.appendChild(b);
         }
 
         const meta = document.createElement('div');
@@ -4943,10 +5097,10 @@
         const top = document.createElement('div');
         top.className = 'flex items-center justify-between gap-2';
         const nm = document.createElement('span');
-        nm.className = 'text-[14px] font-medium text-[#e9edef] truncate';
+        nm.className = 'text-[15px] font-normal text-[#e9edef] truncate';
         nm.textContent = safeChatName;
         const tm = document.createElement('span');
-        tm.className = `text-[11px] shrink-0 tabular-nums ${chat.unreadCount > 0 ? 'text-[#00a884] font-medium' : 'text-[#8696a0]'}`;
+        tm.className = `text-[11.5px] shrink-0 tabular-nums ${chat.unreadCount > 0 ? 'text-[#00a884] font-medium' : 'text-[#8696a0]'}`;
         tm.textContent = chat.timestamp ? new Date(chat.timestamp * 1000).toLocaleTimeString(isEn() ? 'en-US' : 'id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
         top.appendChild(nm);
         top.appendChild(tm);
@@ -4954,7 +5108,7 @@
         const bottom = document.createElement('div');
         bottom.className = 'flex items-center justify-between gap-2 mt-0.5';
         const prev = document.createElement('p');
-        prev.className = 'text-[12px] text-[#8696a0] truncate';
+        prev.className = 'text-[13px] text-[#8696a0] truncate';
         if (chat.lastMessageFromMe) {
           prev.appendChild(createAckBadge(typeof chat.lastMessageAck === 'number' ? chat.lastMessageAck : 1, null, 'mr-1'));
         }
@@ -4972,6 +5126,69 @@
         btn.addEventListener('click', () => selectInboxChat(chat));
         listEl.appendChild(btn);
       });
+
+      if (matchingContacts.length > 0 || canQuickStartPhone) {
+        const header = document.createElement('div');
+        header.className = 'px-4 pt-4 pb-1.5 text-[12px] font-medium uppercase tracking-wider text-[#00a884]';
+        header.textContent = isEn() ? 'Contacts' : 'Kontak';
+        listEl.appendChild(header);
+        if (canQuickStartPhone) {
+          const qBtn = document.createElement('button');
+          qBtn.type = 'button';
+          qBtn.className = 'w-full flex items-center gap-3 px-3.5 py-2.5 text-left border-b border-[#222d34]/70 hover:bg-[#202c33] transition-colors';
+          const ico = document.createElement('span');
+          ico.className = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] font-bold text-lg';
+          ico.textContent = '+';
+          const info = document.createElement('div');
+          info.className = 'min-w-0 flex-1';
+          const t1 = document.createElement('p');
+          t1.className = 'truncate text-[14.5px] text-[#e9edef]';
+          t1.textContent = `${isEn() ? 'Start chat with' : 'Mulai chat dengan'} +${qDigits}`;
+          info.appendChild(t1);
+          qBtn.appendChild(ico);
+          qBtn.appendChild(info);
+          qBtn.addEventListener('click', () => {
+            openInboxChatByPhone(qDigits);
+            byId('inboxSearchInput').value = '';
+          });
+          listEl.appendChild(qBtn);
+        }
+        matchingContacts.forEach((c) => {
+          const safeName = String(c.name || (c.phoneDigits ? `+${c.phoneDigits}` : 'Kontak'));
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'w-full flex items-center gap-3 px-3.5 py-2.5 text-left border-b border-[#222d34]/70 hover:bg-[#202c33] transition-colors';
+          const pic = safeUrl(c.profilePicUrl, false);
+          if (pic) {
+            const img = document.createElement('img');
+            img.src = pic;
+            img.alt = safeName;
+            img.referrerPolicy = 'no-referrer';
+            img.className = 'h-11 w-11 rounded-full object-cover shrink-0';
+            img.onerror = () => img.replaceWith(makeInitialsBadge(safeName));
+            row.appendChild(img);
+          } else {
+            row.appendChild(makeInitialsBadge(safeName));
+          }
+          const info = document.createElement('div');
+          info.className = 'min-w-0 flex-1';
+          const nm = document.createElement('p');
+          nm.className = 'truncate text-[14.5px] text-[#e9edef]';
+          nm.textContent = safeName;
+          const ph = document.createElement('p');
+          ph.className = 'truncate text-[12px] text-[#8696a0] tabular-nums';
+          ph.textContent = c.phoneDigits ? `+${c.phoneDigits}` : (c.jid || '');
+          info.appendChild(nm);
+          info.appendChild(ph);
+          row.appendChild(info);
+          row.addEventListener('click', () => {
+            const target = c.phoneDigits || c.jid;
+            if (target) openInboxChatByPhone(target);
+            byId('inboxSearchInput').value = '';
+          });
+          listEl.appendChild(row);
+        });
+      }
     }
 
     function makeInitialsBadge(name) {
@@ -6041,6 +6258,25 @@
       if (data && data.error) setFabFeedback('error', data.error);
       inboxContacts = Array.isArray(data && data.contacts) ? data.contacts : [];
       renderFabPanelLists();
+      const sVal = (byId('inboxSearchInput') && byId('inboxSearchInput').value.trim()) || '';
+      if (sVal && inboxFilter !== 'stories' && inboxFilter !== 'calls') renderInboxChatList();
+    });
+    socket.on('inbox_contacts_pics', (data) => {
+      const updates = data && Array.isArray(data.updates) ? data.updates : [];
+      if (!updates.length) return;
+      const picMap = new Map();
+      updates.forEach((u) => {
+        if (u && u.phoneDigits && u.profilePicUrl) picMap.set(u.phoneDigits, u.profilePicUrl);
+      });
+      if (!picMap.size) return;
+      inboxContacts = inboxContacts.map((c) => {
+        const pic = picMap.get(c.phoneDigits);
+        return pic ? { ...c, profilePicUrl: pic } : c;
+      });
+      const pop = byId('inboxNewChatPopover');
+      if (pop && !pop.classList.contains('hidden')) renderFabPanelLists();
+      const sVal = (byId('inboxSearchInput') && byId('inboxSearchInput').value.trim()) || '';
+      if (sVal && inboxFilter !== 'stories' && inboxFilter !== 'calls') renderInboxChatList();
     });
     socket.on('inbox_save_contact_result', (data) => {
       const saveBtn = byId('inboxAddContactSaveBtn');
@@ -6094,7 +6330,16 @@
       inboxLoadingStories = false;
       if (data && data.error && inboxFilter === 'stories') setInboxError(data.error);
       inboxStories = Array.isArray(data && data.stories) ? data.stories : [];
+      const totalUnread = inboxChats.reduce((s, c) => s + (c.unreadCount > 0 ? c.unreadCount : 0), 0);
+      updateInboxRailState(totalUnread);
       if (inboxFilter === 'stories') renderInboxChatList();
+      if (inboxStoryViewerState) {
+        const updatedGroup = inboxStories.find((g) => g.authorId === inboxStoryViewerState.group.authorId);
+        if (updatedGroup) {
+          inboxStoryViewerState.group = updatedGroup;
+          if (byId('inboxStoryAuthorName')) byId('inboxStoryAuthorName').textContent = String(updatedGroup.name || (updatedGroup.phoneDigits ? `+${updatedGroup.phoneDigits}` : 'Kontak'));
+        }
+      }
     });
     socket.on('inbox_story_media', (data) => {
       if (!data || !data.storyId) return;
@@ -6103,7 +6348,10 @@
       } else {
         inboxStoryMediaCache[data.storyId] = { loading: false, dataUrl: data.dataUrl, mimetype: data.mimetype || '' };
       }
-      if (inboxStoryViewerState) renderInboxStoryViewer();
+      if (inboxStoryViewerState) {
+        const curItem = (inboxStoryViewerState.group.items || [])[inboxStoryViewerState.index];
+        if (curItem && curItem.id === data.storyId) renderInboxStoryViewer();
+      }
     });
     socket.on('inbox_messages', (data) => {
       if (data && data.error) { setInboxError(data.error); return; }
@@ -6272,18 +6520,67 @@
       return String(raw || '').replace(/[^0-9]/g, '');
     }
 
+    function createStoryRingElement(count, isUnseen, safeName, profilePicUrl) {
+      const wrap = document.createElement('div');
+      wrap.className = 'relative h-12 w-12 shrink-0 flex items-center justify-center';
+      const segCount = Math.max(1, Math.min(18, Number(count) || 1));
+      const r = 22;
+      const circumference = 2 * Math.PI * r;
+      const gap = segCount > 1 ? 4 : 0;
+      const dashLen = Math.max(2, (circumference - segCount * gap) / segCount);
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 48 48');
+      svg.setAttribute('class', 'absolute inset-0 h-12 w-12 -rotate-90');
+      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      circle.setAttribute('cx', '24');
+      circle.setAttribute('cy', '24');
+      circle.setAttribute('r', String(r));
+      circle.setAttribute('fill', 'none');
+      circle.setAttribute('stroke', isUnseen ? '#00a884' : '#667781');
+      circle.setAttribute('stroke-width', '2.5');
+      if (segCount > 1) circle.setAttribute('stroke-dasharray', `${dashLen} ${gap}`);
+      circle.setAttribute('stroke-linecap', 'round');
+      svg.appendChild(circle);
+      wrap.appendChild(svg);
+
+      const inner = document.createElement('div');
+      inner.className = 'relative h-10 w-10 overflow-hidden rounded-full bg-[#202c33] flex items-center justify-center';
+      const pic = safeUrl(profilePicUrl, false);
+      if (pic) {
+        const img = document.createElement('img');
+        img.src = pic;
+        img.alt = safeName;
+        img.referrerPolicy = 'no-referrer';
+        img.className = 'h-full w-full rounded-full object-cover';
+        img.onerror = () => {
+          const b = makeInitialsBadge(safeName);
+          b.className = 'h-full w-full rounded-full bg-[#6b7c85]/40 flex items-center justify-center text-xs font-semibold text-[#d1d7db]';
+          img.replaceWith(b);
+        };
+        inner.appendChild(img);
+      } else {
+        const b = makeInitialsBadge(safeName);
+        b.className = 'h-full w-full rounded-full bg-[#6b7c85]/40 flex items-center justify-center text-xs font-semibold text-[#d1d7db]';
+        inner.appendChild(b);
+      }
+      wrap.appendChild(inner);
+      return wrap;
+    }
+
     function renderInboxStoriesSidebar(listEl, q) {
       listEl.textContent = '';
-      if (inboxLoadingStories) {
+      if (inboxLoadingStories && inboxStories.length === 0) {
         const p = document.createElement('p');
         p.className = 'p-5 text-center text-xs text-[#8696a0]';
         p.textContent = isEn() ? 'Loading stories...' : 'Memuat status/story...';
         listEl.appendChild(p);
         return;
       }
+      const qDigits = sanitizeDigits(q);
       const filtered = inboxStories.filter((g) => {
         if (!q) return true;
-        return String(g.name || '').toLowerCase().includes(q) || String(g.phoneDigits || '').includes(q);
+        return String(g.name || '').toLowerCase().includes(q)
+          || (qDigits.length > 0 && String(g.phoneDigits || '').includes(qDigits));
       });
       if (filtered.length === 0) {
         const wrap = document.createElement('div');
@@ -6303,7 +6600,7 @@
             if (!isSocketConnected || !isWhatsAppReady) return;
             inboxLoadingStories = true;
             renderInboxChatList();
-            socket.emit('inbox_get_stories');
+            socket.emit('inbox_get_stories', { force: true });
           });
           wrap.appendChild(btn);
         }
@@ -6320,54 +6617,77 @@
       const renderSection = (label, groups, isUnseen) => {
         if (!groups.length) return;
         const h = document.createElement('div');
-        h.className = 'px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#00a884] bg-[#111b21] border-b border-[#222d34]';
+        h.className = 'px-4 py-2 text-[11.5px] font-medium uppercase tracking-wider text-[#00a884] bg-[#111b21] border-b border-[#222d34]/70';
         h.textContent = label;
         listEl.appendChild(h);
         groups.forEach((g) => {
           const row = document.createElement('button');
           row.type = 'button';
-          row.className = 'w-full flex items-center gap-3 px-3.5 py-2.5 text-left border-b border-[#222d34] hover:bg-[#202c33] transition-colors';
-          const ring = document.createElement('div');
-          ring.className = `h-12 w-12 shrink-0 rounded-full p-[2px] ${isUnseen ? 'bg-[#00a884]' : 'bg-[#667781]'}`;
-          const inner = document.createElement('div');
-          inner.className = 'h-full w-full overflow-hidden rounded-full bg-[#111b21] p-[1.5px] flex items-center justify-center';
+          row.className = 'w-full flex items-center gap-3 px-3.5 py-2.5 text-left border-b border-[#222d34]/70 hover:bg-[#202c33] transition-colors';
           const safeName = String(g.name || (g.phoneDigits ? `+${g.phoneDigits}` : 'Kontak'));
-          const pic = safeUrl(g.profilePicUrl, false);
-          if (pic) {
-            const img = document.createElement('img');
-            img.src = pic;
-            img.alt = safeName;
-            img.referrerPolicy = 'no-referrer';
-            img.className = 'h-full w-full rounded-full object-cover';
-            img.onerror = () => img.replaceWith(makeInitialsBadge(safeName));
-            inner.appendChild(img);
-          } else {
-            inner.appendChild(makeInitialsBadge(safeName));
-          }
-          ring.appendChild(inner);
+          const count = Array.isArray(g.items) ? g.items.length : 0;
+          row.appendChild(createStoryRingElement(count, isUnseen, safeName, g.profilePicUrl));
           const meta = document.createElement('div');
           meta.className = 'min-w-0 flex-1';
           const nm = document.createElement('p');
-          nm.className = 'truncate text-[14px] font-medium text-[#e9edef]';
+          nm.className = 'truncate text-[14.5px] font-normal text-[#e9edef]';
           nm.textContent = safeName;
           const sub = document.createElement('p');
-          sub.className = 'truncate text-[12px] text-[#8696a0]';
-          const count = Array.isArray(g.items) ? g.items.length : 0;
+          sub.className = 'truncate text-[12.5px] text-[#8696a0]';
           sub.textContent = `${fmtUnixTime(g.latestTimestamp)} · ${count} ${isEn() ? 'update(s)' : 'status'}`;
           meta.appendChild(nm);
           meta.appendChild(sub);
-          row.appendChild(ring);
           row.appendChild(meta);
           row.addEventListener('click', () => openInboxStoryViewer(g));
           listEl.appendChild(row);
         });
       };
-      renderSection(isEn() ? 'Recent updates' : 'Pembaruan terbaru', recent, true);
+      renderSection(isEn() ? 'Recent updates' : 'Terbaru', recent, true);
       renderSection(isEn() ? 'Viewed updates' : 'Telah dilihat', viewed, false);
+    }
+
+    function clearStoryAutoTimer() {
+      if (inboxStoryAutoTimerId) {
+        window.clearTimeout(inboxStoryAutoTimerId);
+        inboxStoryAutoTimerId = null;
+      }
+    }
+
+    function prefetchNextStoryMedia(group, index) {
+      if (!isSocketConnected || !isWhatsAppReady || !group || !Array.isArray(group.items)) return;
+      const nextItem = group.items[index + 1];
+      if (!nextItem) return;
+      const isMedia = Boolean(nextItem.hasMedia || nextItem.type === 'image' || nextItem.type === 'video');
+      if (isMedia && !inboxStoryMediaCache[nextItem.id]) {
+        inboxStoryMediaCache[nextItem.id] = { loading: true };
+        socket.emit('inbox_get_story_media', { storyId: nextItem.id });
+      }
+    }
+
+    function advanceStoryViewer(delta) {
+      if (!inboxStoryViewerState) return;
+      clearStoryAutoTimer();
+      const len = (inboxStoryViewerState.group.items || []).length;
+      const nextIdx = inboxStoryViewerState.index + delta;
+      if (nextIdx < 0) return;
+      if (nextIdx >= len) {
+        closeInboxStoryViewer();
+        return;
+      }
+      inboxStoryViewerState.index = nextIdx;
+      renderInboxStoryViewer();
+    }
+
+    function scheduleStoryAutoAdvance(item) {
+      clearStoryAutoTimer();
+      if (!inboxStoryViewerState || inboxStoryPaused) return;
+      if (item && item.type === 'video') return;
+      inboxStoryAutoTimerId = window.setTimeout(() => advanceStoryViewer(1), 5500);
     }
 
     function openInboxStoryViewer(group) {
       if (!group || !Array.isArray(group.items) || !group.items.length) return;
+      inboxStoryPaused = false;
       const firstUnseen = group.items.findIndex((it) => !inboxViewedStoryIds.has(it.id) && !it.viewed);
       inboxStoryViewerState = {
         group,
@@ -6379,16 +6699,21 @@
     }
 
     function closeInboxStoryViewer() {
+      clearStoryAutoTimer();
+      inboxStoryPaused = false;
       const vid = byId('inboxStoryVideo');
       if (vid) { try { vid.pause(); } catch {} vid.src = ''; }
       inboxStoryViewerState = null;
       const modal = byId('inboxStoryModal');
       if (modal) modal.classList.add('hidden');
+      const totalUnread = inboxChats.reduce((s, c) => s + (c.unreadCount > 0 ? c.unreadCount : 0), 0);
+      updateInboxRailState(totalUnread);
       if (inboxFilter === 'stories') renderInboxChatList();
     }
 
     function renderInboxStoryViewer() {
       if (!inboxStoryViewerState) return;
+      clearStoryAutoTimer();
       const { group, index } = inboxStoryViewerState;
       const items = group.items || [];
       const item = items[index];
@@ -6399,13 +6724,15 @@
         bars.textContent = '';
         items.forEach((it, idx) => {
           const track = document.createElement('div');
-          track.className = 'h-1 flex-1 overflow-hidden rounded-full bg-white/30';
+          track.className = 'h-[3px] flex-1 overflow-hidden rounded-full bg-white/30';
           const fill = document.createElement('div');
-          fill.className = `h-full rounded-full bg-white ${idx <= index ? 'w-full' : 'w-0'}`;
+          fill.className = `h-full rounded-full bg-white ${idx < index ? 'w-full' : idx === index ? 'w-full opacity-95' : 'w-0'}`;
           track.appendChild(fill);
           bars.appendChild(track);
         });
       }
+      const pauseBtn = byId('inboxStoryPauseBtn');
+      if (pauseBtn) pauseBtn.textContent = inboxStoryPaused ? '▶' : '❚❚';
       const safeName = String(group.name || (group.phoneDigits ? `+${group.phoneDigits}` : 'Kontak'));
       const av = byId('inboxStoryAuthorAvatar');
       if (av) {
@@ -6427,10 +6754,13 @@
       if (byId('inboxStoryCounter')) byId('inboxStoryCounter').textContent = `${index + 1} / ${items.length}`;
       const prevBtn = byId('inboxStoryPrevBtn');
       const nextBtn = byId('inboxStoryNextBtn');
+      const replyBtn = byId('inboxStoryReplyBtn');
       if (prevBtn) prevBtn.disabled = index <= 0;
-      if (nextBtn) nextBtn.textContent = index >= items.length - 1 ? (isEn() ? 'Close' : 'Tutup') : (isEn() ? 'Next ›' : 'Berikutnya ›');
+      if (nextBtn) nextBtn.textContent = index >= items.length - 1 ? (isEn() ? 'Close' : 'Tutup') : 'Next ›';
+      if (replyBtn) replyBtn.classList.toggle('hidden', !group.phoneDigits && !group.authorId);
 
       const stage = byId('inboxStoryStage');
+      const thumbEl = byId('inboxStoryThumb');
       const textEl = byId('inboxStoryTextContent');
       const imgEl = byId('inboxStoryImg');
       const vidEl = byId('inboxStoryVideo');
@@ -6440,13 +6770,17 @@
       imgEl.classList.add('hidden');
       vidEl.classList.add('hidden');
       statusEl.classList.add('hidden');
+      if (thumbEl) { thumbEl.classList.add('hidden'); thumbEl.src = ''; }
       try { vidEl.pause(); } catch {}
+      vidEl.onended = () => { if (!inboxStoryPaused) advanceStoryViewer(1); };
+
       const isMedia = Boolean(item.hasMedia || item.type === 'image' || item.type === 'video');
       if (!isMedia) {
         stage.style.backgroundColor = safeHexColor(item.backgroundColor, '#075e54');
         textEl.textContent = String(item.body || item.caption || '');
         textEl.classList.remove('hidden');
         capEl.classList.add('hidden');
+        scheduleStoryAutoAdvance(item);
       } else {
         stage.style.backgroundColor = '#0b141a';
         const caption = String(item.caption || (item.body && item.body !== '[media]' ? item.body : '') || '');
@@ -6455,6 +6789,13 @@
           capEl.classList.remove('hidden');
         } else {
           capEl.classList.add('hidden');
+        }
+        const safeThumb = item.thumbnail && isSafeDataMediaUrl(item.thumbnail) && String(item.thumbnail).toLowerCase().startsWith('data:image/')
+          ? item.thumbnail
+          : '';
+        if (thumbEl && safeThumb) {
+          thumbEl.src = safeThumb;
+          thumbEl.classList.remove('hidden');
         }
         const cached = inboxStoryMediaCache[item.id];
         if (!cached) {
@@ -6471,13 +6812,18 @@
           statusEl.textContent = cached.error || (isEn() ? 'Media unavailable.' : 'Media tidak tersedia.');
           statusEl.classList.remove('hidden');
         } else if (String(cached.mimetype || '').startsWith('video/') || item.type === 'video') {
+          if (thumbEl) thumbEl.classList.add('hidden');
           vidEl.src = cached.dataUrl;
           vidEl.classList.remove('hidden');
+          if (!inboxStoryPaused) { try { vidEl.play().catch(() => {}); } catch {} }
         } else {
+          if (thumbEl) thumbEl.classList.add('hidden');
           imgEl.src = cached.dataUrl;
           imgEl.classList.remove('hidden');
+          scheduleStoryAutoAdvance(item);
         }
       }
+      prefetchNextStoryMedia(group, index);
     }
 
     function setInboxFabTab(tab) {
@@ -6489,20 +6835,31 @@
       if (byId('inboxFabTabContactsPane')) byId('inboxFabTabContactsPane').classList.toggle('hidden', tab !== 'contacts');
       if (byId('inboxFabTabAddPane')) byId('inboxFabTabAddPane').classList.toggle('hidden', tab !== 'add');
       if (byId('inboxFabTabGroupPane')) byId('inboxFabTabGroupPane').classList.toggle('hidden', tab !== 'group');
+      const hdr = byId('inboxFabHeaderTitle');
+      if (hdr) {
+        hdr.textContent = tab === 'add'
+          ? (isEn() ? 'New contact' : 'Kontak baru')
+          : tab === 'group'
+            ? (isEn() ? 'New group' : 'Grup baru')
+            : (isEn() ? 'New chat' : 'Chat baru');
+      }
       setFabFeedback('', '');
       renderFabPanelLists();
     }
 
     function renderFabPanelLists() {
-      const q = (byId('inboxFabContactSearchInput') ? byId('inboxFabContactSearchInput').value : '').trim().toLowerCase();
+      const qRaw = (byId('inboxFabContactSearchInput') ? byId('inboxFabContactSearchInput').value : '').trim();
+      const q = qRaw.toLowerCase();
+      const qDigits = sanitizeDigits(qRaw);
       const filtered = inboxContacts.filter((c) => {
         if (!q) return true;
-        return String(c.name || '').toLowerCase().includes(q) || String(c.phoneDigits || '').includes(q);
+        return String(c.name || '').toLowerCase().includes(q)
+          || (qDigits.length > 0 && String(c.phoneDigits || '').includes(qDigits));
       });
       const cList = byId('inboxFabContactsList');
       if (cList) {
         cList.textContent = '';
-        if (inboxLoadingContacts) {
+        if (inboxLoadingContacts && inboxContacts.length === 0) {
           const p = document.createElement('p');
           p.className = 'p-4 text-center text-xs text-[#8696a0]';
           p.textContent = isEn() ? 'Loading contacts...' : 'Memuat daftar kontak...';
@@ -6513,32 +6870,51 @@
           p.textContent = isEn() ? 'No contacts found.' : 'Belum ada kontak ditemukan.';
           cList.appendChild(p);
         } else {
-          filtered.forEach((c) => {
+          const subHdr = document.createElement('div');
+          subHdr.className = 'px-4 pt-3 pb-1 text-[12px] font-medium uppercase tracking-wider text-[#00a884]';
+          subHdr.textContent = isEn() ? 'Contacts on WhatsApp' : 'Kontak di WhatsApp';
+          cList.appendChild(subHdr);
+          const sorted = [...filtered].sort((a, b) => String(a.name || a.phoneDigits || '').localeCompare(String(b.name || b.phoneDigits || ''), 'id'));
+          let lastLetter = '';
+          sorted.forEach((c) => {
             const safeName = String(c.name || (c.phoneDigits ? `+${c.phoneDigits}` : 'Kontak'));
+            const firstCh = safeName.trim().charAt(0).toUpperCase();
+            const letter = /^[A-Z]$/.test(firstCh) ? firstCh : '#';
+            if (letter !== lastLetter) {
+              lastLetter = letter;
+              const lHdr = document.createElement('div');
+              lHdr.className = 'sticky top-0 z-10 bg-[#111b21]/95 px-4 py-1 text-[12px] font-semibold text-[#00a884] backdrop-blur-sm';
+              lHdr.textContent = letter;
+              cList.appendChild(lHdr);
+            }
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'w-full flex items-center gap-3 px-3.5 py-2.5 text-left hover:bg-[#202c33]';
+            btn.className = 'w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-[#202c33] border-b border-[#222d34]/50 transition-colors';
             const pic = safeUrl(c.profilePicUrl, false);
             if (pic) {
               const img = document.createElement('img');
               img.src = pic;
               img.alt = safeName;
               img.referrerPolicy = 'no-referrer';
-              img.className = 'w-9 h-9 rounded-full object-cover shrink-0';
-              img.onerror = () => img.replaceWith(makeInitialsBadge(safeName));
+              img.className = 'w-10 h-10 rounded-full object-cover shrink-0';
+              img.onerror = () => {
+                const av = makeInitialsBadge(safeName);
+                av.className = 'w-10 h-10 rounded-full bg-[#6b7c85]/35 flex items-center justify-center text-xs font-semibold text-[#d1d7db] shrink-0';
+                img.replaceWith(av);
+              };
               btn.appendChild(img);
             } else {
               const av = makeInitialsBadge(safeName);
-              av.className = 'w-9 h-9 rounded-full bg-[#6b7c85]/35 flex items-center justify-center text-xs font-medium text-[#d1d7db] shrink-0';
+              av.className = 'w-10 h-10 rounded-full bg-[#6b7c85]/35 flex items-center justify-center text-xs font-semibold text-[#d1d7db] shrink-0';
               btn.appendChild(av);
             }
             const info = document.createElement('div');
             info.className = 'min-w-0 flex-1';
             const nEl = document.createElement('p');
-            nEl.className = 'truncate text-[13px] font-medium text-[#e9edef]';
+            nEl.className = 'truncate text-[14.5px] text-[#e9edef]';
             nEl.textContent = safeName;
             const pEl = document.createElement('p');
-            pEl.className = 'truncate text-[11px] text-[#8696a0] tabular-nums';
+            pEl.className = 'truncate text-[12px] text-[#8696a0] tabular-nums';
             pEl.textContent = c.phoneDigits ? `+${c.phoneDigits}` : (c.jid || '');
             info.appendChild(nEl);
             info.appendChild(pEl);
@@ -6559,7 +6935,7 @@
           const found = inboxContacts.find((x) => x.phoneDigits === digits);
           const chip = document.createElement('button');
           chip.type = 'button';
-          chip.className = 'rounded-full bg-[#0a332c] border border-[#00a884]/50 px-2 py-0.5 text-[11px] text-[#9ef0d0] hover:bg-red-950/60 hover:text-red-200';
+          chip.className = 'rounded-full bg-[#0a332c] border border-[#00a884]/50 px-2.5 py-0.5 text-[11px] text-[#9ef0d0] hover:bg-red-950/60 hover:text-red-200';
           chip.textContent = `${found ? found.name : `+${digits}`} ×`;
           chip.addEventListener('click', () => {
             inboxGroupSelectedDigits.delete(digits);
@@ -6571,20 +6947,55 @@
       const gList = byId('inboxGroupContactsList');
       if (gList) {
         gList.textContent = '';
-        inboxContacts.forEach((c) => {
+        const gqRaw = (byId('inboxGroupSearchInput') ? byId('inboxGroupSearchInput').value : '').trim();
+        const gq = gqRaw.toLowerCase();
+        const gqDigits = sanitizeDigits(gqRaw);
+        const groupFiltered = inboxContacts.filter((c) => {
+          const digits = sanitizeDigits(c.phoneDigits);
+          if (!digits) return false;
+          if (!gq) return true;
+          return String(c.name || '').toLowerCase().includes(gq)
+            || (gqDigits.length > 0 && digits.includes(gqDigits));
+        });
+        if (groupFiltered.length === 0) {
+          const p = document.createElement('p');
+          p.className = 'p-4 text-center text-xs text-[#8696a0]';
+          p.textContent = isEn() ? 'No matching contacts.' : 'Tidak ada kontak yang cocok.';
+          gList.appendChild(p);
+        }
+        groupFiltered.forEach((c) => {
           const digits = sanitizeDigits(c.phoneDigits);
           if (!digits) return;
           const selected = inboxGroupSelectedDigits.has(digits);
           const row = document.createElement('button');
           row.type = 'button';
-          row.className = `w-full flex items-center justify-between gap-2 px-3.5 py-2 text-left ${selected ? 'bg-[#0a332c]/60' : 'hover:bg-[#202c33]'}`;
+          row.className = `w-full flex items-center gap-3 px-3.5 py-2 text-left transition-colors ${selected ? 'bg-[#0a332c]/60' : 'hover:bg-[#202c33]'}`;
+          const safeName = String(c.name || `+${digits}`);
+          const pic = safeUrl(c.profilePicUrl, false);
+          if (pic) {
+            const img = document.createElement('img');
+            img.src = pic;
+            img.alt = safeName;
+            img.referrerPolicy = 'no-referrer';
+            img.className = 'w-9 h-9 rounded-full object-cover shrink-0';
+            img.onerror = () => {
+              const av = makeInitialsBadge(safeName);
+              av.className = 'w-9 h-9 rounded-full bg-[#6b7c85]/35 flex items-center justify-center text-xs font-semibold text-[#d1d7db] shrink-0';
+              img.replaceWith(av);
+            };
+            row.appendChild(img);
+          } else {
+            const av = makeInitialsBadge(safeName);
+            av.className = 'w-9 h-9 rounded-full bg-[#6b7c85]/35 flex items-center justify-center text-xs font-semibold text-[#d1d7db] shrink-0';
+            row.appendChild(av);
+          }
           const info = document.createElement('div');
           info.className = 'min-w-0 flex-1';
           const nEl = document.createElement('p');
-          nEl.className = 'truncate text-[13px] font-medium text-[#e9edef]';
-          nEl.textContent = String(c.name || `+${digits}`);
+          nEl.className = 'truncate text-[13.5px] font-medium text-[#e9edef]';
+          nEl.textContent = safeName;
           const pEl = document.createElement('p');
-          pEl.className = 'truncate text-[11px] text-[#8696a0] tabular-nums';
+          pEl.className = 'truncate text-[11.5px] text-[#8696a0] tabular-nums';
           pEl.textContent = `+${digits}`;
           info.appendChild(nEl);
           info.appendChild(pEl);
@@ -6614,8 +7025,8 @@
       if (open) {
         setFabFeedback('', '');
         if (isSocketConnected && isWhatsAppReady) {
-          inboxLoadingContacts = true;
-          socket.emit('inbox_get_contacts');
+          if (inboxContacts.length === 0) inboxLoadingContacts = true;
+          socket.emit('inbox_get_contacts', { force: false });
         }
         renderFabPanelLists();
         if (inboxFabTab === 'contacts' && byId('inboxFabContactSearchInput')) {
@@ -6631,13 +7042,54 @@
         inboxLoadingStories = true;
         socket.emit('inbox_get_chats');
         socket.emit('inbox_get_calls');
-        socket.emit('inbox_get_stories');
+        socket.emit('inbox_get_stories', { force: true });
       }
     });
+    if (byId('inboxHeaderNewChatBtn')) {
+      byId('inboxHeaderNewChatBtn').addEventListener('click', () => {
+        setInboxFabTab('contacts');
+        toggleInboxFabPanel(true);
+      });
+    }
     if (byId('inboxHeaderStoryBtn')) {
       byId('inboxHeaderStoryBtn').addEventListener('click', () => {
         const storyBtn = byId('inboxFilterStoriesBtn');
         if (storyBtn) storyBtn.click();
+      });
+    }
+    if (byId('inboxRailChatsBtn')) {
+      byId('inboxRailChatsBtn').addEventListener('click', () => {
+        const allBtn = byId('inboxFilterAllBtn');
+        if (allBtn) allBtn.click();
+      });
+    }
+    if (byId('inboxRailStoriesBtn')) {
+      byId('inboxRailStoriesBtn').addEventListener('click', () => {
+        const storyBtn = byId('inboxFilterStoriesBtn');
+        if (storyBtn) storyBtn.click();
+      });
+    }
+    if (byId('inboxRailCallsBtn')) {
+      byId('inboxRailCallsBtn').addEventListener('click', () => {
+        const callsBtn = byId('inboxFilterCallsBtn');
+        if (callsBtn) callsBtn.click();
+      });
+    }
+    if (byId('inboxRailContactsBtn')) {
+      byId('inboxRailContactsBtn').addEventListener('click', () => {
+        setInboxFabTab('contacts');
+        toggleInboxFabPanel(true);
+      });
+    }
+    if (byId('inboxSearchClearBtn')) {
+      byId('inboxSearchClearBtn').addEventListener('click', () => {
+        const s = byId('inboxSearchInput');
+        if (s && s.value) {
+          s.value = '';
+          renderInboxChatList();
+        } else if (s) {
+          s.focus();
+        }
       });
     }
     byId('inboxSearchInput').addEventListener('input', renderInboxChatList);
@@ -6647,16 +7099,16 @@
         document.querySelectorAll('.inbox-filter-btn').forEach((el) => {
           const active = el.getAttribute('data-inbox-filter') === inboxFilter;
           el.className = active
-            ? 'inbox-filter-btn rounded-full bg-[#0a332c] px-3 py-1 text-[12px] font-medium text-[#00a884]'
-            : 'inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12px] font-medium text-[#8696a0] hover:bg-[#2a3942]';
+            ? 'inbox-filter-btn rounded-full bg-[#0a332c] px-3 py-1 text-[12.5px] font-medium text-[#00a884]'
+            : 'inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12.5px] font-medium text-[#8696a0] hover:bg-[#2a3942]';
         });
         if (inboxFilter === 'calls' && isSocketConnected && isWhatsAppReady && inboxCalls.length === 0) {
           inboxLoadingCalls = true;
           socket.emit('inbox_get_calls');
         }
         if (inboxFilter === 'stories' && isSocketConnected && isWhatsAppReady) {
-          inboxLoadingStories = true;
-          socket.emit('inbox_get_stories');
+          if (inboxStories.length === 0) inboxLoadingStories = true;
+          socket.emit('inbox_get_stories', { force: false });
         }
         renderInboxChatList();
       });
@@ -6672,18 +7124,21 @@
         toggleInboxFabPanel(pop ? pop.classList.contains('hidden') : false);
       });
       if (byId('inboxFabCloseBtn')) byId('inboxFabCloseBtn').addEventListener('click', () => toggleInboxFabPanel(false));
+      if (byId('inboxFabQuickGroupBtn')) byId('inboxFabQuickGroupBtn').addEventListener('click', () => setInboxFabTab('group'));
+      if (byId('inboxFabQuickAddBtn')) byId('inboxFabQuickAddBtn').addEventListener('click', () => setInboxFabTab('add'));
       if (byId('inboxFabRefreshContactsBtn')) {
         byId('inboxFabRefreshContactsBtn').addEventListener('click', () => {
           if (!isSocketConnected || !isWhatsAppReady) return;
           inboxLoadingContacts = true;
           renderFabPanelLists();
-          socket.emit('inbox_get_contacts');
+          socket.emit('inbox_get_contacts', { force: true });
         });
       }
       document.querySelectorAll('.inbox-fab-tab').forEach((btn) => {
         btn.addEventListener('click', () => setInboxFabTab(btn.getAttribute('data-fab-tab') || 'contacts'));
       });
       if (byId('inboxFabContactSearchInput')) byId('inboxFabContactSearchInput').addEventListener('input', renderFabPanelLists);
+      if (byId('inboxGroupSearchInput')) byId('inboxGroupSearchInput').addEventListener('input', renderFabPanelLists);
       if (byId('inboxFabForm')) {
         byId('inboxFabForm').addEventListener('submit', (e) => {
           e.preventDefault();
@@ -6745,29 +7200,47 @@
       }
     }
     if (byId('inboxStoryCloseBtn')) byId('inboxStoryCloseBtn').addEventListener('click', closeInboxStoryViewer);
+    if (byId('inboxStoryPauseBtn')) {
+      byId('inboxStoryPauseBtn').addEventListener('click', () => {
+        if (!inboxStoryViewerState) return;
+        inboxStoryPaused = !inboxStoryPaused;
+        const vid = byId('inboxStoryVideo');
+        if (inboxStoryPaused) {
+          clearStoryAutoTimer();
+          if (vid && !vid.classList.contains('hidden')) { try { vid.pause(); } catch {} }
+        } else {
+          if (vid && !vid.classList.contains('hidden')) { try { vid.play().catch(() => {}); } catch {} }
+          const curItem = (inboxStoryViewerState.group.items || [])[inboxStoryViewerState.index];
+          if (curItem) scheduleStoryAutoAdvance(curItem);
+        }
+        byId('inboxStoryPauseBtn').textContent = inboxStoryPaused ? '▶' : '❚❚';
+      });
+    }
+    if (byId('inboxStoryReplyBtn')) {
+      byId('inboxStoryReplyBtn').addEventListener('click', () => {
+        if (!inboxStoryViewerState) return;
+        const target = inboxStoryViewerState.group.phoneDigits || inboxStoryViewerState.group.authorId;
+        closeInboxStoryViewer();
+        if (target) openInboxChatByPhone(target);
+      });
+    }
     if (byId('inboxStoryModal')) {
       byId('inboxStoryModal').addEventListener('click', (e) => {
         if (e.target === byId('inboxStoryModal')) closeInboxStoryViewer();
       });
     }
-    if (byId('inboxStoryPrevBtn')) {
-      byId('inboxStoryPrevBtn').addEventListener('click', () => {
-        if (!inboxStoryViewerState || inboxStoryViewerState.index <= 0) return;
-        inboxStoryViewerState.index -= 1;
-        renderInboxStoryViewer();
-      });
-    }
-    if (byId('inboxStoryNextBtn')) {
-      byId('inboxStoryNextBtn').addEventListener('click', () => {
-        if (!inboxStoryViewerState) return;
-        const len = (inboxStoryViewerState.group.items || []).length;
-        if (inboxStoryViewerState.index >= len - 1) closeInboxStoryViewer();
-        else {
-          inboxStoryViewerState.index += 1;
-          renderInboxStoryViewer();
-        }
-      });
-    }
+    if (byId('inboxStoryPrevBtn')) byId('inboxStoryPrevBtn').addEventListener('click', () => advanceStoryViewer(-1));
+    if (byId('inboxStoryNextBtn')) byId('inboxStoryNextBtn').addEventListener('click', () => advanceStoryViewer(1));
+    document.addEventListener('keydown', (e) => {
+      if (!inboxStoryViewerState) return;
+      if (e.key === 'Escape') { closeInboxStoryViewer(); return; }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); advanceStoryViewer(-1); return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); advanceStoryViewer(1); return; }
+      if (e.key === ' ' && byId('inboxStoryPauseBtn')) {
+        e.preventDefault();
+        byId('inboxStoryPauseBtn').click();
+      }
+    });
     byId('inboxLoadMoreBtn').addEventListener('click', () => {
       if (!inboxActiveChatId) return;
       inboxLimit = Math.min(500, inboxLimit + 40);
