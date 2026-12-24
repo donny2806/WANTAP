@@ -1427,7 +1427,21 @@ export default function App() {
   const [activeStoryGroupIdx, setActiveStoryGroupIdx] = useState<number | null>(null);
   const [activeStoryItemIdx, setActiveStoryItemIdx] = useState(0);
   const [storyPaused, setStoryPaused] = useState(false);
-  const [storyViewedIds, setStoryViewedIds] = useState<Record<string, boolean>>({});
+  const [storyViewedIds, setStoryViewedIds] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem('wantap_viewed_story_ids');
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return {};
+      const map: Record<string, boolean> = {};
+      for (const id of parsed.slice(-600)) {
+        if (typeof id === 'string' && id) map[id] = true;
+      }
+      return map;
+    } catch {
+      return {};
+    }
+  });
   const [groupContactSearch, setGroupContactSearch] = useState('');
   const [storyMediaCache, setStoryMediaCache] = useState<
     Record<string, { loading: boolean; dataUrl?: string; mimetype?: string; error?: string }>
@@ -2950,7 +2964,7 @@ export default function App() {
       },
     );
 
-    socket.on('inbox_stories', (data: { stories?: InboxStoryGroup[]; error?: string }) => {
+    socket.on('inbox_stories', (data: { stories?: InboxStoryGroup[]; error?: string; stale?: boolean; cached?: boolean }) => {
       setInboxLoadingStories(false);
       if (data?.error) {
         setInboxStoriesError(data.error);
@@ -2963,8 +2977,37 @@ export default function App() {
             profilePicUrl: getSafeExternalUrl(g.profilePicUrl),
           }))
         : [];
-      setInboxStories(list);
+      setInboxStories((prev) => {
+        if (data?.stale && prev.length > 0) return prev;
+        if (list.length === 0 && prev.length > 0 && data?.stale) return prev;
+        return list;
+      });
     });
+
+    socket.on(
+      'inbox_stories_meta',
+      (data: { updates?: Array<{ authorId?: string; name?: string; phoneDigits?: string; profilePicUrl?: string | null }> }) => {
+        const updates = Array.isArray(data?.updates) ? data.updates : [];
+        if (updates.length === 0) return;
+        const map = new Map<string, { name?: string; phoneDigits?: string; profilePicUrl?: string | null }>();
+        for (const u of updates) {
+          if (u?.authorId) map.set(u.authorId, u);
+        }
+        if (map.size === 0) return;
+        setInboxStories((prev) =>
+          prev.map((g) => {
+            const u = map.get(g.authorId);
+            if (!u) return g;
+            return {
+              ...g,
+              name: u.name || g.name,
+              phoneDigits: u.phoneDigits || g.phoneDigits,
+              profilePicUrl: u.profilePicUrl !== undefined ? getSafeExternalUrl(u.profilePicUrl) : g.profilePicUrl,
+            };
+          }),
+        );
+      },
+    );
 
     socket.on('inbox_story_media', (data: { storyId?: string; dataUrl?: string; mimetype?: string; error?: string }) => {
       const sid = String(data?.storyId || '');
@@ -4067,17 +4110,30 @@ export default function App() {
     const item = group?.items?.[activeStoryItemIdx];
     if (!group || !item) return;
 
-    setStoryViewedIds((prev) => (prev[item.id] ? prev : { ...prev, [item.id]: true }));
+    setStoryViewedIds((prev) => {
+      if (prev[item.id]) return prev;
+      const next = { ...prev, [item.id]: true };
+      try {
+        const keys = Object.keys(next).slice(-600);
+        localStorage.setItem('wantap_viewed_story_ids', JSON.stringify(keys));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
+    });
 
-    // Pastikan media item saat ini dimuat
-    if (item.hasMedia && !storyMediaCache[item.id] && socketRef.current && isSocketConnected && isWhatsAppReady) {
+    const curCache = storyMediaCache[item.id];
+    // Pastikan media item saat ini dimuat terlebih dahulu (jangan rebutan bandwidth dengan prefetch)
+    if (item.hasMedia && !curCache && socketRef.current && isSocketConnected && isWhatsAppReady) {
       setStoryMediaCache((prev) => ({ ...prev, [item.id]: { loading: true } }));
       socketRef.current.emit('inbox_get_story_media', { storyId: item.id });
     }
-    // Prefetch 1 story berikutnya di background agar pindah story instan
+    // Prefetch 1 story berikutnya HANYA setelah media saat ini selesai dimuat (atau jika item saat ini teks)
+    const curReady = !item.hasMedia || Boolean(curCache && !curCache.loading);
     const nextItem =
       group.items[activeStoryItemIdx + 1] || inboxStories[activeStoryGroupIdx + 1]?.items?.[0];
     if (
+      curReady &&
       nextItem &&
       nextItem.hasMedia &&
       !storyMediaCache[nextItem.id] &&
@@ -7238,7 +7294,7 @@ export default function App() {
                               onClick={() => {
                                 if (socketRef.current && isSocketConnected && isWhatsAppReady) {
                                   setInboxLoadingStories(true);
-                                  socketRef.current.emit('inbox_get_stories');
+                                  socketRef.current.emit('inbox_get_stories', { force: true });
                                 }
                               }}
                               className="inline-flex items-center gap-1 rounded-full bg-[#202c33] px-2.5 py-1 text-[11px] text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]"
@@ -7263,8 +7319,15 @@ export default function App() {
                             <>
                               {(['recent', 'viewed'] as const).map((bucket) => {
                                 const subset = inboxStories
-                                  .map((g, idx) => ({ g, idx }))
-                                  .filter(({ g }) => (bucket === 'recent' ? g.hasUnviewed : !g.hasUnviewed));
+                                  .map((g, idx) => ({
+                                    g,
+                                    idx,
+                                    isUnseen:
+                                      g.hasUnviewed &&
+                                      g.items.some((it) => !it.viewed && !it.isFromMe && !storyViewedIds[it.id]),
+                                  }))
+                                  .filter(({ isUnseen }) => (bucket === 'recent' ? isUnseen : !isUnseen))
+                                  .sort((a, b) => (b.g.latestTimestamp || 0) - (a.g.latestTimestamp || 0));
                                 if (subset.length === 0) return null;
                                 return (
                                   <div key={bucket}>

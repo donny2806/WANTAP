@@ -4588,7 +4588,25 @@
     let inboxGroupSelectedDigits = new Set();
     let inboxStories = [];
     let inboxLoadingStories = false;
-    let inboxViewedStoryIds = new Set();
+    let inboxViewedStoryIds = (() => {
+      try {
+        const raw = localStorage.getItem('wantap_viewed_story_ids');
+        if (!raw) return new Set();
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return new Set();
+        return new Set(parsed.filter((x) => typeof x === 'string' && x).slice(-600));
+      } catch {
+        return new Set();
+      }
+    })();
+    function persistViewedStoryIds() {
+      try {
+        const arr = Array.from(inboxViewedStoryIds).slice(-600);
+        localStorage.setItem('wantap_viewed_story_ids', JSON.stringify(arr));
+      } catch {
+        // ignore quota errors
+      }
+    }
     const inboxStoryMediaCache = {};
     let inboxStoryViewerState = null;
     let inboxStoryPaused = false;
@@ -6328,10 +6346,41 @@
     });
     socket.on('inbox_stories', (data) => {
       inboxLoadingStories = false;
-      if (data && data.error && inboxFilter === 'stories') setInboxError(data.error);
-      inboxStories = Array.isArray(data && data.stories) ? data.stories : [];
+      if (data && data.error) {
+        if (inboxFilter === 'stories') setInboxError(data.error);
+        return;
+      }
+      const nextList = Array.isArray(data && data.stories) ? data.stories : [];
+      if (!(data && data.stale && inboxStories.length > 0)) {
+        inboxStories = nextList;
+      }
       const totalUnread = inboxChats.reduce((s, c) => s + (c.unreadCount > 0 ? c.unreadCount : 0), 0);
       updateInboxRailState(totalUnread);
+      if (inboxFilter === 'stories') renderInboxChatList();
+      if (inboxStoryViewerState) {
+        const updatedGroup = inboxStories.find((g) => g.authorId === inboxStoryViewerState.group.authorId);
+        if (updatedGroup) {
+          inboxStoryViewerState.group = updatedGroup;
+          if (byId('inboxStoryAuthorName')) byId('inboxStoryAuthorName').textContent = String(updatedGroup.name || (updatedGroup.phoneDigits ? `+${updatedGroup.phoneDigits}` : 'Kontak'));
+        }
+      }
+    });
+    socket.on('inbox_stories_meta', (data) => {
+      const updates = data && Array.isArray(data.updates) ? data.updates : [];
+      if (!updates.length) return;
+      const map = new Map();
+      updates.forEach((u) => { if (u && u.authorId) map.set(u.authorId, u); });
+      if (!map.size) return;
+      inboxStories = inboxStories.map((g) => {
+        const u = map.get(g.authorId);
+        if (!u) return g;
+        return {
+          ...g,
+          name: u.name || g.name,
+          phoneDigits: u.phoneDigits || g.phoneDigits,
+          profilePicUrl: u.profilePicUrl !== undefined ? u.profilePicUrl : g.profilePicUrl,
+        };
+      });
       if (inboxFilter === 'stories') renderInboxChatList();
       if (inboxStoryViewerState) {
         const updatedGroup = inboxStories.find((g) => g.authorId === inboxStoryViewerState.group.authorId);
@@ -6611,9 +6660,11 @@
       const viewed = [];
       filtered.forEach((g) => {
         const items = Array.isArray(g.items) ? g.items : [];
-        const hasUnseen = Boolean(g.hasUnviewed) && items.some((it) => !inboxViewedStoryIds.has(it.id) && !it.viewed);
+        const hasUnseen = Boolean(g.hasUnviewed) && items.some((it) => !inboxViewedStoryIds.has(it.id) && !it.viewed && !it.isFromMe);
         if (hasUnseen) recent.push(g); else viewed.push(g);
       });
+      recent.sort((a, b) => (b.latestTimestamp || 0) - (a.latestTimestamp || 0));
+      viewed.sort((a, b) => (b.latestTimestamp || 0) - (a.latestTimestamp || 0));
       const renderSection = (label, groups, isUnseen) => {
         if (!groups.length) return;
         const h = document.createElement('div');
@@ -6655,6 +6706,12 @@
 
     function prefetchNextStoryMedia(group, index) {
       if (!isSocketConnected || !isWhatsAppReady || !group || !Array.isArray(group.items)) return;
+      const curItem = group.items[index];
+      const curIsMedia = Boolean(curItem && (curItem.hasMedia || curItem.type === 'image' || curItem.type === 'video'));
+      if (curIsMedia) {
+        const curCache = inboxStoryMediaCache[curItem.id];
+        if (!curCache || curCache.loading) return;
+      }
       const nextItem = group.items[index + 1];
       if (!nextItem) return;
       const isMedia = Boolean(nextItem.hasMedia || nextItem.type === 'image' || nextItem.type === 'video');
@@ -6718,7 +6775,10 @@
       const items = group.items || [];
       const item = items[index];
       if (!item) { closeInboxStoryViewer(); return; }
-      inboxViewedStoryIds.add(item.id);
+      if (!inboxViewedStoryIds.has(item.id)) {
+        inboxViewedStoryIds.add(item.id);
+        persistViewedStoryIds();
+      }
       const bars = byId('inboxStoryProgressBars');
       if (bars) {
         bars.textContent = '';
@@ -7037,12 +7097,16 @@
 
     byId('inboxRefreshBtn').addEventListener('click', () => {
       if (isSocketConnected && isWhatsAppReady) {
+        if (inboxFilter === 'stories') {
+          inboxLoadingStories = true;
+          renderInboxChatList();
+          socket.emit('inbox_get_stories', { force: true });
+          return;
+        }
         showInboxLoader(10, 'Menyegarkan daftar percakapan...');
         inboxLoadingCalls = true;
-        inboxLoadingStories = true;
         socket.emit('inbox_get_chats');
         socket.emit('inbox_get_calls');
-        socket.emit('inbox_get_stories', { force: true });
       }
     });
     if (byId('inboxHeaderNewChatBtn')) {

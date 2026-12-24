@@ -1181,7 +1181,10 @@ async function releaseBrowserProfileLock(sessionId, forceKillOrphans = true) {
 
 const sessionContactsCache = new Map();
 const sessionStoriesCache = new Map();
+const storiesFetchInFlight = new Map();
+const storyMediaInFlight = new Map();
 const storyMediaMemoryCache = new Map();
+const STORY_LIST_CACHE_TTL_MS = 90 * 1000;
 const STORY_MEDIA_CACHE_MAX = 45;
 function setStoryMediaCacheEntry(key, dataUrl, mimetype) {
   if (storyMediaMemoryCache.has(key)) storyMediaMemoryCache.delete(key);
@@ -8519,198 +8522,230 @@ io.on('connection', (socket) => {
       socket.emit('inbox_stories', { stories: cached.list, cached: true });
       return;
     }
-    try {
-      const rawGroups = [];
-      if (client.pupPage && !isPupPageDetached(client)) {
-        const evaluated = await withTimeout(
-          client.pupPage.evaluate(() => {
-            const safeReq = (mod) => {
-              try {
-                return typeof window.require === 'function' ? window.require(mod) : null;
-              } catch {
-                return null;
-              }
-            };
-            const stMod = safeReq('WAWebStatusCollection');
-            const statusColl =
-              (window.Store && (window.Store.StatusV3 || window.Store.Status)) ||
-              (stMod && (stMod.StatusV3Collection || stMod.StatusCollection)) ||
-              null;
-            const models = statusColl
-              ? typeof statusColl.getModelsArray === 'function'
-                ? statusColl.getModelsArray()
-                : Array.isArray(statusColl.models)
-                  ? statusColl.models
-                  : []
-              : [];
-            const out = [];
-            for (const entry of models) {
-              const authorRaw =
-                typeof entry.id === 'string' ? entry.id : String((entry.id && entry.id._serialized) || '');
-              if (!authorRaw || authorRaw === 'status@broadcast') continue;
-              const c = entry.contact || {};
-              const name = String(c.name || c.shortName || c.pushname || c.formattedName || '').trim();
-              const msgsObj = entry.msgs;
-              const msgList = msgsObj
-                ? typeof msgsObj.getModelsArray === 'function'
-                  ? msgsObj.getModelsArray()
-                  : Array.isArray(msgsObj.models)
-                    ? msgsObj.models
+    const existingJob = storiesFetchInFlight.get(targetSid);
+    if (existingJob) {
+      const res = await existingJob;
+      socket.emit('inbox_stories', res);
+      return;
+    }
+    const job = (async () => {
+      try {
+        const rawGroups = [];
+        let evaluatedTimedOut = false;
+        if (client && client.pupPage && !isPupPageDetached(client)) {
+          const evaluated = await withTimeout(
+            client.pupPage.evaluate(() => {
+              const safeReq = (mod) => {
+                try {
+                  return typeof window.require === 'function' ? window.require(mod) : null;
+                } catch {
+                  return null;
+                }
+              };
+              const stMod = safeReq('WAWebStatusCollection');
+              const statusColl =
+                (window.Store && (window.Store.StatusV3 || window.Store.Status)) ||
+                (stMod && (stMod.StatusV3Collection || stMod.StatusCollection)) ||
+                null;
+              const models = statusColl
+                ? typeof statusColl.getModelsArray === 'function'
+                  ? statusColl.getModelsArray()
+                  : Array.isArray(statusColl.models)
+                    ? statusColl.models
                     : []
                 : [];
-              if (!msgList.length) continue;
-              const items = [];
-              for (const m of msgList.slice(-20)) {
-                const idRaw = typeof m.id === 'string' ? m.id : String((m.id && m.id._serialized) || '');
-                if (!idRaw) continue;
-                const type = String(m.type || 'chat');
-                const bgHex =
-                  typeof m.backgroundColor === 'number'
-                    ? `#${(m.backgroundColor & 0xffffff).toString(16).padStart(6, '0')}`
-                    : typeof m.backgroundColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(m.backgroundColor)
-                      ? m.backgroundColor
-                      : '#075e54';
-                const hasMedia = type === 'image' || type === 'video' || Boolean(m.isMedia);
-                const rawBody = typeof m.body === 'string' ? m.body : '';
-                const isBase64Thumb =
-                  hasMedia && rawBody.length > 40 && rawBody.length < 40000 && /^[A-Za-z0-9+/=]+$/.test(rawBody.slice(0, 120));
-                const thumbnail = isBase64Thumb ? `data:image/jpeg;base64,${rawBody}` : null;
-                items.push({
-                  id: idRaw,
-                  type,
-                  body: hasMedia && isBase64Thumb ? '' : rawBody,
-                  caption: typeof m.caption === 'string' ? m.caption : '',
-                  backgroundColor: bgHex,
-                  timestamp: Number(m.t || m.timestamp || 0),
-                  isFromMe: Boolean(m.id && m.id.fromMe),
-                  hasMedia,
-                  viewed: Boolean(m.viewed || m.isViewed),
-                  mimetype: typeof m.mimetype === 'string' ? m.mimetype : '',
-                  thumbnail,
+              const out = [];
+              for (const entry of models) {
+                const authorRaw =
+                  typeof entry.id === 'string' ? entry.id : String((entry.id && entry.id._serialized) || '');
+                if (!authorRaw || authorRaw === 'status@broadcast') continue;
+                const c = entry.contact || {};
+                const name = String(c.name || c.shortName || c.pushname || c.formattedName || '').trim();
+                const msgsObj = entry.msgs;
+                const msgList = msgsObj
+                  ? typeof msgsObj.getModelsArray === 'function'
+                    ? msgsObj.getModelsArray()
+                    : Array.isArray(msgsObj.models)
+                      ? msgsObj.models
+                      : []
+                  : [];
+                if (!msgList.length) continue;
+                const items = [];
+                for (const m of msgList.slice(-15)) {
+                  const idRaw = typeof m.id === 'string' ? m.id : String((m.id && m.id._serialized) || '');
+                  if (!idRaw) continue;
+                  const type = String(m.type || 'chat');
+                  const bgHex =
+                    typeof m.backgroundColor === 'number'
+                      ? `#${(m.backgroundColor & 0xffffff).toString(16).padStart(6, '0')}`
+                      : typeof m.backgroundColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(m.backgroundColor)
+                        ? m.backgroundColor
+                        : '#075e54';
+                  const hasMedia = type === 'image' || type === 'video' || Boolean(m.isMedia);
+                  const rawBody = typeof m.body === 'string' ? m.body : '';
+                  const safeBody = hasMedia ? '' : rawBody.slice(0, 600);
+                  const safeCaption = typeof m.caption === 'string' ? m.caption.slice(0, 400) : '';
+                  items.push({
+                    id: idRaw,
+                    type,
+                    body: safeBody,
+                    caption: safeCaption,
+                    backgroundColor: bgHex,
+                    timestamp: Number(m.t || m.timestamp || 0),
+                    isFromMe: Boolean(m.id && m.id.fromMe),
+                    hasMedia,
+                    viewed: Boolean(m.viewed || m.isViewed),
+                    mimetype: typeof m.mimetype === 'string' ? m.mimetype : '',
+                    thumbnail: null,
+                  });
+                }
+                if (!items.length) continue;
+                items.sort((a, b) => a.timestamp - b.timestamp);
+                const phoneDigits = authorRaw.endsWith('@c.us') ? authorRaw.split('@')[0].replace(/[^0-9]/g, '') : '';
+                out.push({
+                  authorId: authorRaw,
+                  name: name || (phoneDigits ? `+${phoneDigits}` : 'Kontak'),
+                  phoneDigits,
+                  hasUnviewed: items.some((it) => !it.viewed && !it.isFromMe),
+                  latestTimestamp: items[items.length - 1].timestamp || 0,
+                  items,
                 });
               }
-              if (!items.length) continue;
-              items.sort((a, b) => a.timestamp - b.timestamp);
-              const phoneDigits = authorRaw.endsWith('@c.us') ? authorRaw.split('@')[0].replace(/[^0-9]/g, '') : '';
-              out.push({
-                authorId: authorRaw,
-                name: name || (phoneDigits ? `+${phoneDigits}` : 'Kontak'),
-                phoneDigits,
-                hasUnviewed: items.some((it) => !it.viewed && !it.isFromMe),
-                latestTimestamp: items[items.length - 1].timestamp || 0,
-                items,
+              return out;
+            }),
+            6000,
+            'getStories',
+          ).catch(() => null);
+          if (evaluated === null) {
+            evaluatedTimedOut = true;
+          } else {
+            for (const g of evaluated) {
+              const picHit = rtSnap && rtSnap.profilePicCache && (rtSnap.profilePicCache.get(g.authorId) || (g.phoneDigits ? rtSnap.profilePicCache.get(`${g.phoneDigits}@c.us`) : null));
+              const lidHit = !g.phoneDigits && g.authorId.endsWith('@lid') && lidPhoneCache.get(g.authorId) ? lidPhoneCache.get(g.authorId).digits : '';
+              const resolvedDigits = g.phoneDigits || lidHit || '';
+              rawGroups.push({
+                ...g,
+                phoneDigits: resolvedDigits,
+                name: g.name === 'Kontak' && resolvedDigits ? `+${resolvedDigits}` : g.name,
+                profilePicUrl: (picHit && picHit.url) || null,
               });
             }
-            return out;
-          }),
-          8000,
-          'getStories',
-        ).catch(() => []);
-        for (const g of evaluated) {
-          const picHit = rtSnap && rtSnap.profilePicCache && (rtSnap.profilePicCache.get(g.authorId) || (g.phoneDigits ? rtSnap.profilePicCache.get(`${g.phoneDigits}@c.us`) : null));
-          const lidHit = !g.phoneDigits && g.authorId.endsWith('@lid') && lidPhoneCache.get(g.authorId) ? lidPhoneCache.get(g.authorId).digits : '';
-          const resolvedDigits = g.phoneDigits || lidHit || '';
-          rawGroups.push({
-            ...g,
-            phoneDigits: resolvedDigits,
-            name: g.name === 'Kontak' && resolvedDigits ? `+${resolvedDigits}` : g.name,
-            profilePicUrl: (picHit && picHit.url) || null,
-          });
-        }
-      }
-      if (rawGroups.length === 0 && typeof client.getChatById === 'function') {
-        try {
-          const statusChat = await withTimeout(client.getChatById('status@broadcast'), 6000, 'statusChat');
-          if (statusChat && typeof statusChat.fetchMessages === 'function') {
-            const msgs = await withTimeout(statusChat.fetchMessages({ limit: 40 }), 6000, 'statusMessages');
-            const map = new Map();
-            for (const m of msgs) {
-              const authorId = String(m.author || m.from || '');
-              if (!authorId || authorId === 'status@broadcast') continue;
-              const phoneDigits = authorId.endsWith('@c.us') ? authorId.split('@')[0].replace(/[^0-9]/g, '') : '';
-              let g = map.get(authorId);
-              if (!g) {
-                const picHit = rtSnap && rtSnap.profilePicCache && (rtSnap.profilePicCache.get(authorId) || (phoneDigits ? rtSnap.profilePicCache.get(`${phoneDigits}@c.us`) : null));
-                g = {
-                  authorId,
-                  name: phoneDigits ? `+${phoneDigits}` : 'Kontak',
-                  phoneDigits,
-                  profilePicUrl: (picHit && picHit.url) || null,
-                  hasUnviewed: true,
-                  latestTimestamp: 0,
-                  items: [],
-                };
-                map.set(authorId, g);
-              }
-              const ts = Number(m.timestamp || 0);
-              g.items.push({
-                id: String((m.id && m.id._serialized) || ''),
-                type: String(m.type || 'chat'),
-                body: typeof m.body === 'string' ? m.body : '',
-                caption: '',
-                backgroundColor: '#075e54',
-                timestamp: ts,
-                isFromMe: Boolean(m.fromMe),
-                hasMedia: Boolean(m.hasMedia || m.type === 'image' || m.type === 'video'),
-                viewed: false,
-                mimetype: '',
-                thumbnail: null,
-              });
-              g.latestTimestamp = Math.max(g.latestTimestamp, ts);
-            }
-            rawGroups.push(...map.values());
           }
-        } catch {
-          // ignore
         }
-      }
-      rawGroups.sort((a, b) => {
-        if (a.hasUnviewed !== b.hasUnviewed) return a.hasUnviewed ? -1 : 1;
-        return b.latestTimestamp - a.latestTimestamp;
-      });
-      sessionStoriesCache.set(targetSid, { list: rawGroups, expiresAt: Date.now() + 25 * 1000 });
-      socket.emit('inbox_stories', { stories: rawGroups });
-
-      (async () => {
-        try {
-          let changed = false;
-          const lidAuthors = rawGroups.filter((g) => !g.phoneDigits && g.authorId.endsWith('@lid')).map((g) => g.authorId);
-          if (lidAuthors.length > 0) {
-            await resolveLidPhonesBatch(lidAuthors).catch(() => new Map());
-            for (const g of rawGroups) {
-              if (!g.phoneDigits && g.authorId.endsWith('@lid')) {
-                const cachedLid = lidPhoneCache.get(g.authorId);
-                if (cachedLid && cachedLid.digits) {
-                  g.phoneDigits = cachedLid.digits;
-                  if (!g.name || g.name === 'Kontak') g.name = `+${cachedLid.digits}`;
-                  changed = true;
+        if (evaluatedTimedOut && cached && cached.list.length > 0) {
+          return { stories: cached.list, stale: true };
+        }
+        if (!evaluatedTimedOut && rawGroups.length === 0 && client && typeof client.getChatById === 'function') {
+          try {
+            const statusChat = await withTimeout(client.getChatById('status@broadcast'), 4500, 'statusChat');
+            if (statusChat && typeof statusChat.fetchMessages === 'function') {
+              const msgs = await withTimeout(statusChat.fetchMessages({ limit: 25 }), 4500, 'statusMessages');
+              const map = new Map();
+              for (const m of msgs) {
+                const authorId = String(m.author || m.from || '');
+                if (!authorId || authorId === 'status@broadcast') continue;
+                const phoneDigits = authorId.endsWith('@c.us') ? authorId.split('@')[0].replace(/[^0-9]/g, '') : '';
+                let g = map.get(authorId);
+                if (!g) {
+                  const picHit = rtSnap && rtSnap.profilePicCache && (rtSnap.profilePicCache.get(authorId) || (phoneDigits ? rtSnap.profilePicCache.get(`${phoneDigits}@c.us`) : null));
+                  g = {
+                    authorId,
+                    name: phoneDigits ? `+${phoneDigits}` : 'Kontak',
+                    phoneDigits,
+                    profilePicUrl: (picHit && picHit.url) || null,
+                    hasUnviewed: true,
+                    latestTimestamp: 0,
+                    items: [],
+                  };
+                  map.set(authorId, g);
+                }
+                const ts = Number(m.timestamp || 0);
+                const hasMedia = Boolean(m.hasMedia || m.type === 'image' || m.type === 'video');
+                g.items.push({
+                  id: String((m.id && m.id._serialized) || ''),
+                  type: String(m.type || 'chat'),
+                  body: hasMedia ? '' : (typeof m.body === 'string' ? m.body.slice(0, 600) : ''),
+                  caption: '',
+                  backgroundColor: '#075e54',
+                  timestamp: ts,
+                  isFromMe: Boolean(m.fromMe),
+                  hasMedia,
+                  viewed: false,
+                  mimetype: '',
+                  thumbnail: null,
+                });
+                g.latestTimestamp = Math.max(g.latestTimestamp, ts);
+              }
+              rawGroups.push(...map.values());
+            }
+          } catch {
+            // ignore
+          }
+        }
+        rawGroups.sort((a, b) => {
+          if (a.hasUnviewed !== b.hasUnviewed) return a.hasUnviewed ? -1 : 1;
+          return b.latestTimestamp - a.latestTimestamp;
+        });
+        if (rawGroups.length > 0 || !cached || cached.list.length === 0) {
+          sessionStoriesCache.set(targetSid, { list: rawGroups, expiresAt: Date.now() + STORY_LIST_CACHE_TTL_MS });
+        }
+        if (rawGroups.length > 0) {
+          (async () => {
+            try {
+              const updates = [];
+              const lidAuthors = rawGroups.filter((g) => !g.phoneDigits && g.authorId.endsWith('@lid')).map((g) => g.authorId);
+              if (lidAuthors.length > 0) {
+                await resolveLidPhonesBatch(lidAuthors).catch(() => new Map());
+                for (const g of rawGroups) {
+                  if (!g.phoneDigits && g.authorId.endsWith('@lid')) {
+                    const cachedLid = lidPhoneCache.get(g.authorId);
+                    if (cachedLid && cachedLid.digits) {
+                      g.phoneDigits = cachedLid.digits;
+                      if (!g.name || g.name === 'Kontak') g.name = `+${cachedLid.digits}`;
+                      updates.push({ authorId: g.authorId, name: g.name, phoneDigits: g.phoneDigits });
+                    }
+                  }
                 }
               }
+              const missingPics = rawGroups.filter((g) => !g.profilePicUrl).slice(0, 12);
+              for (let i = 0; i < missingPics.length; i += 4) {
+                if (targetSid !== activeSessionId) break;
+                const batch = missingPics.slice(i, i + 4);
+                await Promise.all(
+                  batch.map(async (g) => {
+                    try {
+                      const pic = await withTimeout(getCachedProfilePicUrl(g.authorId, g.phoneDigits), 2000, 'storyPic');
+                      if (pic) {
+                        g.profilePicUrl = pic;
+                        updates.push({ authorId: g.authorId, profilePicUrl: pic });
+                      }
+                    } catch {
+                      // ignore
+                    }
+                  }),
+                );
+              }
+              if (updates.length > 0 && targetSid === activeSessionId) {
+                sessionStoriesCache.set(targetSid, { list: rawGroups, expiresAt: Date.now() + STORY_LIST_CACHE_TTL_MS });
+                socket.emit('inbox_stories_meta', { updates });
+              }
+            } catch {
+              // ignore
             }
-          }
-          const missingPics = rawGroups.filter((g) => !g.profilePicUrl).slice(0, 20);
-          if (missingPics.length > 0) {
-            await Promise.all(
-              missingPics.map(async (g) => {
-                try {
-                  const pic = await withTimeout(getCachedProfilePicUrl(g.authorId, g.phoneDigits), 2500, 'storyPic');
-                  if (pic) { g.profilePicUrl = pic; changed = true; }
-                } catch {
-                  // ignore
-                }
-              }),
-            );
-          }
-          if (changed && targetSid === activeSessionId) {
-            sessionStoriesCache.set(targetSid, { list: rawGroups, expiresAt: Date.now() + 25 * 1000 });
-            socket.emit('inbox_stories', { stories: rawGroups, updated: true });
-          }
-        } catch {
-          // ignore
+          })();
         }
-      })();
-    } catch (err) {
-      socket.emit('inbox_stories', { stories: [], error: `Gagal memuat status/story: ${err && err.message ? err.message : err}` });
+        return { stories: rawGroups };
+      } catch (err) {
+        if (cached && cached.list.length > 0) return { stories: cached.list, stale: true };
+        return { stories: [], error: `Gagal memuat status/story: ${err && err.message ? err.message : err}` };
+      }
+    })();
+    storiesFetchInFlight.set(targetSid, job);
+    try {
+      const result = await job;
+      socket.emit('inbox_stories', result);
+    } finally {
+      if (storiesFetchInFlight.get(targetSid) === job) storiesFetchInFlight.delete(targetSid);
     }
   });
 
@@ -8726,37 +8761,45 @@ io.on('connection', (socket) => {
       socket.emit('inbox_story_media', { storyId, mimetype: hit.mimetype, dataUrl: hit.dataUrl, cached: true });
       return;
     }
-    try {
-      let targetMsg = null;
-      if (typeof client.getMessageById === 'function') {
-        targetMsg = (await withTimeout(client.getMessageById(storyId), 4500, 'story.getMessageById').catch(() => null)) || null;
-      }
-      if (!targetMsg && typeof client.getChatById === 'function') {
-        const statusChat = await withTimeout(client.getChatById('status@broadcast'), 5000, 'story.statusChat').catch(() => null);
-        if (statusChat && typeof statusChat.fetchMessages === 'function') {
-          const list = await withTimeout(statusChat.fetchMessages({ limit: 80 }), 6000, 'story.fetchMessages').catch(() => []);
-          targetMsg = list.find((m) => m.id && m.id._serialized === storyId) || null;
+    const existingMediaJob = storyMediaInFlight.get(cacheKey);
+    if (existingMediaJob) {
+      const res = await existingMediaJob;
+      socket.emit('inbox_story_media', res);
+      return;
+    }
+    const mediaJob = (async () => {
+      try {
+        let targetMsg = null;
+        if (client && typeof client.getMessageById === 'function') {
+          targetMsg = (await withTimeout(client.getMessageById(storyId), 4000, 'story.getMessageById').catch(() => null)) || null;
         }
+        if (!targetMsg && client && typeof client.getChatById === 'function') {
+          const statusChat = await withTimeout(client.getChatById('status@broadcast'), 4500, 'story.statusChat').catch(() => null);
+          if (statusChat && typeof statusChat.fetchMessages === 'function') {
+            const list = await withTimeout(statusChat.fetchMessages({ limit: 40 }), 5000, 'story.fetchMessages').catch(() => []);
+            targetMsg = list.find((m) => m.id && m.id._serialized === storyId) || null;
+          }
+        }
+        if (!targetMsg || typeof targetMsg.downloadMedia !== 'function') {
+          return { storyId, error: 'Media status tidak tersedia atau sudah kedaluwarsa.' };
+        }
+        const media = await withTimeout(targetMsg.downloadMedia(), 18000, 'story.downloadMedia');
+        if (!media || !media.data) return { storyId, error: 'Media status kosong.' };
+        const mime = String(media.mimetype || 'image/jpeg').split(';')[0].trim().toLowerCase();
+        if (!mime.startsWith('image/') && !mime.startsWith('video/')) return { storyId, error: 'Format media status tidak didukung.' };
+        const dataUrl = `data:${mime};base64,${media.data}`;
+        setStoryMediaCacheEntry(cacheKey, dataUrl, mime);
+        return { storyId, mimetype: mime, dataUrl };
+      } catch (err) {
+        return { storyId, error: `Gagal mengunduh media status: ${err && err.message ? err.message : err}` };
       }
-      if (!targetMsg || typeof targetMsg.downloadMedia !== 'function') {
-        socket.emit('inbox_story_media', { storyId, error: 'Media status tidak tersedia atau sudah kedaluwarsa.' });
-        return;
-      }
-      const media = await withTimeout(targetMsg.downloadMedia(), 20000, 'story.downloadMedia');
-      if (!media || !media.data) {
-        socket.emit('inbox_story_media', { storyId, error: 'Media status kosong.' });
-        return;
-      }
-      const mime = String(media.mimetype || 'image/jpeg').split(';')[0].trim().toLowerCase();
-      if (!mime.startsWith('image/') && !mime.startsWith('video/')) {
-        socket.emit('inbox_story_media', { storyId, error: 'Format media status tidak didukung.' });
-        return;
-      }
-      const dataUrl = `data:${mime};base64,${media.data}`;
-      setStoryMediaCacheEntry(cacheKey, dataUrl, mime);
-      socket.emit('inbox_story_media', { storyId, mimetype: mime, dataUrl });
-    } catch (err) {
-      socket.emit('inbox_story_media', { storyId, error: `Gagal memuat media status: ${err && err.message ? err.message : err}` });
+    })();
+    storyMediaInFlight.set(cacheKey, mediaJob);
+    try {
+      const res = await mediaJob;
+      socket.emit('inbox_story_media', res);
+    } finally {
+      if (storyMediaInFlight.get(cacheKey) === mediaJob) storyMediaInFlight.delete(cacheKey);
     }
   });
 
