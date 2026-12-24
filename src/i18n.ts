@@ -435,6 +435,14 @@ export interface TranslationDict {
   setupStartingBtn: string;
   installLegacyBtn: string;
   installLegacyRunningBtn: string;
+  npmBuildBtn: string;
+  npmBuildingBtn: string;
+  npmBuildSuccess: string;
+  npmBuildFailed: string;
+  inboxRepairingTitle: string;
+  inboxRepairingSubtitle: string;
+  inboxRetryNowBtn: string;
+  inboxE2eeFooter: string;
   pkgStatusInstalled: string;
   pkgStatusMissing: string;
   sessionEverConnectedQrHint: string;
@@ -905,6 +913,14 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     setupStartingBtn: 'Menjalankan setup & restart...',
     installLegacyBtn: 'npm install --no-save --legacy-peer-deps',
     installLegacyRunningBtn: 'Memasang modul legacy-peer-deps...',
+    npmBuildBtn: 'npm run build',
+    npmBuildingBtn: 'Sedang build proyek...',
+    npmBuildSuccess: 'npm run build berhasil diselesaikan.',
+    npmBuildFailed: 'npm run build gagal dijalankan.',
+    inboxRepairingTitle: 'Memperbaiki koneksi WhatsApp Web',
+    inboxRepairingSubtitle: 'Sistem sedang memulihkan & memuat ulang daftar chat secara otomatis...',
+    inboxRetryNowBtn: 'Coba Ulang Sekarang',
+    inboxE2eeFooter: 'Terenkripsi end-to-end melalui sesi WhatsApp Anda',
     pkgStatusInstalled: 'Modul WhatsApp terpasang',
     pkgStatusMissing: 'Modul belum terpasang di server',
     sessionEverConnectedQrHint: 'Sesi ini sebelumnya sudah tertaut — coba klik Segarkan QR untuk menyambung ulang, atau pindai QR bila WhatsApp meminta tautan ulang.',
@@ -1373,6 +1389,14 @@ export const TRANSLATIONS: Record<Lang, TranslationDict> = {
     setupStartingBtn: 'Running setup & restarting...',
     installLegacyBtn: 'npm install --no-save --legacy-peer-deps',
     installLegacyRunningBtn: 'Installing with legacy-peer-deps...',
+    npmBuildBtn: 'npm run build',
+    npmBuildingBtn: 'Building project...',
+    npmBuildSuccess: 'npm run build completed successfully.',
+    npmBuildFailed: 'npm run build failed.',
+    inboxRepairingTitle: 'Repairing WhatsApp Web connection',
+    inboxRepairingSubtitle: 'Automatically recovering & reloading your chat list...',
+    inboxRetryNowBtn: 'Retry Now',
+    inboxE2eeFooter: 'End-to-end encrypted via your WhatsApp session',
     pkgStatusInstalled: 'WhatsApp modules installed',
     pkgStatusMissing: 'Modules not installed on server',
     sessionEverConnectedQrHint: 'This session was previously linked — click Refresh QR to retry reconnecting, or scan the QR if WhatsApp asks to re-link.',

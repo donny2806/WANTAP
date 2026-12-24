@@ -4298,8 +4298,8 @@ async function lookupWhatsAppNumber(rawNumber) {
         debugInfo = `Terdaftar via ${resolved.method} (foto profil gagal dimuat)`;
       }
     } else {
-      debugInfo = `Tidak terdaftar (${resolved.diag})`;
-      console.log(`[SCAN] ${formattedNumber} -> Tidak Ada | ${resolved.diag}`);
+      debugInfo = 'Nomor Tidak ada, keterangan : nomor tidak ditemukan, foto profil tidak ada.';
+      console.log(`[SCAN] ${formattedNumber} -> Nomor Tidak ada, keterangan : nomor tidak ditemukan, foto profil tidak ada.`);
     }
   }
 
@@ -4839,6 +4839,7 @@ async function runScanStep() {
     }
   }
 
+  const stepStartedAt = Date.now();
   let lookup;
   try {
     lookup = await lookupWhatsAppNumber(originalNumber);
@@ -5054,6 +5055,9 @@ async function runScanStep() {
   }
 
   currentScan.index += 1;
+  const targetStepMs = 1000 + Math.floor(Math.random() * 1001); // 1 - 2 detik per nomor
+  const elapsedStepMs = Date.now() - stepStartedAt;
+  const nextDelayMs = Math.max(200, targetStepMs - elapsedStepMs);
   currentScan.nextTimer = setTimeout(() => {
     currentScan.nextTimer = null;
     runScanStep().catch((err) => {
@@ -5073,7 +5077,7 @@ async function runScanStep() {
       }
       resetScanState();
     });
-  }, 350);
+  }, nextDelayMs);
 }
 
 // Endpoint status / QR / Sesi
@@ -5479,6 +5483,141 @@ app.post('/api/system/npm-update', (req, res) => {
   }, NPM_UPDATE_TIMEOUT_MS);
 
   runNpmAttempt(false);
+});
+
+app.post('/api/system/npm-build', (req, res) => {
+  if (!isSameOriginRequest(req)) {
+    return res.status(403).json({
+      ok: false,
+      status: 'error',
+      message: 'Permintaan lintas domain tidak diizinkan.',
+    });
+  }
+  if (npmUpdateState.running) {
+    return res.status(409).json({
+      ok: false,
+      ...npmUpdateState,
+      message: 'Proses maintenance server sedang berjalan...',
+    });
+  }
+
+  let buildCwd = '';
+  for (const candidateDir of [__dirname, path.resolve(__dirname, '..')]) {
+    try {
+      const pkgPath = path.join(candidateDir, 'package.json');
+      if (fs.existsSync(pkgPath)) {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+        if (pkg && pkg.scripts && pkg.scripts.build) {
+          buildCwd = candidateDir;
+          break;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  if (!buildCwd) {
+    return res.status(400).json({
+      ok: false,
+      ...npmUpdateState,
+      task: 'build',
+      status: 'error',
+      message: 'Script "build" tidak ditemukan di package.json proyek.',
+    });
+  }
+
+  npmUpdateState.running = true;
+  npmUpdateState.task = 'build';
+  npmUpdateState.status = 'running';
+  npmUpdateState.message = 'Menjalankan npm run build...';
+  npmUpdateState.output = `$ npm run build${buildCwd !== __dirname ? ` (cwd: ${path.basename(buildCwd) || 'root'})` : ''}\n`;
+  npmUpdateState.startedAt = Date.now();
+  npmUpdateState.finishedAt = null;
+  npmUpdateState.exitCode = null;
+  emitNpmUpdateStatus();
+  console.log(`\n[NPM BUILD] Menjalankan: npm run build di ${buildCwd}`);
+
+  let settled = false;
+  let timeoutHandle = null;
+  let activeChild = null;
+
+  const finalize = (status, exitCode, message) => {
+    if (settled) return;
+    settled = true;
+    if (timeoutHandle) {
+      clearTimeout(timeoutHandle);
+      timeoutHandle = null;
+    }
+    npmUpdateState.running = false;
+    npmUpdateState.task = 'build';
+    npmUpdateState.status = status;
+    npmUpdateState.exitCode = exitCode;
+    npmUpdateState.finishedAt = Date.now();
+    npmUpdateState.message = message;
+    console.log(`[NPM BUILD] ${message}`);
+    emitNpmUpdateStatus();
+    res.json({
+      ok: status === 'done',
+      ...npmUpdateState,
+    });
+  };
+
+  try {
+    const isWin = process.platform === 'win32';
+    const child = spawn(isWin ? 'npm.cmd' : 'npm', ['run', 'build'], {
+      cwd: buildCwd,
+      shell: isWin,
+      windowsHide: true,
+      env: process.env,
+    });
+    activeChild = child;
+
+    if (child.stdout) {
+      child.stdout.on('data', (chunk) => {
+        const text = String(chunk || '');
+        process.stdout.write(text);
+        appendNpmOutput(text);
+        emitNpmUpdateStatus();
+      });
+    }
+    if (child.stderr) {
+      child.stderr.on('data', (chunk) => {
+        const text = String(chunk || '');
+        process.stderr.write(text);
+        appendNpmOutput(text);
+        emitNpmUpdateStatus();
+      });
+    }
+    child.on('error', (err) => {
+      const errMsg = err && err.message ? err.message : String(err);
+      appendNpmOutput(`\n[ERROR] ${errMsg}\n`);
+      finalize('error', null, `Gagal menjalankan npm run build: ${errMsg}`);
+    });
+    child.on('close', (code) => {
+      if (settled) return;
+      if (code === 0) {
+        appendNpmOutput('\n[SELESAI] npm run build berhasil diselesaikan.\n');
+        finalize('done', 0, 'npm run build berhasil diselesaikan.');
+      } else {
+        appendNpmOutput(`\n[GAGAL] npm run build selesai dengan kode keluar ${code}.\n`);
+        finalize('error', code, `npm run build gagal (kode ${code ?? 'unknown'}).`);
+      }
+    });
+  } catch (err) {
+    const errMsg = err && err.message ? err.message : String(err);
+    appendNpmOutput(`\n[ERROR] ${errMsg}\n`);
+    finalize('error', null, `Gagal menjalankan npm run build: ${errMsg}`);
+  }
+
+  timeoutHandle = setTimeout(() => {
+    try {
+      if (activeChild) activeChild.kill('SIGTERM');
+    } catch {
+      // ignore
+    }
+    appendNpmOutput('\n[TIMEOUT] npm run build melebihi batas waktu 5 menit.\n');
+    finalize('error', null, 'Proses npm run build melebihi batas waktu (5 menit).');
+  }, NPM_UPDATE_TIMEOUT_MS);
 });
 
 app.get('/og-wantap.jpg', (_req, res) => {
@@ -7171,7 +7310,7 @@ io.on('connection', (socket) => {
     }
   }
 
-  async function fetchChatsSafely(timeoutMs = 25000, label = 'getChats') {
+  async function fetchChatsSafely(timeoutMs = 18000, label = 'getChats', onProgress) {
     const activeClient = client;
     if (!activeClient || typeof activeClient.getChats !== 'function') {
       throw new Error('Klien WhatsApp belum siap.');
@@ -7180,23 +7319,62 @@ io.on('connection', (socket) => {
     try {
       return await withTimeout(activeClient.getChats(), timeoutMs, label);
     } catch (firstErr) {
-      if (!isWWebJSNotReadyError(firstErr)) throw firstErr;
-      await waitForWWebJSHydration(4000);
+      const firstMsg = firstErr && firstErr.message ? firstErr.message : String(firstErr);
+      console.warn(`[INBOX] ${label} gagal (${firstMsg}). Memulai perbaikan otomatis & fallback...`);
+
+      if (isPupPageDetached(activeClient) || isTransientPuppeteerError(firstErr)) {
+        throw firstErr;
+      }
+
+      if (typeof onProgress === 'function') {
+        onProgress('repairing', 16, 'Terjadi gangguan memuat chat. Memperbaiki & membaca cadangan langsung...');
+      }
+      const fastFallback = await fetchChatsFromStoreFallback();
+      if (fastFallback.length > 0) {
+        console.log(`[INBOX] Berhasil memulihkan ${fastFallback.length} chat langsung dari Store.Chat.`);
+        return fastFallback;
+      }
+
+      if (typeof onProgress === 'function') {
+        onProgress('repairing', 20, 'Menjalankan perbaikan otomatis bridge WhatsApp Web...');
+      }
+      await inspectAndRepairPage(activeClient, 5000).catch(() => null);
+      await waitForWWebJSHydration(4500);
       await new Promise((r) => setTimeout(r, 1200));
+
+      if (isPupPageDetached(activeClient)) {
+        throw new Error('Attempted to use detached Frame (inbox auto-repair)');
+      }
+
+      if (typeof onProgress === 'function') {
+        onProgress('retrying', 22, 'Memuat ulang daftar chat setelah perbaikan otomatis...');
+      }
       try {
-        return await withTimeout(activeClient.getChats(), timeoutMs, `${label}Retry`);
+        return await withTimeout(activeClient.getChats(), Math.max(timeoutMs, 20000), `${label}Retry`);
       } catch (secondErr) {
-        if (!isWWebJSNotReadyError(secondErr)) throw secondErr;
+        const secondMsg = secondErr && secondErr.message ? secondErr.message : String(secondErr);
+        console.warn(`[INBOX] ${label}Retry gagal (${secondMsg}). Mencoba fallback akhir Store.Chat...`);
         const fallback = await fetchChatsFromStoreFallback();
-        if (fallback.length > 0) return fallback;
-        throw new Error('WhatsApp Web masih menyinkronkan data chat. Tunggu beberapa detik lalu klik Segarkan.');
+        if (fallback.length > 0) {
+          console.log(`[INBOX] Berhasil memulihkan ${fallback.length} chat dari fallback akhir Store.Chat.`);
+          return fallback;
+        }
+        if (isTransientPuppeteerError(secondErr) || isWhatsAppInjectionError(secondErr)) {
+          throw secondErr;
+        }
+        throw new Error(`WhatsApp Web belum merespons (${secondMsg}). Sistem akan memuat ulang otomatis.`);
       }
     }
   }
 
   socket.on('inbox_get_chats', async () => {
     if (!client || !isClientReady || typeof client.getChats !== 'function') {
-      socket.emit('inbox_chats', { chats: [], error: 'Klien WhatsApp belum siap. Pindai QR Code terlebih dahulu.' });
+      socket.emit('inbox_chats', {
+        chats: [],
+        autoRetry: true,
+        recovering: true,
+        error: 'Klien WhatsApp belum siap. Sistem akan mencoba memuat ulang otomatis...',
+      });
       return;
     }
     if (isPupPageDetached(client)) {
@@ -7208,6 +7386,7 @@ io.on('connection', (socket) => {
       handleTransientPuppeteerCrash('inbox_get_chats.precheck', new Error('Attempted to use detached Frame (inbox_get_chats)'));
       socket.emit('inbox_chats', {
         chats: [],
+        autoRetry: true,
         recovering: true,
         error: 'Sesi browser terputus sementara. Sistem sedang memulihkan otomatis...',
       });
@@ -7222,7 +7401,15 @@ io.on('connection', (socket) => {
         message: 'Menghubungkan & mengambil daftar percakapan dari WhatsApp...',
       });
 
-      const allChats = await fetchChatsSafely(25000, 'getChats');
+      const allChats = await fetchChatsSafely(18000, 'getChats', (stage, percent, message) => {
+        socket.emit('inbox_loading_progress', {
+          stage,
+          current: 0,
+          total: 0,
+          percent,
+          message,
+        });
+      });
       const filtered = allChats
         .filter((c) => hasRealChatActivity(c))
         .sort((a, b) => {
@@ -7312,16 +7499,22 @@ io.on('connection', (socket) => {
         handleTransientPuppeteerCrash('inbox_get_chats.catch', err);
         socket.emit('inbox_chats', {
           chats: [],
+          autoRetry: true,
           recovering: true,
           error: 'Sesi browser terputus sementara. Sistem sedang memulihkan otomatis...',
         });
         return;
       }
       const msg = isWWebJSNotReadyError(err)
-        ? 'WhatsApp Web masih menyinkronkan data chat. Tunggu beberapa detik lalu klik Segarkan.'
+        ? 'WhatsApp Web masih menyinkronkan data chat. Sistem sedang memperbaiki & memuat ulang otomatis...'
         : rawMsg;
       console.warn('[INBOX] Gagal memuat daftar chat:', rawMsg);
-      socket.emit('inbox_chats', { chats: [], error: `Gagal memuat daftar chat: ${msg}` });
+      socket.emit('inbox_chats', {
+        chats: [],
+        autoRetry: true,
+        recovering: true,
+        error: `Memperbaiki koneksi Inbox otomatis: ${msg}`,
+      });
     }
   });
 

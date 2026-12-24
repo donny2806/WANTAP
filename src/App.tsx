@@ -846,7 +846,7 @@ export default function App() {
   const [inboxFabPhone, setInboxFabPhone] = useState('');
   const [npmUpdateState, setNpmUpdateState] = useState<{
     running: boolean;
-    task: 'update' | 'setup' | 'install_legacy' | null;
+    task: 'update' | 'setup' | 'install_legacy' | 'build' | null;
     status: 'idle' | 'running' | 'done' | 'error';
     message: string;
     output: string;
@@ -948,7 +948,7 @@ export default function App() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data: {
         running?: boolean;
-        task?: 'update' | 'setup' | 'install_legacy' | null;
+        task?: 'update' | 'setup' | 'install_legacy' | 'build' | null;
         status?: 'idle' | 'running' | 'done' | 'error';
         message?: string;
         output?: string;
@@ -1337,12 +1337,33 @@ export default function App() {
     current: number;
     total: number;
   }>({ percent: 0, message: 'Menyiapkan WhatsApp Web...', current: 0, total: 0 });
+  const [inboxRecovering, setInboxRecovering] = useState(false);
+  const [inboxRetryCount, setInboxRetryCount] = useState(0);
+  const inboxRetryCountRef = useRef(0);
+  const inboxRetryTimerRef = useRef<number | null>(null);
+  const clearInboxAutoRetry = useCallback(() => {
+    if (inboxRetryTimerRef.current !== null) {
+      window.clearTimeout(inboxRetryTimerRef.current);
+      inboxRetryTimerRef.current = null;
+    }
+    inboxRetryCountRef.current = 0;
+    setInboxRetryCount(0);
+    setInboxRecovering(false);
+  }, []);
+  useEffect(() => {
+    return () => {
+      if (inboxRetryTimerRef.current !== null) {
+        window.clearTimeout(inboxRetryTimerRef.current);
+        inboxRetryTimerRef.current = null;
+      }
+    };
+  }, []);
   const [showInboxNewChatBar, setShowInboxNewChatBar] = useState(false);
   const [inboxError, setInboxError] = useState('');
   useEffect(() => {
     if (inboxError) {
       pushToast(
-        /memulihkan otomatis|sementara/i.test(inboxError) ? 'warning' : 'error',
+        /memulihkan otomatis|memperbaiki koneksi|sementara|mencoba memuat ulang/i.test(inboxError) ? 'warning' : 'error',
         inboxError,
         'Pesan Masuk',
       );
@@ -1463,6 +1484,7 @@ export default function App() {
   // Auto-load chat list & call logs when opening Pesan Masuk tab
   useEffect(() => {
     if (activePage === 'inbox' && isSocketConnected && isWhatsAppReady && socketRef.current) {
+      clearInboxAutoRetry();
       setInboxLoadingChats(true);
       setInboxLoadProgress({
         percent: 8,
@@ -1474,8 +1496,10 @@ export default function App() {
       socketRef.current.emit('inbox_get_chats');
       setInboxLoadingCalls(true);
       socketRef.current.emit('inbox_get_calls');
+    } else if (activePage !== 'inbox') {
+      clearInboxAutoRetry();
     }
-  }, [activePage, isSocketConnected, isWhatsAppReady]);
+  }, [activePage, isSocketConnected, isWhatsAppReady, clearInboxAutoRetry]);
 
   // Close mobile dropdown menu, emoji picker, and modals on outside click or Escape
   useEffect(() => {
@@ -1948,7 +1972,7 @@ export default function App() {
       'npm_update_status',
       (data: {
         running?: boolean;
-        task?: 'update' | 'setup' | 'install_legacy' | null;
+        task?: 'update' | 'setup' | 'install_legacy' | 'build' | null;
         status?: 'idle' | 'running' | 'done' | 'error';
         message?: string;
         output?: string;
@@ -1966,7 +1990,9 @@ export default function App() {
             ? 'Setup & Start'
             : task === 'install_legacy'
               ? 'Install Modul'
-              : 'Update NPM';
+              : task === 'build'
+                ? 'npm run build'
+                : 'Update NPM';
         if (npmUpdatePrevRunningRef.current && !running) {
           if (status === 'done') {
             pushToast('success', message || t.npmUpdateSuccess, toastTitle);
@@ -1992,6 +2018,7 @@ export default function App() {
       setStatusMessage(readyMsg);
       pushToast('success', readyMsg, 'WhatsApp Terhubung');
       if (activePageRef.current === 'inbox') {
+        clearInboxAutoRetry();
         window.setTimeout(() => {
           if (socket.connected) {
             setInboxLoadingChats(true);
@@ -2456,26 +2483,63 @@ export default function App() {
       },
     );
 
-    socket.on('inbox_chats', (data: { chats?: InboxChat[]; error?: string }) => {
-      setInboxLoadingChats(false);
-      setInboxLoadProgress({ percent: 100, message: 'Selesai memuat.', current: 0, total: 0 });
-      if (data?.error) {
-        setInboxError(data.error);
-        return;
-      }
-      setInboxError('');
-      const list = Array.isArray(data?.chats)
-        ? data.chats.map((c) => ({
-            ...c,
-            profilePicUrl: getSafeExternalUrl(c.profilePicUrl),
-          }))
-        : [];
-      setInboxChats(list);
-      if (activeChatIdRef.current) {
-        const updated = list.find((c) => c.id === activeChatIdRef.current);
-        if (updated) setActiveChatInfo(updated);
-      }
-    });
+    socket.on(
+      'inbox_chats',
+      (data: { chats?: InboxChat[]; error?: string; autoRetry?: boolean; recovering?: boolean }) => {
+        if (data?.error) {
+          const shouldAutoRetry =
+            Boolean(data.autoRetry || data.recovering) && activePageRef.current === 'inbox';
+          if (shouldAutoRetry && inboxRetryCountRef.current < 8) {
+            const nextAttempt = inboxRetryCountRef.current + 1;
+            inboxRetryCountRef.current = nextAttempt;
+            setInboxRetryCount(nextAttempt);
+            setInboxRecovering(true);
+            setInboxLoadingChats(true);
+            setInboxLoadProgress({
+              percent: Math.min(28, 10 + nextAttempt * 2),
+              message: data.error || 'Memperbaiki & memuat ulang daftar chat...',
+              current: 0,
+              total: 0,
+            });
+            if (nextAttempt === 1) {
+              setInboxError(data.error);
+            }
+            if (inboxRetryTimerRef.current !== null) {
+              window.clearTimeout(inboxRetryTimerRef.current);
+            }
+            const delayMs = Math.min(5000, 1800 + nextAttempt * 700);
+            inboxRetryTimerRef.current = window.setTimeout(() => {
+              inboxRetryTimerRef.current = null;
+              if (socket.connected && activePageRef.current === 'inbox') {
+                setInboxLoadingChats(true);
+                socket.emit('inbox_get_chats');
+              }
+            }, delayMs);
+            return;
+          }
+          clearInboxAutoRetry();
+          setInboxLoadingChats(false);
+          setInboxLoadProgress({ percent: 0, message: data.error, current: 0, total: 0 });
+          setInboxError(data.error);
+          return;
+        }
+        clearInboxAutoRetry();
+        setInboxLoadingChats(false);
+        setInboxLoadProgress({ percent: 100, message: 'Selesai memuat.', current: 0, total: 0 });
+        setInboxError('');
+        const list = Array.isArray(data?.chats)
+          ? data.chats.map((c) => ({
+              ...c,
+              profilePicUrl: getSafeExternalUrl(c.profilePicUrl),
+            }))
+          : [];
+        setInboxChats(list);
+        if (activeChatIdRef.current) {
+          const updated = list.find((c) => c.id === activeChatIdRef.current);
+          if (updated) setActiveChatInfo(updated);
+        }
+      },
+    );
 
     socket.on(
       'inbox_messages',
@@ -3800,6 +3864,7 @@ export default function App() {
 
   const handleRefreshInboxChats = () => {
     if (!socketRef.current || !isSocketConnected || !isWhatsAppReady) return;
+    clearInboxAutoRetry();
     setInboxLoadingChats(true);
     setInboxLoadProgress({
       percent: 8,
@@ -3864,7 +3929,7 @@ export default function App() {
     socketRef.current.emit('inbox_open_chat_by_phone', { phoneNumber: raw });
   };
 
-  const handleRunServerTask = async (task: 'update' | 'setup' | 'install_legacy') => {
+  const handleRunServerTask = async (task: 'update' | 'setup' | 'install_legacy' | 'build') => {
     if (npmUpdateState.running) return;
     const base = (backendUrl || '').replace(/\/+$/, '');
     const endpoint =
@@ -3872,25 +3937,33 @@ export default function App() {
         ? '/api/system/setup-and-start'
         : task === 'install_legacy'
           ? '/api/system/install-legacy'
-          : '/api/system/npm-update';
+          : task === 'build'
+            ? '/api/system/npm-build'
+            : '/api/system/npm-update';
     const startMsg =
       task === 'setup'
         ? t.setupStartingBtn
         : task === 'install_legacy'
           ? t.installLegacyRunningBtn
-          : t.npmUpdatingBtn;
+          : task === 'build'
+            ? t.npmBuildingBtn
+            : t.npmUpdatingBtn;
     const startCmd =
       task === 'setup'
         ? '$ npm run setup && npm start\n'
         : task === 'install_legacy'
           ? '$ npm install --no-save --legacy-peer-deps whatsapp-web.js qrcode-terminal\n'
-          : '$ npm update\n';
+          : task === 'build'
+            ? '$ npm run build\n'
+            : '$ npm update\n';
     const toastTitle =
       task === 'setup'
         ? 'Setup & Start'
         : task === 'install_legacy'
           ? 'Install Modul'
-          : 'Update NPM';
+          : task === 'build'
+            ? 'npm run build'
+            : 'Update NPM';
     npmUpdatePrevRunningRef.current = true;
     setNpmUpdateState((prev) => ({
       ...prev,
@@ -3908,7 +3981,7 @@ export default function App() {
       const data = (await res.json()) as {
         ok?: boolean;
         running?: boolean;
-        task?: 'update' | 'setup' | 'install_legacy' | null;
+        task?: 'update' | 'setup' | 'install_legacy' | 'build' | null;
         status?: 'idle' | 'running' | 'done' | 'error';
         message?: string;
         output?: string;
@@ -6457,26 +6530,61 @@ export default function App() {
               {renderSessionSelectorBar('inbox-session-select')}
 
               <div className="wa-web-shell relative h-[calc(100vh-10.5rem)] min-h-[500px] max-h-[calc(100vh-9.5rem)] overflow-hidden rounded-xl border border-[#222e35] shadow-2xl lg:h-[calc(100vh-9.5rem)] lg:min-h-[560px] lg:max-h-[calc(100vh-9.5rem)]">
-                {/* Full WhatsApp Web Loading Screen sampai semua data selesai diproses */}
-                {isWhatsAppReady && inboxLoadingChats && (
-                  <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#111b21] px-6 text-center">
-                    <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-[#202c33] text-[#00a884]">
-                      <MessageSquare className="h-8 w-8" />
+                {/* Full WhatsApp Web Loading / Auto-Repair Screen sampai daftar chat terbuka */}
+                {isWhatsAppReady && (inboxLoadingChats || inboxRecovering) && (
+                  <div className="absolute inset-0 z-30 flex flex-col items-center justify-center border-b-[6px] border-[#00a884] bg-[#111b21] px-6 text-center">
+                    <div className="relative mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-[#202c33] text-[#00a884] shadow-lg">
+                      <MessageSquare className={`h-8 w-8 ${inboxRecovering ? 'animate-pulse' : ''}`} />
+                      {inboxRecovering && (
+                        <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#111b21] bg-amber-500 text-[#111b21]">
+                          <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                        </span>
+                      )}
                     </div>
-                    <h2 className="text-lg font-medium text-[#e9edef]">{t.inboxLoadingTitle}</h2>
-                    <p className="mt-2 text-xs text-[#8696a0]">{translateServerStatus(inboxLoadProgress.message, lang)}</p>
-                    <div className="mt-5 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-[#233138]">
+                    <h2 className="text-[19px] font-light tracking-tight text-[#e9edef]">
+                      {inboxRecovering ? t.inboxRepairingTitle : t.inboxLoadingTitle}
+                    </h2>
+                    <p className="mt-2 max-w-sm text-[12.5px] leading-relaxed text-[#8696a0]">
+                      {translateServerStatus(
+                        inboxLoadProgress.message || (inboxRecovering ? t.inboxRepairingSubtitle : ''),
+                        lang,
+                      )}
+                    </p>
+                    <div className="mt-5 h-1 w-full max-w-xs overflow-hidden rounded-full bg-[#233138]">
                       <div
-                        className="h-full rounded-full bg-[#00a884] transition-all duration-300"
-                        style={{ width: `${Math.max(6, inboxLoadProgress.percent)}%` }}
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          inboxRecovering ? 'progress-bar-animated bg-amber-400' : 'bg-[#00a884]'
+                        }`}
+                        style={{ width: `${Math.max(8, inboxLoadProgress.percent)}%` }}
                       />
                     </div>
-                    <p className="mt-2.5 text-[11px] font-medium text-[#00a884] tabular-nums">
-                      {Math.max(6, inboxLoadProgress.percent)}%
-                      {inboxLoadProgress.total > 0
-                        ? ` · ${inboxLoadProgress.current}/${inboxLoadProgress.total} ${t.inboxChatUnit}`
-                        : ''}
-                    </p>
+                    <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-[11px] font-medium tabular-nums">
+                      <span className={inboxRecovering ? 'text-amber-300' : 'text-[#00a884]'}>
+                        {Math.max(8, inboxLoadProgress.percent)}%
+                        {inboxLoadProgress.total > 0
+                          ? ` · ${inboxLoadProgress.current}/${inboxLoadProgress.total} ${t.inboxChatUnit}`
+                          : ''}
+                      </span>
+                      {inboxRecovering && inboxRetryCount > 0 && (
+                        <span className="rounded-full bg-[#202c33] px-2 py-0.5 text-[10.5px] text-[#aebac1]">
+                          Percobaan ulang {inboxRetryCount}/8
+                        </span>
+                      )}
+                    </div>
+                    {inboxRecovering && (
+                      <button
+                        type="button"
+                        onClick={handleRefreshInboxChats}
+                        className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-[#00a884] px-4 py-1.5 text-[12px] font-semibold text-[#111b21] shadow transition hover:bg-[#06cf9c]"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>{t.inboxRetryNowBtn}</span>
+                      </button>
+                    )}
+                    <div className="mt-8 flex items-center gap-1.5 text-[11px] text-[#8696a0]/80">
+                      <Shield className="h-3 w-3 text-[#00a884]/80" />
+                      <span>{t.inboxE2eeFooter}</span>
+                    </div>
                   </div>
                 )}
 
@@ -6888,6 +6996,10 @@ export default function App() {
                             {t.inboxOpenWaWeb}
                             <ExternalLink className="h-3.5 w-3.5" />
                           </a>
+                        </div>
+                        <div className="mt-10 flex items-center gap-1.5 text-[11px] text-[#8696a0]/80">
+                          <Shield className="h-3.5 w-3.5 text-[#00a884]/75" />
+                          <span>{t.inboxE2eeFooter}</span>
                         </div>
                         <p className="mt-6 text-[11px] text-[#667781]">
                           {t.inboxIframeNote}
@@ -9124,6 +9236,25 @@ export default function App() {
                         <>
                           <PackageCheck className="h-4 w-4" />
                           <span>{t.installLegacyBtn}</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRunServerTask('build')}
+                      disabled={npmUpdateState.running}
+                      className="inline-flex items-center justify-center gap-2 rounded-lg border border-cyan-500/55 bg-cyan-950/50 px-4 py-2.5 text-xs font-bold text-cyan-200 transition hover:border-cyan-300 hover:bg-cyan-900/50 disabled:cursor-wait disabled:opacity-80"
+                    >
+                      {npmUpdateState.running && npmUpdateState.task === 'build' ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <span>{t.npmBuildingBtn}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Layers className="h-4 w-4" />
+                          <span>{t.npmBuildBtn}</span>
                         </>
                       )}
                     </button>

@@ -75,11 +75,9 @@
 .wa-chat-wallpaper {
   background-color: #0b141a;
   background-image:
-    radial-gradient(circle at 20px 20px, rgba(134, 150, 160, 0.055) 1.5px, transparent 0),
-    radial-gradient(circle at 60px 60px, rgba(0, 168, 132, 0.045) 1.5px, transparent 0),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.012) 25%, transparent 25%),
-    linear-gradient(225deg, rgba(255, 255, 255, 0.012) 25%, transparent 25%);
-  background-size: 80px 80px, 80px 80px, 40px 40px, 40px 40px;
+    url("data:image/svg+xml,%3Csvg width='160' height='160' viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23e9edef' stroke-opacity='0.045' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 28h22a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H26l-6 5v-5h-2a4 4 0 0 1-4-4V32a4 4 0 0 1 4-4z'/%3E%3Ccircle cx='88' cy='26' r='8'/%3E%3Cpath d='M85 24h0M91 24h0M84 29c2.5 2.5 5.5 2.5 8 0'/%3E%3Cpath d='M128 22l6 6-6 6M136 22l6 6-6 6'/%3E%3Crect x='24' y='80' width='18' height='24' rx='3'/%3E%3Cpath d='M30 98h6'/%3E%3Cpath d='M76 74l5 10 11 1.5-8 7.5 2 11-10-5-10 5 2-11-8-7.5 11-1.5z'/%3E%3Cpath d='M124 88a12 12 0 1 1 8 11l-7 2 2-6a12 12 0 0 1-3-7z'/%3E%3Cpath d='M22 136c0-5 6-5 6 0 0-5 6-5 6 0 0 6-6 10-6 10s-6-4-6-10z'/%3E%3Ccircle cx='90' cy='136' r='9'/%3E%3Cpath d='M90 131v5l4 2'/%3E%3Cpath d='M128 134h16M136 126v16'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(circle at 20px 20px, rgba(0, 168, 132, 0.03) 1px, transparent 0);
+  background-size: 160px 160px, 64px 64px;
 }
 
 .wa-scroll::-webkit-scrollbar {
@@ -301,10 +299,9 @@ html.theme-light .wa-web-shell {
 html.theme-light .wa-chat-wallpaper {
   background-color: #efeae2 !important;
   background-image:
-    radial-gradient(circle at 20px 20px, rgba(17, 27, 33, 0.045) 1.5px, transparent 0),
-    radial-gradient(circle at 60px 60px, rgba(0, 168, 132, 0.055) 1.5px, transparent 0),
-    linear-gradient(135deg, rgba(17, 27, 33, 0.015) 25%, transparent 25%),
-    linear-gradient(225deg, rgba(17, 27, 33, 0.015) 25%, transparent 25%) !important;
+    url("data:image/svg+xml,%3Csvg width='160' height='160' viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%2354656f' stroke-opacity='0.095' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 28h22a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H26l-6 5v-5h-2a4 4 0 0 1-4-4V32a4 4 0 0 1 4-4z'/%3E%3Ccircle cx='88' cy='26' r='8'/%3E%3Cpath d='M85 24h0M91 24h0M84 29c2.5 2.5 5.5 2.5 8 0'/%3E%3Cpath d='M128 22l6 6-6 6M136 22l6 6-6 6'/%3E%3Crect x='24' y='80' width='18' height='24' rx='3'/%3E%3Cpath d='M30 98h6'/%3E%3Cpath d='M76 74l5 10 11 1.5-8 7.5 2 11-10-5-10 5 2-11-8-7.5 11-1.5z'/%3E%3Cpath d='M124 88a12 12 0 1 1 8 11l-7 2 2-6a12 12 0 0 1-3-7z'/%3E%3Cpath d='M22 136c0-5 6-5 6 0 0-5 6-5 6 0 0 6-6 10-6 10s-6-4-6-10z'/%3E%3Ccircle cx='90' cy='136' r='9'/%3E%3Cpath d='M90 131v5l4 2'/%3E%3Cpath d='M128 134h16M136 126v16'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(circle at 20px 20px, rgba(0, 168, 132, 0.04) 1px, transparent 0) !important;
+  background-size: 160px 160px, 64px 64px !important;
 }
 html.theme-light .wa-web-shell .bg-\[\#111b21\],
 html.theme-light .wa-web-shell .bg-\[\#0b141a\]\/90 { background-color: #ffffff !important; }
