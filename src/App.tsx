@@ -2161,8 +2161,9 @@ export default function App() {
           if (socket.connected) {
             setInboxLoadingChats(true);
             socket.emit('inbox_get_chats');
+            socket.emit('inbox_get_stories', { force: true });
           }
-        }, 1200);
+        }, 900);
       }
     });
 
@@ -2623,8 +2624,29 @@ export default function App() {
 
     socket.on(
       'inbox_chats',
-      (data: { chats?: InboxChat[]; error?: string; autoRetry?: boolean; recovering?: boolean }) => {
+      (data: { chats?: InboxChat[]; error?: string; autoRetry?: boolean; recovering?: boolean; syncing?: boolean }) => {
         if (data?.error) {
+          if (data.syncing && activePageRef.current === 'inbox') {
+            setInboxRecovering(false);
+            setInboxLoadingChats(true);
+            setInboxError('');
+            setInboxLoadProgress({
+              percent: 18,
+              message: data.error,
+              current: 0,
+              total: 0,
+            });
+            if (inboxRetryTimerRef.current !== null) {
+              window.clearTimeout(inboxRetryTimerRef.current);
+            }
+            inboxRetryTimerRef.current = window.setTimeout(() => {
+              inboxRetryTimerRef.current = null;
+              if (socket.connected && activePageRef.current === 'inbox') {
+                socket.emit('inbox_get_chats');
+              }
+            }, 2200);
+            return;
+          }
           const shouldAutoRetry =
             Boolean(data.autoRetry || data.recovering) && activePageRef.current === 'inbox';
           if (shouldAutoRetry && inboxRetryCountRef.current < 8) {
@@ -7047,7 +7069,7 @@ export default function App() {
                           onClick={() => {
                             setWizardGroupsLoading(true);
                             setWizardGroupsError('');
-                            socketRef.current?.emit('wizard_get_groups');
+                            socketRef.current?.emit('wizard_get_groups', { force: true });
                           }}
                           className="inline-flex items-center gap-1 rounded-md border border-[#1e5c31] bg-[#081a0c] px-2.5 py-1 text-[11px] font-semibold text-[#86efac] hover:border-[#00ff66] disabled:opacity-40"
                         >

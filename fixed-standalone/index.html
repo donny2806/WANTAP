@@ -3861,9 +3861,9 @@
           if (activeTab === 'inbox' && isSocketConnected) {
             socket.emit('inbox_get_chats');
             socket.emit('inbox_get_contacts', { force: false });
-            socket.emit('inbox_get_stories', { force: false });
+            socket.emit('inbox_get_stories', { force: true });
           }
-        }, 1200);
+        }, 900);
       }
     });
     socket.on('whatsapp_disconnected', (data) => {
@@ -6453,6 +6453,18 @@
 
     socket.on('inbox_chats', (data) => {
       if (data && data.error) {
+        if (data.syncing && activeTab === 'inbox') {
+          showInboxLoader(18, data.error, false);
+          setInboxError('');
+          if (inboxRetryTimer !== null) window.clearTimeout(inboxRetryTimer);
+          inboxRetryTimer = window.setTimeout(() => {
+            inboxRetryTimer = null;
+            if (isSocketConnected && activeTab === 'inbox') {
+              socket.emit('inbox_get_chats');
+            }
+          }, 2200);
+          return;
+        }
         const shouldAutoRetry = Boolean((data.autoRetry || data.recovering) && activeTab === 'inbox');
         if (shouldAutoRetry && inboxRetryCount < 8) {
           inboxRetryCount += 1;
@@ -6770,7 +6782,7 @@
       if (!isSocketConnected || !isWhatsAppReady) return;
       const box = byId('wizardGroupListContainer');
       if (box) box.textContent = isEn() ? 'Loading groups...' : 'Memuat daftar grup...';
-      socket.emit('wizard_get_groups');
+      socket.emit('wizard_get_groups', { force: true });
     });
     byId('wizardAddToGroupSubmitBtn')?.addEventListener('click', () => {
       const nums = getWizardNumbersList();

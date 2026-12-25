@@ -1228,12 +1228,36 @@ async function releaseBrowserProfileLock(sessionId, forceKillOrphans = true) {
 }
 
 const sessionContactsCache = new Map();
+const sessionGroupsCache = new Map();
 const sessionStoriesCache = new Map();
+const sessionLiveStoriesMap = new Map();
 const storiesFetchInFlight = new Map();
 const storyMediaInFlight = new Map();
 const storyMediaMemoryCache = new Map();
+const GROUPS_CACHE_TTL_MS = 60 * 1000;
+const LIVE_STORY_TTL_MS = 36 * 60 * 60 * 1000;
+const LIVE_STORY_MAX_PER_SESSION = 200;
 const STORY_LIST_CACHE_TTL_MS = 90 * 1000;
 const STORY_EMPTY_CACHE_TTL_MS = 5 * 1000;
+function recordLiveStory(sid, entry) {
+  if (!sid || !entry || !entry.authorId || !entry.item || !entry.item.id) return;
+  let map = sessionLiveStoriesMap.get(sid);
+  if (!map) {
+    map = new Map();
+    sessionLiveStoriesMap.set(sid, map);
+  }
+  map.set(entry.item.id, entry);
+  const cutoffSec = Math.floor((Date.now() - LIVE_STORY_TTL_MS) / 1000);
+  for (const [k, v] of map.entries()) {
+    if (v && v.item && v.item.timestamp > 0 && v.item.timestamp < cutoffSec) map.delete(k);
+  }
+  while (map.size > LIVE_STORY_MAX_PER_SESSION) {
+    const oldestKey = map.keys().next().value;
+    if (!oldestKey) break;
+    map.delete(oldestKey);
+  }
+  sessionStoriesCache.delete(sid);
+}
 const STORY_MEDIA_CACHE_MAX = 45;
 function setStoryMediaCacheEntry(key, dataUrl, mimetype) {
   if (storyMediaMemoryCache.has(key)) storyMediaMemoryCache.delete(key);
@@ -3763,12 +3787,12 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
                   if (Number.isFinite(len) && len > 0) rt.rxBytes += len;
                 });
                 cdp.on('Network.webSocketFrameReceived', (ev) => {
-                  const payloadLen = ev && ev.response && ev.response.payloadData ? Buffer.byteLength(ev.response.payloadData, 'utf8') : 0;
-                  if (payloadLen > 0) rt.rxBytes += payloadLen;
+                  const data = ev && ev.response && typeof ev.response.payloadData === 'string' ? ev.response.payloadData : '';
+                  if (data) rt.rxBytes += rt.isReady ? Buffer.byteLength(data, 'utf8') : data.length;
                 });
                 cdp.on('Network.webSocketFrameSent', (ev) => {
-                  const payloadLen = ev && ev.response && ev.response.payloadData ? Buffer.byteLength(ev.response.payloadData, 'utf8') : 0;
-                  if (payloadLen > 0) rt.txBytes += payloadLen;
+                  const data = ev && ev.response && typeof ev.response.payloadData === 'string' ? ev.response.payloadData : '';
+                  if (data) rt.txBytes += rt.isReady ? Buffer.byteLength(data, 'utf8') : data.length;
                 });
                 cdp.on('Network.requestWillBeSent', (ev) => {
                   const postLen = ev && ev.request && typeof ev.request.postData === 'string' ? Buffer.byteLength(ev.request.postData, 'utf8') : 0;
@@ -3896,7 +3920,6 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
 
   instance.on('authenticated', () => {
     if (rt.instance !== instance) return;
-    clearInterval(bootMonitorTimer);
     releaseInitSlot(sessionId);
     console.log(`[${sessionId}] Sesi WhatsApp berhasil diautentikasi di HP. Menyinkronkan klien...`);
     rt.qrCodeUrl = null;
@@ -3928,14 +3951,20 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
     broadcastSessionsUpdate();
   });
 
-  instance.on('ready', () => {
-    if (rt.instance !== instance) return;
+  let finalizedReady = false;
+  let postAuthProbeInFlight = false;
+  let postAuthProbeHits = 0;
+  const postAuthProbeStartedAt = Date.now();
+  const finalizeSessionReady = (source) => {
+    if (finalizedReady || rt.instance !== instance || rt.intentionalLogout) return;
+    finalizedReady = true;
     clearInterval(bootMonitorTimer);
+    clearInterval(postAuthReadyProbe);
     if (cdpNetworkSession && typeof cdpNetworkSession.send === 'function') {
       cdpNetworkSession.send('Network.setBlockedURLs', { urls: [] }).catch(() => {});
     }
     releaseInitSlot(sessionId);
-    console.log(`[${sessionId}] Klien WhatsApp siap digunakan.`);
+    console.log(`[${sessionId}] Klien WhatsApp siap digunakan [${source}].`);
     rt.consecutiveInitFailures = 0;
     rt.isReady = true;
     rt.isInitializing = false;
@@ -3990,10 +4019,78 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
       }
     }
     broadcastSessionsUpdate();
+  };
+
+  const postAuthReadyProbe = setInterval(() => {
+    if (finalizedReady || rt.instance !== instance || rt.isReady || rt.intentionalLogout) {
+      clearInterval(postAuthReadyProbe);
+      return;
+    }
+    const elapsedMs = Date.now() - postAuthProbeStartedAt;
+    if (elapsedMs > 95000) {
+      clearInterval(postAuthReadyProbe);
+      return;
+    }
+    if (!rt.hasAuthenticated && (!hasSavedAuthDir(sessionId) || elapsedMs < 6000)) return;
+    if (postAuthProbeInFlight || !instance.pupPage || isPupPageDetached(instance) || typeof instance.pupPage.evaluate !== 'function') return;
+    postAuthProbeInFlight = true;
+    withTimeout(
+      instance.pupPage.evaluate(() => {
+        try {
+          const hasQr = Boolean(document.querySelector('[data-ref], canvas[aria-label*="QR" i], canvas[aria-label*="Scan" i]'));
+          if (hasQr) return { ready: false, chats: 0, hasQr: true };
+          const pane = Boolean(document.querySelector('#pane-side, [data-testid="chat-list"], div[aria-label][role="grid"]'));
+          let chatCount = 0;
+          try {
+            const waChatMod = typeof window.require === 'function' ? window.require('WAWebChatCollection') : null;
+            const waCols = typeof window.require === 'function' ? window.require('WAWebCollections') : null;
+            const chatCol = (waChatMod && waChatMod.ChatCollection) || (waCols && waCols.Chat) || (window.Store && window.Store.Chat) || null;
+            if (chatCol && typeof chatCol.getModelsArray === 'function') {
+              const arr = chatCol.getModelsArray();
+              chatCount = Array.isArray(arr) ? arr.length : 0;
+            }
+          } catch {}
+          return { ready: pane || chatCount > 0, chats: chatCount, hasQr: false };
+        } catch {
+          return { ready: false, chats: 0, hasQr: false };
+        }
+      }),
+      2000,
+      'postAuthReadyProbe',
+    )
+      .then(async (res) => {
+        if (finalizedReady || rt.instance !== instance || rt.isReady || rt.intentionalLogout) return;
+        if (!res || res.hasQr) {
+          postAuthProbeHits = 0;
+          return;
+        }
+        if (res.ready) {
+          postAuthProbeHits += 1;
+          const fastPromote = res.chats > 0 && rt.hasAuthenticated && elapsedMs >= 8000;
+          if (postAuthProbeHits >= 2 || fastPromote) {
+            console.log(`[BOOT][${sessionId}] UI WhatsApp Web sudah aktif (${res.chats} chat). Mempromosikan sesi ke ready...`);
+            await inspectAndRepairPage(instance, 3500).catch(() => {});
+            finalizeSessionReady('fast-probe');
+          }
+        } else {
+          postAuthProbeHits = 0;
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        postAuthProbeInFlight = false;
+      });
+  }, 2500);
+  if (typeof postAuthReadyProbe.unref === 'function') postAuthReadyProbe.unref();
+
+  instance.on('ready', () => {
+    finalizeSessionReady('event');
   });
 
   instance.on('auth_failure', async (msg) => {
     if (rt.instance !== instance) return;
+    clearInterval(bootMonitorTimer);
+    clearInterval(postAuthReadyProbe);
     releaseInitSlot(sessionId);
     const reasonText = String(msg || 'Autentikasi gagal');
     console.error(`[${sessionId}] Autentikasi WhatsApp gagal:`, reasonText);
@@ -4039,6 +4136,8 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
 
   instance.on('disconnected', async (reason) => {
     if (rt.instance !== instance) return;
+    clearInterval(bootMonitorTimer);
+    clearInterval(postAuthReadyProbe);
     const reasonText = String(reason || 'Terputus');
     const isLogout = /LOGOUT/i.test(reasonText);
     const wasIntentional = rt.intentionalLogout;
@@ -4097,12 +4196,57 @@ async function runInitializeSessionClient(sessionId, { forceRestart = false } = 
   });
 
   instance.on('message_create', async (msg) => {
-    if (sessionId !== activeSessionId || rt.instance !== instance || !rt.isReady || !msg) return;
+    if (rt.instance !== instance || !msg) return;
     try {
+      const rawFrom = String(msg.from || '');
+      const rawTo = String(msg.to || '');
+      const rawRemote = String((msg.id && msg.id.remote) || '');
+      const msgType = String(msg.type || 'chat');
+      const d = msg._data || {};
+      const isStatusEvent = Boolean(
+        msg.isStatus || d.isStatus || d.isStatusV3 ||
+          rawFrom === 'status@broadcast' || rawTo === 'status@broadcast' || rawRemote === 'status@broadcast',
+      );
+      if (isStatusEvent && msgType !== 'revoked' && msgType !== 'protocol' && msgType !== 'e2e_notification') {
+        const authorRaw = String(msg.author || (rawFrom !== 'status@broadcast' ? rawFrom : '') || '').trim();
+        const idRaw = String((msg.id && msg.id._serialized) || '');
+        if (authorRaw && authorRaw !== 'status@broadcast' && idRaw) {
+          const rawTs = Number(msg.timestamp || Math.floor(Date.now() / 1000));
+          const ts = rawTs > 1e12 ? Math.floor(rawTs / 1000) : rawTs;
+          const phoneDigits = authorRaw.endsWith('@c.us') ? authorRaw.split('@')[0].replace(/[^0-9]/g, '') : '';
+          const hasMedia = Boolean(msg.hasMedia || msgType === 'image' || msgType === 'video');
+          const rawBg = msg.backgroundColor !== undefined ? msg.backgroundColor : d.backgroundColor;
+          const bgHex =
+            typeof rawBg === 'number'
+              ? `#${(rawBg & 0xffffff).toString(16).padStart(6, '0')}`
+              : typeof rawBg === 'string' && /^#[0-9a-fA-F]{6}$/.test(rawBg)
+                ? rawBg
+                : '#075e54';
+          recordLiveStory(sessionId, {
+            authorId: authorRaw,
+            name: phoneDigits ? `+${phoneDigits}` : 'Kontak',
+            phoneDigits,
+            item: {
+              id: idRaw,
+              type: msgType,
+              body: hasMedia ? '' : (typeof msg.body === 'string' ? msg.body.slice(0, 600) : ''),
+              caption: typeof (msg.caption || d.caption) === 'string' ? String(msg.caption || d.caption).slice(0, 400) : '',
+              backgroundColor: bgHex,
+              timestamp: ts,
+              isFromMe: Boolean(msg.fromMe),
+              hasMedia,
+              viewed: Boolean(msg.viewed),
+              mimetype: typeof d.mimetype === 'string' ? d.mimetype : '',
+              thumbnail: null,
+            },
+          });
+        }
+        return;
+      }
+      if (sessionId !== activeSessionId || !rt.isReady) return;
       const chatId = msg.fromMe
         ? String(msg.to || (msg.id && msg.id.remote) || '')
         : String(msg.from || (msg.id && msg.id.remote) || '');
-      const msgType = String(msg.type || 'chat');
       if (!chatId || !isInboxChatId(chatId) || IGNORED_INBOX_MSG_TYPES.has(msgType)) return;
 
       // Hindari membanjiri thread Puppeteer saat pemindaian nomor atau kirim massal aktif
@@ -8083,11 +8227,18 @@ io.on('connection', (socket) => {
 
   socket.on('inbox_get_chats', async () => {
     if (!client || !isClientReady || typeof client.getChats !== 'function') {
+      const rtActive = sessionRuntimes.get(activeSessionId);
+      const isStillSyncing = Boolean(
+        rtActive && (rtActive.isInitializing || rtActive.hasAuthenticated) && !rtActive.qrCodeUrl,
+      );
       socket.emit('inbox_chats', {
         chats: [],
         autoRetry: true,
-        recovering: true,
-        error: 'Klien WhatsApp belum siap. Sistem akan mencoba memuat ulang otomatis...',
+        recovering: !isStillSyncing,
+        syncing: isStillSyncing,
+        error: isStillSyncing
+          ? 'Menyinkronkan sesi WhatsApp tersimpan...'
+          : 'Klien WhatsApp belum siap. Sistem akan mencoba memuat ulang otomatis...',
       });
       return;
     }
@@ -8124,6 +8275,25 @@ io.on('connection', (socket) => {
           message,
         });
       });
+      try {
+        const cachedGroups = allChats
+          .filter((c) => Boolean(c.isGroup || (c.id && String(c.id._serialized || '').endsWith('@g.us'))))
+          .map((c) => {
+            const pList = (c.groupMetadata && Array.isArray(c.groupMetadata.participants))
+              ? c.groupMetadata.participants
+              : (Array.isArray(c.participants) ? c.participants : []);
+            return {
+              id: String((c.id && c.id._serialized) || ''),
+              name: String(c.name || 'Grup Tanpa Nama').trim() || 'Grup Tanpa Nama',
+              participantCount: pList.length,
+            };
+          })
+          .filter((g) => g.id.endsWith('@g.us'))
+          .sort((a, b) => a.name.localeCompare(b.name, 'id', { sensitivity: 'base' }));
+        if (cachedGroups.length > 0) {
+          sessionGroupsCache.set(activeSessionId, { list: cachedGroups, expiresAt: Date.now() + GROUPS_CACHE_TTL_MS });
+        }
+      } catch {}
       const filtered = allChats
         .filter((c) => hasRealChatActivity(c))
         .sort((a, b) => {
@@ -8888,30 +9058,124 @@ io.on('connection', (socket) => {
     return d.length >= 7 && d.length <= 16 ? d : '';
   };
 
-  socket.on('wizard_get_groups', async () => {
+  socket.on('wizard_get_groups', async (payload = {}) => {
     const targetSid = activeSessionId;
-    if (!client || !isClientReady || typeof client.getChats !== 'function') {
+    if (!client || !isClientReady) {
       socket.emit('wizard_groups', { sessionId: targetSid, groups: [], error: 'Klien WhatsApp belum siap.' });
       return;
     }
+    const forceRefresh = Boolean(payload && payload.force);
+    const cachedGroups = sessionGroupsCache.get(targetSid);
+    if (!forceRefresh && cachedGroups && cachedGroups.expiresAt > Date.now() && cachedGroups.list.length > 0) {
+      socket.emit('wizard_groups', { sessionId: targetSid, groups: cachedGroups.list, cached: true });
+      return;
+    }
     try {
-      const chats = await withTimeout(client.getChats(), 20000, 'wizard.getChats');
-      const groups = chats
-        .filter((c) => Boolean(c.isGroup || (c.id && String(c.id._serialized || '').endsWith('@g.us'))))
-        .map((c) => {
-          const pList = (c.groupMetadata && Array.isArray(c.groupMetadata.participants))
-            ? c.groupMetadata.participants
-            : (Array.isArray(c.participants) ? c.participants : []);
-          return {
-            id: String((c.id && c.id._serialized) || ''),
-            name: String(c.name || 'Grup Tanpa Nama').trim() || 'Grup Tanpa Nama',
-            participantCount: pList.length,
-          };
-        })
-        .filter((g) => g.id.endsWith('@g.us'))
-        .sort((a, b) => a.name.localeCompare(b.name, 'id', { sensitivity: 'base' }));
+      let groups = [];
+      if (client.pupPage && !isPupPageDetached(client) && typeof client.pupPage.evaluate === 'function') {
+        const fast = await withTimeout(
+          client.pupPage.evaluate(() => {
+            const safeReq = (m) => {
+              try { return typeof window.require === 'function' ? (window.require(m) || null) : null; } catch { return null; }
+            };
+            const toArr = (col) => {
+              if (!col || typeof col !== 'object') return [];
+              if (Array.isArray(col)) return col;
+              if (typeof col.getModelsArray === 'function') {
+                try { const r = col.getModelsArray(); return Array.isArray(r) ? r : []; } catch { return []; }
+              }
+              if (Array.isArray(col.models)) return col.models;
+              if (Array.isArray(col._models)) return col._models;
+              return [];
+            };
+            const getIdStr = (val) => {
+              if (!val) return '';
+              if (typeof val === 'string') return val;
+              if (typeof val === 'object') {
+                if (typeof val._serialized === 'string' && val._serialized) return val._serialized;
+                if (typeof val.user === 'string' && typeof val.server === 'string') return `${val.user}@${val.server}`;
+              }
+              return '';
+            };
+            const waChatMod = safeReq('WAWebChatCollection');
+            const waCols = safeReq('WAWebCollections');
+            let chatColl = (waChatMod && waChatMod.ChatCollection) || (waCols && waCols.Chat) || (window.Store && window.Store.Chat) || null;
+            let models = toArr(chatColl);
+            if (models.length === 0 && Array.isArray(window.webpackChunkwhatsapp_web_client)) {
+              try {
+                window.webpackChunkwhatsapp_web_client.push([
+                  [`__wantap_grp_scan_${Date.now()}`],
+                  {},
+                  (wpReq) => {
+                    if (!wpReq || !wpReq.c) return;
+                    for (const mod of Object.values(wpReq.c)) {
+                      const exp = mod && mod.exports;
+                      if (!exp || typeof exp !== 'object') continue;
+                      const candidate = exp.ChatCollection || exp.Chat;
+                      if (candidate && typeof candidate.getModelsArray === 'function') {
+                        const arr = toArr(candidate);
+                        if (arr.length > models.length) {
+                          chatColl = candidate;
+                          models = arr;
+                        }
+                      }
+                    }
+                  },
+                ]);
+              } catch {}
+            }
+            const out = [];
+            const seen = new Set();
+            for (const ch of models) {
+              const id = getIdStr(ch.id || ch.__x_id);
+              if (!id || seen.has(id)) continue;
+              const isGroup = Boolean(ch.isGroup || ch.__x_isGroup || id.endsWith('@g.us'));
+              if (!isGroup || !id.endsWith('@g.us')) continue;
+              seen.add(id);
+              const contact = ch.contact || null;
+              const rawName = String(
+                ch.name || ch.formattedTitle || ch.__x_name || (contact && (contact.name || contact.formattedName)) || 'Grup Tanpa Nama',
+              ).trim();
+              const gm = ch.groupMetadata || ch.__x_groupMetadata || null;
+              const parts = (gm && gm.participants) || ch.participants;
+              const partArr = Array.isArray(parts) ? parts : toArr(parts);
+              out.push({ id, name: rawName || 'Grup Tanpa Nama', participantCount: partArr.length });
+            }
+            return out;
+          }),
+          5000,
+          'wizard.fastGroups',
+        ).catch(() => null);
+        if (Array.isArray(fast) && fast.length > 0) {
+          groups = fast.sort((a, b) => a.name.localeCompare(b.name, 'id', { sensitivity: 'base' }));
+        }
+      }
+      if (groups.length === 0) {
+        const chats = await fetchChatsSafely(12000, 'wizard.getChats');
+        groups = chats
+          .filter((c) => Boolean(c.isGroup || (c.id && String(c.id._serialized || '').endsWith('@g.us'))))
+          .map((c) => {
+            const pList = (c.groupMetadata && Array.isArray(c.groupMetadata.participants))
+              ? c.groupMetadata.participants
+              : (Array.isArray(c.participants) ? c.participants : []);
+            return {
+              id: String((c.id && c.id._serialized) || ''),
+              name: String(c.name || 'Grup Tanpa Nama').trim() || 'Grup Tanpa Nama',
+              participantCount: pList.length,
+            };
+          })
+          .filter((g) => g.id.endsWith('@g.us'))
+          .sort((a, b) => a.name.localeCompare(b.name, 'id', { sensitivity: 'base' }));
+      }
+      if (groups.length > 0) {
+        sessionGroupsCache.set(targetSid, { list: groups, expiresAt: Date.now() + GROUPS_CACHE_TTL_MS });
+      }
       socket.emit('wizard_groups', { sessionId: targetSid, groups });
     } catch (err) {
+      if (cachedGroups && cachedGroups.list.length > 0) {
+        socket.emit('wizard_groups', { sessionId: targetSid, groups: cachedGroups.list, stale: true });
+        return;
+      }
       socket.emit('wizard_groups', { sessionId: targetSid, groups: [], error: `Gagal memuat daftar grup: ${err && err.message ? err.message : err}` });
     }
   });
@@ -9088,6 +9352,7 @@ io.on('connection', (socket) => {
           results.push({ number: label, status: 'success', message: 'Berhasil masuk ke grup baru.' });
         }
       }
+      sessionGroupsCache.delete(targetSid);
       socket.emit('wizard_group_result', {
         sessionId: targetSid,
         ok: Boolean(groupId) || results.some((r) => r.status === 'success'),
@@ -9172,6 +9437,7 @@ io.on('connection', (socket) => {
               };
               const toArr = (col) => {
                 if (!col || typeof col !== 'object') return [];
+                if (Array.isArray(col)) return col;
                 if (typeof col.getModelsArray === 'function') {
                   try {
                     const r = col.getModelsArray();
@@ -9182,6 +9448,9 @@ io.on('connection', (socket) => {
                 }
                 if (Array.isArray(col.models)) return col.models;
                 if (Array.isArray(col._models)) return col._models;
+                if (col.byId && typeof col.byId === 'object') {
+                  return Object.values(col.byId).filter((v) => Boolean(v && typeof v === 'object'));
+                }
                 return [];
               };
               const getIdStr = (val) => {
@@ -9305,7 +9574,8 @@ io.on('connection', (socket) => {
                 const safeCaption = typeof m.caption === 'string' ? m.caption.slice(0, 400) : '';
                 const isFromMe = Boolean(idObj.fromMe || m.fromMe);
                 const viewed = Boolean(m.viewed || m.isViewed || (parentUnread === false && !isFromMe));
-                const ts = Number(m.t || m.timestamp || m.__x_t || 0);
+                const rawTs = Number(m.t || m.timestamp || m.__x_t || 0);
+                const ts = rawTs > 1e12 ? Math.floor(rawTs / 1000) : rawTs;
                 const mime = typeof m.mimetype === 'string' ? m.mimetype : '';
                 let inlineThumb = null;
                 if (hasMedia) {
@@ -9353,117 +9623,232 @@ io.on('connection', (socket) => {
               const maybePush = (c) => {
                 if (c && typeof c === 'object' && !statusCollections.includes(c)) statusCollections.push(c);
               };
+              const waStatusV3Mod = safeReq('WAWebStatusV3Collection');
+              const waStatusUtilsMod = safeReq('WAWebStatusUtils');
               maybePush(window.Store && window.Store.StatusV3);
               maybePush(window.Store && window.Store.Status);
               maybePush(waStatusMod && waStatusMod.StatusV3Collection);
               maybePush(waStatusMod && waStatusMod.StatusCollection);
+              maybePush(waStatusV3Mod && waStatusV3Mod.StatusV3Collection);
+              maybePush(waStatusV3Mod && waStatusV3Mod.StatusCollection);
+              maybePush(waStatusUtilsMod && waStatusUtilsMod.StatusV3Collection);
               maybePush(waCollections && waCollections.StatusV3);
               maybePush(waCollections && waCollections.Status);
 
-              if (statusCollections.length === 0) {
+              const scanStatusCollections = (scList) => {
+                for (const sc of scList) {
+                  const entries = toArr(sc);
+                  if (typeof sc.getMyStatus === 'function') {
+                    try {
+                      const mine = sc.getMyStatus();
+                      if (mine && !entries.includes(mine)) entries.unshift(mine);
+                    } catch {}
+                  }
+                  if (entries.length === 0) {
+                    for (const fnName of ['load', 'fetch', 'sync', 'getStatus', 'fetchStatus']) {
+                      if (typeof sc[fnName] === 'function') {
+                        try {
+                          const res = sc[fnName]();
+                          if (Array.isArray(res)) entries.push(...res);
+                          else entries.push(...toArr(sc));
+                          if (entries.length > 0) break;
+                        } catch {}
+                      }
+                    }
+                  }
+                  for (const entry of entries) {
+                    const authorRaw = getIdStr(entry.id || entry.__x_id || entry.author || entry.contact);
+                    if (!authorRaw || authorRaw === 'status@broadcast') continue;
+                    const parentUnread =
+                      typeof entry.unreadCount === 'number' ? entry.unreadCount > 0 : typeof entry.hasUnread === 'boolean' ? entry.hasUnread : undefined;
+                    const msgList = toArr(entry.msgs || entry.messages || entry.statusMessages || entry.__x_msgs);
+                    for (const m of msgList.slice(-25)) {
+                      upsertStoryMsg(authorRaw, m, entry.contact || entry.senderObj || null, parentUnread);
+                    }
+                    for (const sk of ['msg', 'latestStatus', '__x_latestStatus', 'lastMessage', 'lastReceivedKey']) {
+                      if (entry[sk] && typeof entry[sk] === 'object') {
+                        upsertStoryMsg(authorRaw, entry[sk], entry.contact || entry.senderObj || null, parentUnread);
+                      }
+                    }
+                  }
+                }
+              };
+
+              scanStatusCollections(statusCollections);
+
+              if (grouped.size === 0) {
+                const extraColls = [];
+                const maybePushExtra = (c) => {
+                  if (c && typeof c === 'object' && !statusCollections.includes(c) && !extraColls.includes(c)) extraColls.push(c);
+                };
                 try {
                   const wpChunk = window.webpackChunkwhatsapp_web_client;
                   if (Array.isArray(wpChunk)) {
-                    const scanId = `__wantap_status_scan_${Date.now()}`;
                     wpChunk.push([
-                      [scanId],
+                      [`__wantap_status_scan_${Date.now()}`],
                       {},
                       (wpReq) => {
                         if (!wpReq || !wpReq.c) return;
                         for (const mod of Object.values(wpReq.c)) {
                           const exp = mod && mod.exports;
                           if (!exp || typeof exp !== 'object') continue;
-                          if (exp.StatusV3Collection) maybePush(exp.StatusV3Collection);
-                          if (exp.StatusCollection) maybePush(exp.StatusCollection);
-                          for (const val of Object.values(exp)) {
-                            if (val && typeof val === 'object' && typeof val.getMyStatus === 'function' && typeof val.getModelsArray === 'function') {
-                              maybePush(val);
+                          if (exp.StatusV3Collection) maybePushExtra(exp.StatusV3Collection);
+                          if (exp.StatusCollection) maybePushExtra(exp.StatusCollection);
+                          if (exp.StatusV4Collection) maybePushExtra(exp.StatusV4Collection);
+                          for (const [k, val] of Object.entries(exp)) {
+                            if (val && typeof val === 'object') {
+                              if (
+                                (typeof val.getMyStatus === 'function' && typeof val.getModelsArray === 'function') ||
+                                (/status.*collection/i.test(k) && typeof val.getModelsArray === 'function')
+                              ) {
+                                maybePushExtra(val);
+                              }
                             }
                           }
                         }
                       },
                     ]);
                   }
-                } catch {
-                  // ignore
+                } catch {}
+                if (extraColls.length > 0) {
+                  statusCollections.push(...extraColls);
+                  scanStatusCollections(extraColls);
                 }
               }
 
-              for (const sc of statusCollections) {
-                const entries = toArr(sc);
-                if (typeof sc.getMyStatus === 'function') {
-                  try {
-                    const mine = sc.getMyStatus();
-                    if (mine && !entries.includes(mine)) entries.unshift(mine);
-                  } catch {
-                    // ignore
-                  }
-                }
-                if (entries.length === 0) {
+              if (grouped.size === 0 && statusCollections.length > 0) {
+                for (const sc of statusCollections.slice(0, 4)) {
                   for (const fnName of ['load', 'fetch', 'sync']) {
                     if (typeof sc[fnName] === 'function') {
                       try {
-                        await Promise.race([Promise.resolve(sc[fnName]()), new Promise((r) => setTimeout(r, 1800))]);
-                        entries.push(...toArr(sc));
-                        if (entries.length > 0) break;
-                      } catch {
-                        // ignore
-                      }
+                        await Promise.race([Promise.resolve(sc[fnName]()), new Promise((r) => setTimeout(r, 1500))]);
+                        scanStatusCollections([sc]);
+                        if (grouped.size > 0) break;
+                      } catch {}
                     }
                   }
-                }
-                for (const entry of entries) {
-                  const authorRaw = getIdStr(entry.id || entry.__x_id || entry.author);
-                  if (!authorRaw || authorRaw === 'status@broadcast') continue;
-                  const parentUnread =
-                    typeof entry.unreadCount === 'number' ? entry.unreadCount > 0 : typeof entry.hasUnread === 'boolean' ? entry.hasUnread : undefined;
-                  const msgList = toArr(entry.msgs || entry.messages || entry.__x_msgs);
-                  for (const m of msgList.slice(-20)) {
-                    upsertStoryMsg(authorRaw, m, entry.contact || entry.senderObj || null, parentUnread);
-                  }
+                  if (grouped.size > 0) break;
                 }
               }
+              const layerACount = grouped.size;
 
               const chatColl =
                 (waChatMod && waChatMod.ChatCollection) ||
                 (waCollections && waCollections.Chat) ||
                 (window.Store && window.Store.Chat) ||
                 null;
+              const statusChats = [];
               if (chatColl && typeof chatColl.get === 'function') {
                 try {
-                  const statusChat = chatColl.get('status@broadcast');
-                  if (statusChat) {
-                    let msgList = toArr(statusChat.msgs || statusChat.messages);
-                    if (msgList.length === 0 && typeof statusChat.loadEarlierMsgs === 'function') {
-                      try {
-                        await Promise.race([Promise.resolve(statusChat.loadEarlierMsgs()), new Promise((r) => setTimeout(r, 1800))]);
-                        msgList = toArr(statusChat.msgs || statusChat.messages);
-                      } catch {
-                        // ignore
-                      }
-                    }
-                    for (const m of msgList.slice(-120)) {
-                      const authorRaw = getIdStr(m.author || m.__x_author || m.from || (m.senderObj && m.senderObj.id));
-                      upsertStoryMsg(authorRaw, m, m.senderObj || null);
-                    }
-                  }
-                } catch {
-                  // ignore
+                  const direct = chatColl.get('status@broadcast');
+                  if (direct) statusChats.push(direct);
+                } catch {}
+              }
+              if (statusChats.length === 0 && chatColl) {
+                for (const ch of toArr(chatColl)) {
+                  const cid = getIdStr(ch.id || ch.__x_id);
+                  if (cid === 'status@broadcast' || Boolean(ch.isStatus)) statusChats.push(ch);
                 }
               }
+              for (const statusChat of statusChats) {
+                try {
+                  let msgList = toArr(statusChat.msgs || statusChat.messages);
+                  if (msgList.length === 0 && typeof statusChat.loadEarlierMsgs === 'function') {
+                    try {
+                      await Promise.race([Promise.resolve(statusChat.loadEarlierMsgs()), new Promise((r) => setTimeout(r, 1600))]);
+                      msgList = toArr(statusChat.msgs || statusChat.messages);
+                    } catch {}
+                  }
+                  for (const m of msgList.slice(-150)) {
+                    const authorRaw = getIdStr(m.author || m.__x_author || m.from || (m.senderObj && m.senderObj.id));
+                    upsertStoryMsg(authorRaw, m, m.senderObj || null);
+                  }
+                } catch {}
+              }
+              const layerBCount = grouped.size - layerACount;
 
-              if (grouped.size === 0) {
-                const msgColl =
-                  (waMsgMod && waMsgMod.MsgCollection) ||
-                  (waCollections && waCollections.Msg) ||
-                  (window.Store && window.Store.Msg) ||
-                  null;
-                for (const m of toArr(msgColl)) {
-                  const remoteStr = getIdStr((m.id && typeof m.id === 'object' ? m.id.remote : null) || m.to);
-                  if (!m.isStatus && !m.isStatusV3 && remoteStr !== 'status@broadcast') continue;
-                  const authorRaw = getIdStr(m.author || m.__x_author || (m.senderObj && m.senderObj.id) || m.from);
-                  upsertStoryMsg(authorRaw, m, m.senderObj || null);
-                }
+              const msgColl =
+                (waMsgMod && waMsgMod.MsgCollection) ||
+                (waCollections && waCollections.Msg) ||
+                (window.Store && window.Store.Msg) ||
+                null;
+              const allMsgs = toArr(msgColl);
+              for (const m of allMsgs) {
+                const idRaw = getIdStr(m.id || m.__x_id);
+                const remoteStr = getIdStr((m.id && typeof m.id === 'object' ? m.id.remote : null) || m.to);
+                const fromStr = getIdStr(m.from);
+                const isStatusMsg = Boolean(
+                  m.isStatus || m.isStatusV3 || remoteStr === 'status@broadcast' || fromStr === 'status@broadcast' || idRaw.includes('status@broadcast'),
+                );
+                if (!isStatusMsg) continue;
+                const authorRaw = getIdStr(m.author || m.__x_author || (m.senderObj && m.senderObj.id) || (fromStr !== 'status@broadcast' ? fromStr : ''));
+                upsertStoryMsg(authorRaw, m, m.senderObj || null);
+              }
+              const layerCCount = grouped.size - layerACount - layerBCount;
+
+              let layerDCount = 0;
+              if (grouped.size === 0 && typeof indexedDB !== 'undefined' && typeof indexedDB.open === 'function') {
+                try {
+                  const beforeD = grouped.size;
+                  await Promise.race([
+                    new Promise((resolve) => {
+                      let settled = false;
+                      const done = () => { if (!settled) { settled = true; resolve(); } };
+                      const req = indexedDB.open('model-storage');
+                      req.onerror = done;
+                      req.onblocked = done;
+                      req.onsuccess = () => {
+                        try {
+                          const db = req.result;
+                          const storeNames = Array.from(db.objectStoreNames || []).filter((n) => /(msg|message|status)/i.test(n)).slice(0, 3);
+                          if (!storeNames.length) { db.close(); done(); return; }
+                          const cutoffSec = Math.floor(Date.now() / 1000) - 48 * 3600;
+                          let remaining = storeNames.length;
+                          const finishOne = () => {
+                            remaining -= 1;
+                            if (remaining <= 0) { try { db.close(); } catch {} done(); }
+                          };
+                          for (const sn of storeNames) {
+                            try {
+                              const tx = db.transaction(sn, 'readonly');
+                              const store = tx.objectStore(sn);
+                              let scanned = 0;
+                              const cursorReq = store.openCursor(null, 'prev');
+                              cursorReq.onerror = finishOne;
+                              cursorReq.onsuccess = () => {
+                                const cursor = cursorReq.result;
+                                if (!cursor || scanned >= 800) { finishOne(); return; }
+                                scanned += 1;
+                                const val = cursor.value;
+                                if (val && typeof val === 'object') {
+                                  const idStr = getIdStr(val.id);
+                                  const fromStr = getIdStr(val.from);
+                                  const toStr = getIdStr(val.to);
+                                  const rawT = Number(val.t || val.timestamp || 0);
+                                  const tSec = rawT > 1e12 ? Math.floor(rawT / 1000) : rawT;
+                                  const isSt = Boolean(
+                                    sn.toLowerCase().includes('status') ||
+                                      val.isStatus || val.isStatusV3 ||
+                                      idStr.includes('status@broadcast') ||
+                                      fromStr === 'status@broadcast' ||
+                                      toStr === 'status@broadcast',
+                                  );
+                                  if (isSt && (!tSec || tSec >= cutoffSec)) {
+                                    const authorRaw = getIdStr(val.author || (fromStr !== 'status@broadcast' ? fromStr : '') || val.sender);
+                                    if (authorRaw && authorRaw !== 'status@broadcast') upsertStoryMsg(authorRaw, val, null);
+                                  }
+                                }
+                                cursor.continue();
+                              };
+                            } catch { finishOne(); }
+                          }
+                        } catch { done(); }
+                      };
+                    }),
+                    new Promise((resolve) => setTimeout(resolve, 2600)),
+                  ]);
+                  layerDCount = grouped.size - beforeD;
+                } catch {}
               }
 
               const out = [];
@@ -9481,15 +9866,29 @@ io.on('connection', (socket) => {
                   items,
                 });
               }
-              return out;
+              return {
+                groups: out,
+                diag: {
+                  colls: statusCollections.length,
+                  layerA: layerACount,
+                  layerB: layerBCount,
+                  layerC: layerCCount,
+                  layerD: layerDCount,
+                  msgCollSize: allMsgs.length,
+                },
+              };
             }),
-            8000,
+            10000,
             'getStories',
           ).catch(() => null);
           if (evaluated === null) {
             evaluatedTimedOut = true;
           } else {
-            for (const g of evaluated) {
+            const diag = evaluated.diag || {};
+            console.log(
+              `[STORIES][${targetSid}] colls=${diag.colls} A=${diag.layerA} B=${diag.layerB} C=${diag.layerC} D=${diag.layerD} msgs=${diag.msgCollSize} total=${(evaluated.groups || []).length}`,
+            );
+            for (const g of evaluated.groups || []) {
               const picHit = rtSnap && rtSnap.profilePicCache && (rtSnap.profilePicCache.get(g.authorId) || (g.phoneDigits ? rtSnap.profilePicCache.get(`${g.phoneDigits}@c.us`) : null));
               const lidHit = !g.phoneDigits && g.authorId.endsWith('@lid') && lidPhoneCache.get(g.authorId) ? lidPhoneCache.get(g.authorId).digits : '';
               const resolvedDigits = g.phoneDigits || lidHit || '';
@@ -9505,11 +9904,32 @@ io.on('connection', (socket) => {
         if (evaluatedTimedOut && cached && cached.list.length > 0) {
           return { stories: cached.list, stale: true };
         }
+        const liveMap = sessionLiveStoriesMap.get(targetSid);
+        let layerECount = 0;
+        if (liveMap && liveMap.size > 0) {
+          const cutoffSec = Math.floor((Date.now() - LIVE_STORY_TTL_MS) / 1000);
+          for (const [k, entry] of liveMap.entries()) {
+            if (entry.item.timestamp > 0 && entry.item.timestamp < cutoffSec) { liveMap.delete(k); continue; }
+            layerECount += 1;
+            const resolvedDigits = entry.phoneDigits || (entry.authorId.endsWith('@lid') && lidPhoneCache.get(entry.authorId) ? lidPhoneCache.get(entry.authorId).digits : '');
+            const picHit = rtSnap && rtSnap.profilePicCache && (rtSnap.profilePicCache.get(entry.authorId) || (resolvedDigits ? rtSnap.profilePicCache.get(`${resolvedDigits}@c.us`) : null));
+            rawGroups.push({
+              authorId: entry.authorId,
+              name: pickBestStoryName(entry.authorId, resolvedDigits, entry.name),
+              phoneDigits: resolvedDigits,
+              profilePicUrl: (picHit && picHit.url) || null,
+              hasUnviewed: !entry.item.viewed && !entry.item.isFromMe,
+              latestTimestamp: entry.item.timestamp,
+              items: [entry.item],
+            });
+          }
+          if (layerECount > 0) console.log(`[STORIES][${targetSid}] LayerE(live)=${layerECount}`);
+        }
         if (rawGroups.length === 0 && client && typeof client.getChatById === 'function') {
           try {
             const statusChat = await withTimeout(client.getChatById('status@broadcast'), 5000, 'statusChat');
             if (statusChat && typeof statusChat.fetchMessages === 'function') {
-              const msgs = await withTimeout(statusChat.fetchMessages({ limit: 50 }), 6000, 'statusMessages');
+              const msgs = await withTimeout(statusChat.fetchMessages({ limit: 80 }), 6500, 'statusMessages');
               const map = new Map();
               for (const m of msgs) {
                 const authorId = String(m.author || m.from || '');
@@ -9530,7 +9950,8 @@ io.on('connection', (socket) => {
                   };
                   map.set(authorId, g);
                 }
-                const ts = Number(m.timestamp || 0);
+                const rawTs = Number(m.timestamp || 0);
+                const ts = rawTs > 1e12 ? Math.floor(rawTs / 1000) : rawTs;
                 const hasMedia = Boolean(m.hasMedia || m.type === 'image' || m.type === 'video');
                 g.items.push({
                   id: String((m.id && m.id._serialized) || ''),
