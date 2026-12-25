@@ -2014,7 +2014,7 @@ async function startServer() {
 
   function isBrowserAlreadyRunningError(err: unknown): boolean {
     const msg = err instanceof Error ? err.message : String(err ?? '');
-    return /already running for|use a different .?userDataDir|stop the running browser|user data directory is already in use|processsingleton|singletonlock/i.test(
+    return /already running for|use a different .?userDataDir|stop the running browser|user data directory is already in use|processsingleton|singletonlock|failed to launch.*singleton|lockfile/i.test(
       msg,
     );
   }
@@ -2054,23 +2054,39 @@ async function startServer() {
       ) {
         return 0;
       }
+      const rawBase = path.basename(resolvedProfile);
+      const safeProfileBase = /^session-wantap-session-[a-z0-9_-]+$/i.test(rawBase) ? rawBase.toLowerCase() : '';
 
       if (process.platform === 'win32') {
         const psScript = [
           '$target = $env:WANTAP_PROFILE_DIR',
+          '$base = $env:WANTAP_PROFILE_BASE',
+          '$selfPid = [int]$env:WANTAP_SELF_PID',
           'if (-not $target) { exit 0 }',
           '$targetNorm = $target.ToLowerInvariant().Replace("/", "\\")',
+          '$baseToken = if ($base) { $base.ToLowerInvariant() } else { "" }',
           'Get-CimInstance Win32_Process | Where-Object {',
-          '  $_.Name -match "^(chrome|chromium|msedge)(\\.exe)?$" -and $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Replace("/", "\\").Contains($targetNorm)',
+          '  $_.ProcessId -ne $selfPid -and $_.Name -match "^(chrome|chromium|msedge|chrome-headless-shell)(\\.exe)?$" -and $_.CommandLine -and (',
+          '    $_.CommandLine.ToLowerInvariant().Replace("/", "\\").Contains($targetNorm) -or',
+          '    ($baseToken -and $_.CommandLine.ToLowerInvariant().Contains($baseToken))',
+          '  )',
           '} | ForEach-Object {',
-          '  try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output $_.ProcessId } catch {}',
+          '  $procId = [int]$_.ProcessId',
+          '  try { & taskkill /PID $procId /T /F *> $null } catch {}',
+          '  try { Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue } catch {}',
+          '  Write-Output $procId',
           '}',
         ].join('\n');
         const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
           encoding: 'utf8',
-          timeout: 8000,
+          timeout: 12000,
           stdio: ['ignore', 'pipe', 'ignore'],
-          env: { ...process.env, WANTAP_PROFILE_DIR: resolvedProfile },
+          env: {
+            ...process.env,
+            WANTAP_PROFILE_DIR: resolvedProfile,
+            WANTAP_PROFILE_BASE: safeProfileBase,
+            WANTAP_SELF_PID: String(process.pid),
+          },
         }).trim();
         if (out) {
           killedCount = out.split(/\r?\n/).filter((l) => /^\d+$/.test(l.trim())).length;
@@ -2093,8 +2109,11 @@ async function startServer() {
           const isBrowser =
             argsLower.includes('chrome') ||
             argsLower.includes('chromium') ||
-            argsLower.includes('msedge');
-          if (!isBrowser || !argsLower.includes(targetLower)) continue;
+            argsLower.includes('msedge') ||
+            argsLower.includes('chrome-headless-shell');
+          const matchesProfile =
+            argsLower.includes(targetLower) || (safeProfileBase.length > 0 && argsLower.includes(safeProfileBase));
+          if (!isBrowser || !matchesProfile) continue;
           try {
             process.kill(pid, 'SIGKILL');
             killedCount += 1;
@@ -2119,12 +2138,12 @@ async function startServer() {
     if (forceKillOrphans) {
       killed = killOrphanedBrowsersForProfile(profileDir);
       if (killed > 0) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 650));
+        await new Promise<void>((resolve) => setTimeout(resolve, 1100));
       }
     }
     cleanStaleBrowserLocks(sessionId);
     if (killed > 0) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 250));
+      await new Promise<void>((resolve) => setTimeout(resolve, 350));
       cleanStaleBrowserLocks(sessionId);
     }
     return killed;
@@ -5462,14 +5481,14 @@ async function startServer() {
           });
         }
         // Jangan hapus folder sesi karena hanya terkunci oleh proses Chrome lama
-        if (rt.consecutiveInitFailures <= 6 && !rt.intentionalLogout) {
-          scheduleSessionReconnect(sessionId, 1600);
+        if (rt.consecutiveInitFailures <= 8 && !rt.intentionalLogout) {
+          scheduleSessionReconnect(sessionId, 2400);
         }
         return;
       }
 
       const shouldAutoClean = isWaitingTimeoutError(initError) || isTransientPuppeteerError(initError);
-      const shouldAutoResetSession = shouldAutoClean && rt.consecutiveInitFailures >= 2;
+      const shouldAutoResetSession = shouldAutoClean && !isProfileLockedErr && rt.consecutiveInitFailures >= 2;
 
       if (shouldAutoResetSession) {
         await new Promise((r) => setTimeout(r, 600));
@@ -8221,6 +8240,8 @@ async function startServer() {
   });
 
   const GITHUB_REPO_URL = 'https://github.com/donny2806/Whatsapp-tool.git';
+  const GITHUB_ALLOWED_ARCHIVE_HOSTS = new Set(['github.com', 'codeload.github.com']);
+  const GITHUB_ARCHIVE_MAX_BYTES = 100 * 1024 * 1024;
   const GIT_UPDATE_PROTECTED_NAMES = new Set([
     '.git',
     '.env',
@@ -8234,17 +8255,47 @@ async function startServer() {
     'dist',
   ]);
 
+  function canRunBinary(bin: string, args: string[] = ['--version']): boolean {
+    try {
+      execFileSync(bin, args, { stdio: 'ignore', timeout: 5000 });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function resolveGitBinary(): string | null {
+    if (canRunBinary('git', ['--version'])) return 'git';
+    const candidates: string[] =
+      process.platform === 'win32'
+        ? [
+            'C:\\Program Files\\Git\\cmd\\git.exe',
+            'C:\\Program Files\\Git\\bin\\git.exe',
+            'C:\\Program Files (x86)\\Git\\cmd\\git.exe',
+            process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Git', 'cmd', 'git.exe') : '',
+            process.env.USERPROFILE ? path.join(process.env.USERPROFILE, 'scoop', 'apps', 'git', 'current', 'cmd', 'git.exe') : '',
+          ]
+        : ['/opt/homebrew/bin/git', '/usr/local/bin/git', '/usr/bin/git'];
+    for (const candidate of candidates) {
+      if (candidate && fs.existsSync(candidate) && canRunBinary(candidate, ['--version'])) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
   function copyUpdatedRepoFiles(srcDir: string, destDir: string, relBase = ''): number {
     let copied = 0;
+    const resolvedDestRoot = path.resolve(destDir);
     const entries = fs.readdirSync(srcDir, { withFileTypes: true });
     for (const entry of entries) {
       const name = entry.name;
-      if (GIT_UPDATE_PROTECTED_NAMES.has(name) && !relBase) continue;
+      if (!relBase && (GIT_UPDATE_PROTECTED_NAMES.has(name) || name.startsWith('.env'))) continue;
       if (name === '.git' || name === 'node_modules' || name === '.wwebjs_auth' || name === '.wwebjs_cache') continue;
       const srcPath = path.join(srcDir, name);
-      const destPath = path.join(destDir, name);
+      const destPath = path.resolve(destDir, name);
       const rel = relBase ? `${relBase}/${name}` : name;
-      if (!destPath.startsWith(path.resolve(destDir) + path.sep)) continue;
+      if (!destPath.startsWith(resolvedDestRoot + path.sep)) continue;
       if (entry.isDirectory()) {
         fs.mkdirSync(destPath, { recursive: true });
         copied += copyUpdatedRepoFiles(srcPath, destPath, rel);
@@ -8261,6 +8312,61 @@ async function startServer() {
       }
     }
     return copied;
+  }
+
+  async function downloadGithubArchiveFile(initialUrl: string, destFile: string): Promise<void> {
+    let currentUrl = initialUrl;
+    for (let redirects = 0; redirects < 6; redirects += 1) {
+      const parsed = new URL(currentUrl);
+      if (parsed.protocol !== 'https:' || !GITHUB_ALLOWED_ARCHIVE_HOSTS.has(parsed.hostname.toLowerCase())) {
+        throw new Error(`URL unduhan tidak diizinkan: ${parsed.origin}`);
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 90000);
+      let resp: Response;
+      try {
+        resp = await fetch(currentUrl, {
+          redirect: 'manual',
+          signal: controller.signal,
+          headers: { 'User-Agent': 'WANTAP-Updater/1.0' },
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (resp.status >= 300 && resp.status < 400) {
+        const location = resp.headers.get('location');
+        if (!location) throw new Error(`Redirect tanpa lokasi dari ${parsed.hostname}`);
+        currentUrl = new URL(location, currentUrl).toString();
+        continue;
+      }
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status} saat mengunduh arsip dari GitHub.`);
+      }
+      const contentLen = Number(resp.headers.get('content-length') || 0);
+      if (contentLen > GITHUB_ARCHIVE_MAX_BYTES) {
+        throw new Error('Ukuran arsip GitHub melebihi batas aman (100 MB).');
+      }
+      const buf = Buffer.from(await resp.arrayBuffer());
+      if (buf.length > GITHUB_ARCHIVE_MAX_BYTES) {
+        throw new Error('Ukuran arsip GitHub melebihi batas aman (100 MB).');
+      }
+      fs.writeFileSync(destFile, buf);
+      return;
+    }
+    throw new Error('Terlalu banyak redirect saat mengunduh arsip GitHub.');
+  }
+
+  function findExtractedRepoRoot(extractDir: string): string {
+    const resolvedExtract = path.resolve(extractDir);
+    if (fs.existsSync(path.join(resolvedExtract, 'package.json'))) return resolvedExtract;
+    const entries = fs.readdirSync(resolvedExtract, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const candidate = path.resolve(resolvedExtract, entry.name);
+      if (!candidate.startsWith(resolvedExtract + path.sep)) continue;
+      if (fs.existsSync(path.join(candidate, 'package.json'))) return candidate;
+    }
+    throw new Error('Isi arsip GitHub tidak valid (package.json tidak ditemukan).');
   }
 
   app.post('/api/system/git-update', (req, res) => {
@@ -8284,7 +8390,7 @@ async function startServer() {
     npmUpdateState.running = true;
     npmUpdateState.task = 'git_update';
     npmUpdateState.status = 'running';
-    npmUpdateState.message = 'Mengunduh pembaruan terbaru dari GitHub...';
+    npmUpdateState.message = 'Memeriksa Git & mengunduh pembaruan terbaru dari GitHub...';
     npmUpdateState.output = `$ git update -> ${GITHUB_REPO_URL}\n`;
     npmUpdateState.startedAt = Date.now();
     npmUpdateState.finishedAt = null;
@@ -8322,13 +8428,18 @@ async function startServer() {
       });
     };
 
-    const runGitCmd = (cwd: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> =>
+    const runToolCmd = (
+      bin: string,
+      cwd: string,
+      args: string[],
+      extraEnv: Record<string, string> = {},
+    ): Promise<{ code: number; stdout: string; stderr: string }> =>
       new Promise((resolve, reject) => {
         try {
-          const child = spawn('git', args, {
+          const child = spawn(bin, args, {
             cwd,
             shell: false,
-            env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+            env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...extraEnv },
             stdio: ['ignore', 'pipe', 'pipe'],
           });
           activeChild = child;
@@ -8346,7 +8457,10 @@ async function startServer() {
             appendNpmOutput(text);
             emitNpmUpdateStatus();
           });
-          child.on('error', (err: Error) => reject(err));
+          child.on('error', (err: Error) => {
+            activeChild = null;
+            reject(err);
+          });
           child.on('close', (code: number | null) => {
             activeChild = null;
             resolve({ code: code ?? 1, stdout, stderr });
@@ -8356,10 +8470,211 @@ async function startServer() {
         }
       });
 
+    const installGitForCurrentOs = async (): Promise<string | null> => {
+      const platform = process.platform;
+      appendNpmOutput(`[INFO] Git belum terdeteksi di sistem (${platform}). Mencoba memasang Git otomatis...\n`);
+      emitNpmUpdateStatus();
+
+      try {
+        if (platform === 'win32') {
+          if (canRunBinary('winget', ['--version'])) {
+            appendNpmOutput('[INFO] Menjalankan instalasi Git via winget...\n');
+            await runToolCmd('winget', __dirname, [
+              'install',
+              '--id',
+              'Git.Git',
+              '-e',
+              '--source',
+              'winget',
+              '--accept-package-agreements',
+              '--accept-source-agreements',
+              '--silent',
+            ]).catch(() => ({ code: 1, stdout: '', stderr: '' }));
+            const found = resolveGitBinary();
+            if (found) return found;
+          }
+          if (canRunBinary('choco', ['--version'])) {
+            appendNpmOutput('[INFO] Menjalankan instalasi Git via Chocolatey...\n');
+            await runToolCmd('choco', __dirname, ['install', 'git', '-y']).catch(() => ({ code: 1, stdout: '', stderr: '' }));
+            const found = resolveGitBinary();
+            if (found) return found;
+          }
+          if (canRunBinary('scoop', ['--version'])) {
+            appendNpmOutput('[INFO] Menjalankan instalasi Git via Scoop...\n');
+            await runToolCmd('scoop', __dirname, ['install', 'git']).catch(() => ({ code: 1, stdout: '', stderr: '' }));
+            const found = resolveGitBinary();
+            if (found) return found;
+          }
+          return null;
+        }
+
+        if (platform === 'darwin') {
+          const brewCandidates = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew', 'brew'];
+          const brewBin = brewCandidates.find((b) => (b.startsWith('/') ? fs.existsSync(b) && canRunBinary(b) : canRunBinary(b)));
+          if (brewBin) {
+            appendNpmOutput('[INFO] Menjalankan instalasi Git via Homebrew...\n');
+            await runToolCmd(brewBin, __dirname, ['install', 'git'], { HOMEBREW_NO_AUTO_UPDATE: '1' }).catch(() => ({
+              code: 1,
+              stdout: '',
+              stderr: '',
+            }));
+            return resolveGitBinary();
+          }
+          return null;
+        }
+
+        if (platform === 'linux') {
+          const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+          const canSudo = !isRoot && canRunBinary('sudo', ['-n', 'true']);
+          if (!isRoot && !canSudo) {
+            appendNpmOutput('[INFO] Hak akses root/sudo tanpa password tidak tersedia untuk memasang Git.\n');
+            return null;
+          }
+          const runPkg = (cmd: string, args: string[], env: Record<string, string> = {}) =>
+            isRoot ? runToolCmd(cmd, __dirname, args, env) : runToolCmd('sudo', __dirname, ['-n', cmd, ...args], env);
+
+          if (canRunBinary('apt-get', ['--version'])) {
+            appendNpmOutput('[INFO] Menjalankan instalasi Git via apt-get...\n');
+            await runPkg('apt-get', ['update'], { DEBIAN_FRONTEND: 'noninteractive' }).catch(() => ({ code: 1, stdout: '', stderr: '' }));
+            await runPkg('apt-get', ['install', '-y', 'git'], { DEBIAN_FRONTEND: 'noninteractive' }).catch(() => ({
+              code: 1,
+              stdout: '',
+              stderr: '',
+            }));
+          } else if (canRunBinary('dnf', ['--version'])) {
+            appendNpmOutput('[INFO] Menjalankan instalasi Git via dnf...\n');
+            await runPkg('dnf', ['install', '-y', 'git']).catch(() => ({ code: 1, stdout: '', stderr: '' }));
+          } else if (canRunBinary('yum', ['--version'])) {
+            appendNpmOutput('[INFO] Menjalankan instalasi Git via yum...\n');
+            await runPkg('yum', ['install', '-y', 'git']).catch(() => ({ code: 1, stdout: '', stderr: '' }));
+          } else if (canRunBinary('apk', ['--version'])) {
+            appendNpmOutput('[INFO] Menjalankan instalasi Git via apk...\n');
+            await runPkg('apk', ['add', '--no-cache', 'git']).catch(() => ({ code: 1, stdout: '', stderr: '' }));
+          } else if (canRunBinary('pacman', ['--version'])) {
+            appendNpmOutput('[INFO] Menjalankan instalasi Git via pacman...\n');
+            await runPkg('pacman', ['-Sy', '--noconfirm', 'git']).catch(() => ({ code: 1, stdout: '', stderr: '' }));
+          } else if (canRunBinary('zypper', ['--version'])) {
+            appendNpmOutput('[INFO] Menjalankan instalasi Git via zypper...\n');
+            await runPkg('zypper', ['--non-interactive', 'install', 'git']).catch(() => ({ code: 1, stdout: '', stderr: '' }));
+          }
+          return resolveGitBinary();
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        appendNpmOutput(`[INFO] Instalasi Git otomatis belum berhasil: ${msg}\n`);
+      }
+      return null;
+    };
+
+    const downloadAndApplyGithubArchive = async (tempDir: string): Promise<{ copied: number; branch: string }> => {
+      const extractDir = path.join(tempDir, 'extracted');
+      fs.mkdirSync(extractDir, { recursive: true });
+      const branches = ['main', 'master'];
+      let lastErr: Error | null = null;
+
+      for (const branch of branches) {
+        const zipUrl = `https://codeload.github.com/donny2806/Whatsapp-tool/zip/refs/heads/${branch}`;
+        const zipFile = path.join(tempDir, `update-${branch}.zip`);
+        try {
+          appendNpmOutput(`[INFO] Mengunduh arsip HTTPS GitHub (branch: ${branch})...\n`);
+          emitNpmUpdateStatus();
+          await downloadGithubArchiveFile(zipUrl, zipFile);
+
+          let extracted = false;
+          if (process.platform === 'win32') {
+            const psExtract = await runToolCmd(
+              'powershell',
+              tempDir,
+              [
+                '-NoProfile',
+                '-NonInteractive',
+                '-Command',
+                'Expand-Archive -LiteralPath $env:WANTAP_ZIP -DestinationPath $env:WANTAP_DEST -Force',
+              ],
+              { WANTAP_ZIP: zipFile, WANTAP_DEST: extractDir },
+            ).catch(() => ({ code: 1, stdout: '', stderr: '' }));
+            extracted = psExtract.code === 0;
+          } else {
+            if (canRunBinary('python3', ['--version'])) {
+              const pyScript = [
+                'import os, sys, zipfile',
+                'zp, dest = sys.argv[1], os.path.realpath(sys.argv[2])',
+                'with zipfile.ZipFile(zp, "r") as z:',
+                '  for m in z.infolist():',
+                '    target = os.path.realpath(os.path.join(dest, m.filename))',
+                '    if not (target == dest or target.startswith(dest + os.sep)):',
+                '      raise RuntimeError("Zip path escape blocked: " + m.filename)',
+                '    if m.is_dir():',
+                '      os.makedirs(target, exist_ok=True)',
+                '    elif (m.external_attr >> 28) != 0xA:',
+                '      os.makedirs(os.path.dirname(target), exist_ok=True)',
+                '      with z.open(m) as src, open(target, "wb") as out:',
+                '        out.write(src.read())',
+              ].join('\n');
+              const pyRes = await runToolCmd('python3', tempDir, ['-c', pyScript, zipFile, extractDir]).catch(() => ({
+                code: 1,
+                stdout: '',
+                stderr: '',
+              }));
+              extracted = pyRes.code === 0;
+            }
+            if (!extracted && canRunBinary('unzip', ['-v'])) {
+              const unzipRes = await runToolCmd('unzip', tempDir, ['-oq', zipFile, '-d', extractDir]).catch(() => ({
+                code: 1,
+                stdout: '',
+                stderr: '',
+              }));
+              extracted = unzipRes.code === 0;
+            }
+            if (!extracted) {
+              const tarUrl = `https://codeload.github.com/donny2806/Whatsapp-tool/tar.gz/refs/heads/${branch}`;
+              const tarFile = path.join(tempDir, `update-${branch}.tar.gz`);
+              await downloadGithubArchiveFile(tarUrl, tarFile);
+              const tarRes = await runToolCmd('tar', tempDir, ['-xzf', tarFile, '-C', extractDir]).catch(() => ({
+                code: 1,
+                stdout: '',
+                stderr: '',
+              }));
+              extracted = tarRes.code === 0;
+            }
+          }
+
+          if (!extracted) {
+            throw new Error('Tidak ada utilitas ekstraksi arsip (Expand-Archive/python3/unzip/tar) yang berhasil.');
+          }
+          const repoRoot = findExtractedRepoRoot(extractDir);
+          const copied = copyUpdatedRepoFiles(repoRoot, __dirname);
+          return { copied, branch };
+        } catch (err) {
+          lastErr = err instanceof Error ? err : new Error(String(err));
+          appendNpmOutput(`[INFO] Percobaan branch "${branch}" belum berhasil: ${lastErr.message}\n`);
+        }
+      }
+      throw lastErr || new Error('Gagal mengunduh arsip dari GitHub.');
+    };
+
     (async () => {
       const hasGitDir = fs.existsSync(path.join(__dirname, '.git'));
       const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wantap-git-'));
       try {
+        let gitBin = resolveGitBinary();
+        if (!gitBin) {
+          gitBin = await installGitForCurrentOs();
+          if (gitBin) {
+            appendNpmOutput(`[OK] Git berhasil terpasang otomatis (${gitBin}).\n`);
+            emitNpmUpdateStatus();
+          } else {
+            appendNpmOutput('[INFO] Git tidak dapat dipasang otomatis. Beralih ke unduhan arsip HTTPS langsung dari GitHub...\n');
+            emitNpmUpdateStatus();
+            const { copied, branch } = await downloadAndApplyGithubArchive(tempDir);
+            appendNpmOutput(`\n[OK] ${copied} file proyek berhasil diperbarui dari arsip GitHub (${branch}). Data sesi & .env tetap aman.\n`);
+            finalize('done', 0, `Berhasil memperbarui ${copied} file dari GitHub (${branch}) tanpa perlu Git.`);
+            return;
+          }
+        }
+
+        const runGitCmd = (cwd: string, args: string[]) => runToolCmd(gitBin!, cwd, args);
+
         if (hasGitDir) {
           appendNpmOutput('[INFO] Repositori Git terdeteksi. Memeriksa pembaruan terbaru...\n');
           emitNpmUpdateStatus();
@@ -8370,9 +8685,15 @@ async function startServer() {
             await runGitCmd(__dirname, ['remote', 'set-url', 'origin', GITHUB_REPO_URL]);
           }
 
-          const fetchRes = await runGitCmd(__dirname, ['fetch', 'origin', '--prune']);
+          const fetchRes = await runGitCmd(__dirname, ['fetch', 'origin', '--prune']).catch((err: unknown) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            return { code: 1, stdout: '', stderr: msg };
+          });
           if (fetchRes.code !== 0) {
-            finalize('error', fetchRes.code, 'Gagal menghubungi repository GitHub (pastikan git & internet aktif).');
+            appendNpmOutput('\n[INFO] git fetch gagal. Mencoba fallback arsip HTTPS GitHub...\n');
+            const { copied, branch } = await downloadAndApplyGithubArchive(tempDir);
+            appendNpmOutput(`\n[OK] ${copied} file proyek berhasil diperbarui dari arsip GitHub (${branch}).\n`);
+            finalize('done', 0, `Berhasil memperbarui ${copied} file dari GitHub (${branch}).`);
             return;
           }
 
@@ -8388,13 +8709,15 @@ async function startServer() {
             appendNpmOutput('\n[INFO] Ada perubahan lokal. Mencoba unduh bersih tanpa menyentuh file sesi/.env...\n');
             const cloneRes = await runGitCmd(tempDir, ['clone', '--depth', '1', GITHUB_REPO_URL, 'repo']);
             if (cloneRes.code !== 0) {
-              finalize('error', cloneRes.code, 'Gagal menarik update terbaru dari GitHub.');
+              const { copied, branch } = await downloadAndApplyGithubArchive(tempDir);
+              appendNpmOutput(`\n[OK] ${copied} file terbaru berhasil disalin dari arsip GitHub (${branch}).\n`);
+              finalize('done', 0, `Berhasil memperbarui ${copied} file dari GitHub (${branch}).`);
               return;
             }
             const copied = copyUpdatedRepoFiles(path.join(tempDir, 'repo'), __dirname);
             appendNpmOutput(`\n[OK] ${copied} file terbaru berhasil disalin (file sesi & .env tetap aman).\n`);
           }
-          const logRes = await runGitCmd(__dirname, ['log', '-1', '--oneline']);
+          const logRes = await runGitCmd(__dirname, ['log', '-1', '--oneline']).catch(() => ({ code: 1, stdout: '', stderr: '' }));
           const latestCommit = logRes.stdout.trim();
           finalize(
             'done',
@@ -8408,9 +8731,15 @@ async function startServer() {
 
         appendNpmOutput('[INFO] Folder bukan repositori .git. Mengunduh versi terbaru dari GitHub ke folder sementara...\n');
         emitNpmUpdateStatus();
-        const cloneRes = await runGitCmd(tempDir, ['clone', '--depth', '1', GITHUB_REPO_URL, 'repo']);
+        const cloneRes = await runGitCmd(tempDir, ['clone', '--depth', '1', GITHUB_REPO_URL, 'repo']).catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          return { code: 1, stdout: '', stderr: msg };
+        });
         if (cloneRes.code !== 0) {
-          finalize('error', cloneRes.code, 'Gagal mengunduh versi terbaru dari GitHub (pastikan git & koneksi internet aktif).');
+          appendNpmOutput('\n[INFO] git clone gagal. Mencoba fallback arsip HTTPS GitHub...\n');
+          const { copied, branch } = await downloadAndApplyGithubArchive(tempDir);
+          appendNpmOutput(`\n[OK] ${copied} file proyek berhasil diperbarui dari arsip GitHub (${branch}).\n`);
+          finalize('done', 0, `Berhasil memperbarui ${copied} file dari GitHub (${branch}).`);
           return;
         }
         const repoDir = path.join(tempDir, 'repo');
