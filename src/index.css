@@ -357,8 +357,8 @@ html.theme-light header.sticky {
   border-bottom-color: rgba(0, 0, 0, 0.08) !important;
 }
 html.theme-light header.sticky > div:first-child {
-  background-color: rgba(246, 246, 248, 0.85) !important;
-  border-bottom-color: rgba(0, 0, 0, 0.06) !important;
+  background-color: rgba(4, 14, 11, 0.96) !important;
+  border-bottom-color: rgba(16, 185, 129, 0.25) !important;
 }
 
 html.theme-light .matrix-panel {

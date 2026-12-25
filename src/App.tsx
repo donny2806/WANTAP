@@ -4773,15 +4773,34 @@ export default function App() {
         {/* Top Bar (Desktop 3-zone + Mobile WANTAP Dropdown) */}
         {/* Top Header with Dedicated Centered Brand Bar */}
         <header className="sticky top-0 z-30 border-b border-[#184a27] bg-[#040c06]/95 backdrop-blur">
-          {/* Dedicated Centered Brand Banner Header Bar */}
-          <div className="border-b border-[#143d20]/80 bg-[#051214] px-3 py-1.5 text-center">
-            <div className="mx-auto flex max-w-[1440px] items-center justify-center gap-2.5">
-              <img
-                src="/og-wantap.jpg"
-                alt="WANTAP — WhatsApp Web Tool by Donny"
-                referrerPolicy="no-referrer"
-                className="h-11 sm:h-14 w-auto max-w-[340px] sm:max-w-[420px] rounded-md object-contain shadow-[0_0_20px_rgba(16,185,129,0.22)] select-none"
-              />
+          {/* Dedicated Centered Brand Logo & Wordmark Header Bar */}
+          <div className="border-b border-[#143d20]/80 bg-[#040e0b] px-4 py-2 sm:py-2.5 text-center">
+            <div className="mx-auto flex max-w-[1440px] items-center justify-center gap-2.5 sm:gap-3">
+              <svg
+                viewBox="0 0 48 48"
+                className="h-8 w-8 sm:h-10 sm:w-10 shrink-0 drop-shadow-[0_0_12px_rgba(0,255,102,0.5)]"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M24 5C13.507 5 5 13.059 5 23c0 3.74 1.21 7.213 3.278 10.09L6 43l10.22-2.203A19.6 19.6 0 0 0 24 41c10.493 0 19-8.059 19-18S34.493 5 24 5Z"
+                  stroke="#00ff66"
+                  strokeWidth="3.6"
+                  strokeLinejoin="round"
+                  fill="#062216"
+                />
+                <path
+                  d="m15.5 23.5 5.8 5.8 11.7-11.8"
+                  stroke="#00ff66"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <h1 className="select-none font-sans text-2xl sm:text-3xl font-black tracking-[0.14em] leading-none">
+                <span className="text-white">WAN</span>
+                <span className="text-[#00ff66] drop-shadow-[0_0_14px_rgba(0,255,102,0.45)]">TAP</span>
+              </h1>
               {activePage === 'inbox' && totalUnreadInbox > 0 && (
                 <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#00a884] px-1.5 text-[11px] font-bold text-[#111b21] tabular-nums">
                   {totalUnreadInbox}
