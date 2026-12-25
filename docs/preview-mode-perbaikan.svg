@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#04100d"/>
+      <stop offset="100%" stop-color="#061913"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#00d964"/>
+      <stop offset="100%" stop-color="#00a884"/>
+    </linearGradient>
+    <linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#00ff66" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#00ff66" stop-opacity="0"/>
+    </linearGradient>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    </style>
+  </defs>
+  <rect width="1200" height="660" rx="18" fill="url(#bg)"/>
+  <rect x="16" y="16" width="1168" height="628" rx="14" fill="#07130f" stroke="#184a27" stroke-width="1.5"/>
+
+  <rect x="16" y="16" width="1168" height="44" rx="14" fill="#040c09"/>
+  <rect x="16" y="44" width="1168" height="16" fill="#040c09"/>
+  <circle cx="44" cy="38" r="6" fill="#ff5f57"/>
+  <circle cx="64" cy="38" r="6" fill="#febc2e"/>
+  <circle cx="84" cy="38" r="6" fill="#28c840"/>
+  <text x="600" y="43" fill="#86efac" font-size="13" font-weight="600" text-anchor="middle">WANTAP — Kode Perbaikan, Monitoring Hardware &amp; Update Versi dari Frontend</text>
+
+  <!-- Nav -->
+  <rect x="40" y="76" width="1120" height="48" rx="10" fill="#05110c" stroke="#184a27"/>
+  <text x="119" y="105" fill="#86efac" font-size="13" font-weight="600" text-anchor="middle">Semua Alat</text>
+  <text x="256" y="105" fill="#86efac" font-size="13" font-weight="600" text-anchor="middle">Chat Wizard</text>
+  <text x="394" y="105" fill="#86efac" font-size="13" font-weight="600" text-anchor="middle">Pesan Masuk</text>
+  <text x="530" y="105" fill="#86efac" font-size="13" font-weight="600" text-anchor="middle">Multi Sesi</text>
+  <rect x="604" y="84" width="144" height="32" rx="7" fill="url(#accent)"/>
+  <text x="676" y="105" fill="#031207" font-size="13" font-weight="700" text-anchor="middle">Kode Perbaikan</text>
+
+  <!-- Action Toolbar -->
+  <rect x="40" y="142" width="268" height="48" rx="9" fill="url(#accent)"/>
+  <text x="174" y="171" fill="#031207" font-size="14" font-weight="800" text-anchor="middle">Update Versi (GitHub 1-Klik)</text>
+  <rect x="324" y="142" width="268" height="48" rx="9" fill="#0d281a" stroke="#00d964"/>
+  <text x="458" y="171" fill="#6ee7b7" font-size="14" font-weight="700" text-anchor="middle">Update NPM</text>
+  <rect x="608" y="142" width="268" height="48" rx="9" fill="#0d281a" stroke="#10b981"/>
+  <text x="742" y="171" fill="#d1fae5" font-size="14" font-weight="700" text-anchor="middle">npm run build</text>
+  <rect x="892" y="142" width="268" height="48" rx="9" fill="#0d241b" stroke="#38bdf8"/>
+  <text x="1026" y="171" fill="#7dd3fc" font-size="14" font-weight="700" text-anchor="middle">Auto-Heal Server</text>
+
+  <!-- 2x2 Charts -->
+  <rect x="40" y="210" width="548" height="148" rx="11" fill="#0b1e17" stroke="#1e5c31"/>
+  <text x="64" y="238" fill="#ecfdf5" font-size="14" font-weight="700">CPU %</text>
+  <text x="564" y="238" fill="#00ff66" font-size="14" font-weight="800" text-anchor="end">24%</text>
+  <path d="M64,334 L124,316 L184,322 L244,296 L304,310 L364,288 L424,306 L484,292 L564,302 L564,338 L64,338 Z" fill="url(#chartFill)"/>
+  <polyline points="64,334 124,316 184,322 244,296 304,310 364,288 424,306 484,292 564,302" fill="none" stroke="#00ff66" stroke-width="2.5"/>
+
+  <rect x="612" y="210" width="548" height="148" rx="11" fill="#0b1e17" stroke="#1e5c31"/>
+  <text x="636" y="238" fill="#ecfdf5" font-size="14" font-weight="700">Memory (RAM)</text>
+  <text x="1136" y="238" fill="#38bdf8" font-size="14" font-weight="800" text-anchor="end">3.8 / 16 GB</text>
+  <path d="M636,318 L736,312 L836,304 L936,308 L1036,296 L1136,294 L1136,338 L636,338 Z" fill="#38bdf8" fill-opacity="0.18"/>
+  <polyline points="636,318 736,312 836,304 936,308 1036,296 1136,294" fill="none" stroke="#38bdf8" stroke-width="2.5"/>
+
+  <rect x="40" y="374" width="548" height="130" rx="11" fill="#0b1e17" stroke="#1e5c31"/>
+  <text x="64" y="402" fill="#ecfdf5" font-size="14" font-weight="700">VGA / GPU &amp; Jaringan Lokal (RX/TX)</text>
+  <text x="564" y="402" fill="#6ee7b7" font-size="13" font-weight="700" text-anchor="end">TX 1.2 MB/s • RX 4.6 MB/s</text>
+  <polyline points="64,480 144,462 224,470 304,442 384,458 464,436 564,450" fill="none" stroke="#34d399" stroke-width="2.5"/>
+
+  <rect x="612" y="374" width="548" height="130" rx="11" fill="#0b1e17" stroke="#1e5c31"/>
+  <text x="636" y="402" fill="#ecfdf5" font-size="14" font-weight="700">Bandwidth Internet (Sesi 1 - 6)</text>
+  <text x="1136" y="402" fill="#fbbf24" font-size="13" font-weight="700" text-anchor="end">88.7 MB Total</text>
+  <rect x="636" y="424" width="320" height="14" rx="7" fill="#00d964"/>
+  <text x="970" y="436" fill="#d1fae5" font-size="11.5">Sesi 1 (48.2 MB)</text>
+  <rect x="636" y="448" width="180" height="14" rx="7" fill="#38bdf8"/>
+  <text x="830" y="460" fill="#d1fae5" font-size="11.5">Sesi 3 (22.0 MB)</text>
+  <rect x="636" y="472" width="145" height="14" rx="7" fill="#fbbf24"/>
+  <text x="795" y="484" fill="#d1fae5" font-size="11.5">Sesi 2 (18.5 MB)</text>
+
+  <!-- Console -->
+  <rect x="40" y="520" width="1120" height="104" rx="11" fill="#040d09" stroke="#1e5c31"/>
+  <text x="64" y="546" fill="#00ff66" font-size="12.5" font-weight="700">Console Auto-Heal &amp; Update Versi</text>
+  <text x="64" y="570" fill="#a7f3d0" font-size="12">[OK] Auto-Heal: Detached Frame dipulihkan otomatis tanpa menghapus sesi tersimpan.</text>
+  <text x="64" y="590" fill="#a7f3d0" font-size="12">[OK] Update Versi: Git terdeteksi (auto-install tersedia untuk Windows / Linux / macOS) — sinkron dengan donny2806/Whatsapp-tool.</text>
+  <text x="64" y="610" fill="#6ee7b7" font-size="12">[OK] npm run build selesai tanpa error.</text>
+</svg>

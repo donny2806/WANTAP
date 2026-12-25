@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 580" width="1200" height="580">
+  <defs>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    </style>
+  </defs>
+  <rect width="1200" height="580" rx="18" fill="#05110e"/>
+  <rect x="16" y="16" width="1168" height="548" rx="14" fill="#081512" stroke="#184a27" stroke-width="1.5"/>
+
+  <text x="600" y="56" fill="#ecfdf5" font-size="20" font-weight="800" text-anchor="middle">Fitur UI — Mode Gelap / Terang macOS &amp; Kustomisasi Spektrum Warna</text>
+  <text x="600" y="80" fill="#6ee7b7" font-size="13" text-anchor="middle">Ubah warna Kotak, Button, Background, dan Font secara bebas tanpa kehilangan tampilan macOS yang rapi</text>
+
+  <!-- Left: Dark Mode Preview -->
+  <rect x="44" y="108" width="380" height="420" rx="14" fill="#07130f" stroke="#00d964" stroke-width="1.5"/>
+  <circle cx="72" cy="134" r="6" fill="#ff5f57"/>
+  <circle cx="92" cy="134" r="6" fill="#febc2e"/>
+  <circle cx="112" cy="134" r="6" fill="#28c840"/>
+  <text x="234" y="139" fill="#d1fae5" font-size="13" font-weight="700" text-anchor="middle">Mode Gelap (macOS Dark)</text>
+  <rect x="66" y="162" width="336" height="120" rx="10" fill="#0d2219" stroke="#1e5c31"/>
+  <text x="86" y="194" fill="#ecfdf5" font-size="14" font-weight="700">Kartu Dashboard</text>
+  <text x="86" y="218" fill="#86efac" font-size="12">Tampilan kontras tinggi nyaman di malam hari.</text>
+  <rect x="86" y="236" width="132" height="32" rx="7" fill="#00d964"/>
+  <text x="152" y="257" fill="#031207" font-size="12" font-weight="700" text-anchor="middle">Tombol Utama</text>
+  <rect x="66" y="302" width="336" height="198" rx="10" fill="#111b21" stroke="#2a3942"/>
+  <text x="86" y="334" fill="#e9edef" font-size="13.5" font-weight="600">WhatsApp Web (Pesan Masuk)</text>
+  <rect x="86" y="352" width="210" height="38" rx="8" fill="#202c33"/>
+  <text x="100" y="376" fill="#d1d7db" font-size="12">Pesan masuk tampil natural</text>
+  <rect x="174" y="404" width="210" height="38" rx="8" fill="#005c4b"/>
+  <text x="188" y="428" fill="#ecfdf5" font-size="12">Pesan keluar dengan centang biru</text>
+  <rect x="86" y="456" width="130" height="28" rx="14" fill="#0a332c"/>
+  <text x="151" y="474" fill="#00a884" font-size="11.5" font-weight="700" text-anchor="middle">Maximize (Hijau)</text>
+
+  <!-- Center: UI Customizer Panel -->
+  <rect x="444" y="108" width="312" height="420" rx="14" fill="#0b1f19" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="600" y="144" fill="#ecfdf5" font-size="16" font-weight="800" text-anchor="middle">Panel Pengaturan UI</text>
+  <rect x="470" y="164" width="260" height="44" rx="9" fill="#05130e" stroke="#1e5c31"/>
+  <text x="488" y="191" fill="#d1fae5" font-size="13" font-weight="600">Mode Gelap / Terang</text>
+  <rect x="668" y="175" width="44" height="22" rx="11" fill="#00d964"/>
+  <circle cx="700" cy="186" r="8" fill="#ffffff"/>
+
+  <defs>
+    <linearGradient id="spec" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ef4444"/>
+      <stop offset="25%" stop-color="#f59e0b"/>
+      <stop offset="50%" stop-color="#10b981"/>
+      <stop offset="75%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+  </defs>
+  <text x="470" y="242" fill="#a7f3d0" font-size="12.5" font-weight="600">Warna Kotak (Card)</text>
+  <rect x="470" y="252" width="260" height="20" rx="6" fill="url(#spec)"/>
+
+  <text x="470" y="302" fill="#a7f3d0" font-size="12.5" font-weight="600">Warna Button (Aksen)</text>
+  <rect x="470" y="312" width="260" height="20" rx="6" fill="url(#spec)"/>
+
+  <text x="470" y="362" fill="#a7f3d0" font-size="12.5" font-weight="600">Warna Background</text>
+  <rect x="470" y="372" width="260" height="20" rx="6" fill="url(#spec)"/>
+
+  <text x="470" y="422" fill="#a7f3d0" font-size="12.5" font-weight="600">Warna Font / Tulisan</text>
+  <rect x="470" y="432" width="260" height="20" rx="6" fill="url(#spec)"/>
+
+  <rect x="470" y="472" width="260" height="36" rx="8" fill="#18222a" stroke="#475569"/>
+  <text x="600" y="495" fill="#e2e8f0" font-size="12.5" font-weight="600" text-anchor="middle">Reset ke Default</text>
+
+  <!-- Right: Light Mode Preview -->
+  <rect x="776" y="108" width="380" height="420" rx="14" fill="#eef2f6" stroke="#cbd5e1" stroke-width="1.5"/>
+  <circle cx="804" cy="134" r="6" fill="#ff5f57"/>
+  <circle cx="824" cy="134" r="6" fill="#febc2e"/>
+  <circle cx="844" cy="134" r="6" fill="#28c840"/>
+  <text x="966" y="139" fill="#0f172a" font-size="13" font-weight="700" text-anchor="middle">Mode Terang (macOS Light)</text>
+  <rect x="798" y="162" width="336" height="120" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="818" y="194" fill="#0f172a" font-size="14" font-weight="700">Kartu Dashboard</text>
+  <text x="818" y="218" fill="#475569" font-size="12">Tampilan bersih terang seperti macOS terbaru.</text>
+  <rect x="818" y="236" width="132" height="32" rx="7" fill="#00a884"/>
+  <text x="884" y="257" fill="#ffffff" font-size="12" font-weight="700" text-anchor="middle">Tombol Utama</text>
+  <rect x="798" y="302" width="336" height="198" rx="10" fill="#f0f2f5" stroke="#cbd5e1"/>
+  <text x="818" y="334" fill="#111b21" font-size="13.5" font-weight="600">WhatsApp Web (Light)</text>
+  <rect x="818" y="352" width="210" height="38" rx="8" fill="#ffffff"/>
+  <text x="832" y="376" fill="#111b21" font-size="12">Pesan masuk bersih &amp; tajam</text>
+  <rect x="906" y="404" width="210" height="38" rx="8" fill="#d9fdd3"/>
+  <text x="920" y="428" fill="#111b21" font-size="12">Pesan keluar bernuansa hijau lembut</text>
+  <rect x="818" y="456" width="144" height="28" rx="14" fill="#e2f7f1"/>
+  <text x="890" y="474" fill="#008069" font-size="11.5" font-weight="700" text-anchor="middle">Semua Warna Tersimpan</text>
+</svg>

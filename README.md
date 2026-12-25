@@ -1,121 +1,125 @@
 <div align="center">
 
-<img src="docs/banner.jpg" alt="WANTAP by Gemini, Google AI Studio X DNY" width="100%" />
+<img src="docs/banner.jpg" alt="WANTAP — WhatsApp Web Tool by Donny" width="100%" />
 
-# WANTAP — by Gemini, Google AI Studio X DNY
+# WANTAP — WhatsApp Web Tool by Donny
 
-**Suite Otomasi & Web Client WhatsApp: Generator Nomor, Pemeriksa Aktif/Profil Bisnis, Kirim Pesan Berjeda, WhatsApp Web Client Real-Time, UI Customizer, dan Multi Sesi (hingga 6 Akun) dengan Auto-Failover & Server Self-Healing.**
+**Suite Otomasi & Web Client WhatsApp Lengkap: Generator Nomor, Pemeriksa Nomor Aktif/Profil Bisnis, Chat Wizard (Kirim Pesan, Tambah ke Grup, Buat Grup Baru), WhatsApp Web Client Real-Time bergaya macOS, Multi Sesi (hingga 6 Akun) + Proxy, Kustomisasi UI Penuh, dan Mode Perbaikan dengan Auto-Heal & Update Versi 1-Klik.**
 
-![Node.js](https://img.shields.io/badge/Node.js-18%2B-00cc52?style=for-the-badge&logo=node.js&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-18%2B-00d964?style=for-the-badge&logo=node.js&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-React%2019-00a884?style=for-the-badge&logo=typescript&logoColor=white)
 ![Socket.IO](https://img.shields.io/badge/Socket.IO-4.8-184a27?style=for-the-badge&logo=socket.io&logoColor=white)
-![Cross-Platform](https://img.shields.io/badge/OS-Windows%20%7C%20Linux%20%7C%20macOS-040c06?style=for-the-badge)
+![PM2](https://img.shields.io/badge/PM2-Background%20Ready-2b037a?style=for-the-badge&logo=pm2&logoColor=white)
+![Cross-Platform](https://img.shields.io/badge/OS-Windows%20%7C%20Linux%20%7C%20Headless%20%7C%20macOS-051214?style=for-the-badge)
 
 </div>
 
-> **Gambar Repository / Social Share Card:** File `docs/banner.jpg` dan `public/og-wantap.jpg` sudah disiapkan bertuliskan **"WANTAP by Gemini, Google AI Studio X DNY"** serta tertanam di tag OpenGraph (`og:image` & `twitter:image`). Di GitHub, Anda juga dapat mengunggah `docs/banner.jpg` ke menu **Settings → General → Social preview** agar link repository GitHub tampil dengan gambar tersebut saat dibagikan.
+> **Tip GitHub Social Preview:** File `docs/banner.jpg` dan `public/og-wantap.jpg` sudah diperbarui dengan logo header **WANTAP** terbaru. Anda juga dapat mengunggah `docs/banner.jpg` ke menu **Settings → General → Social preview** di repository GitHub agar kartu link tampil dengan logo terbaru saat dibagikan.
 
 ---
 
-## 📜 Perubahan & Pembaruan Proyek (Changelog Terbaru)
+## 📜 Daftar Perubahan & Pembaruan Terbaru (Changelog)
 
-Berikut adalah ringkasan peningkatan dan perbaikan yang ditambahkan pada proyek **WANTAP**:
+Berikut rincian perubahan dan penyempurnaan terbaru pada **WANTAP**:
 
-1. **Multi Sesi (hingga 6 Akun) & Pemulihan Pasca-Sleep / Auto-Failover**
-   - Pemisahan tegas status `Terhubung` (`isReady`) dengan panel QR/kode tautan (tidak pernah tampil bersamaan).
-   - Watchdog mendeteksi ketika PC bangun dari mode *Sleep* (lonjakan waktu >25 detik), langsung memeriksa ulang sesi aktif, memicu pengalihan otomatis (*auto-failover*) ke **Sesi 2** / sesi cadangan yang siap selama pemeriksaan nomor berlangsung, serta memperpanjang batas tunggu failover hingga 10 menit.
-   - Tombol **Lanjutkan** (otomatis beralih ke sesi cadangan yang siap) dan **Berhenti** tetap aktif bahkan jika koneksi browser sempat terputus dan tersambung kembali.
-   - Perlindungan 35 detik untuk sesi yang sudah pernah tertaut agar tidak langsung tertimpa QR prematur.
-2. **Tautan QR Cepat & Pairing Kode Nomor HP Andal**
-   - Pemuatan QR cepat melalui ekstraksi DOM + blokir telemetri/font via CDP pada jaringan lambat, dengan indikator progres autentikasi langsung di tiap kartu Multi Sesi.
-   - Perbaikan tautan nomor HP (`setPairingType`), timer 5 menit + tombol **Segarkan Kode Nomor HP**, serta auto-repair dari watchdog.
-3. **Log Terminal Backend Lebih Rapi**
-   - Ketika QR tampil di frontend, terminal backend hanya mencatat `Kode QR success — sudah tampil di frontend.` (ASCII QR hanya menjadi fallback jika render gagal) dan `[SIGNAL]` hanya dicatat saat status koneksi berubah.
-4. **WhatsApp Web Client Optimal (`Pesan Masuk`)**
-   - Tampilan gelap menyerupai WhatsApp Web asli dengan balon chat mengambang (**Mulai Chat Baru**), **audiogram** pada pesan suara/audio, dan grid album media **2×2 (4 kotak)** dengan penanda sisa foto yang belum dibuka.
-5. **Pencarian Info Profil WhatsApp & WhatsApp Business**
-   - Mengambil nama akun, deskripsi kantor/bisnis, jam buka operasional, dan label bisnis. Jika nomor bukan WhatsApp Business, lencana *WhatsApp Business* otomatis ditampilkan tercoret (*strikethrough*).
-6. **Kustomisasi UI Penuh & Notifikasi Mengambang**
-   - Tombol **UI** di header memungkinkan pengaturan spektrum warna lengkap untuk **Warna Kotak**, **Warna Button**, **Warna Background**, dan **Warna Font / Tulisan**, plus mode Terang/Gelap.
-   - Notifikasi mengambang bergaya *toast* (hilang otomatis dalam 5 detik) dan tombol log notifikasi/error di header.
-7. **Manajemen Paket Server (`Kode Perbaikan`) & Script Klik Ganda Lintas-OS**
-   - Tombol **`Update NPM`** memperbarui seluruh paket utama, `whatsapp-web.js@latest`, `qrcode-terminal@latest`, serta `fixed-standalone/` (jika terpasang) **tanpa ada yang dikecualikan atau terhapus**, dilengkapi auto-fallback `--legacy-peer-deps` bila ada konflik `ERESOLVE`.
-   - Tersedia tombol langsung **`npm run setup && npm start`** dan **`npm install --no-save --legacy-peer-deps`** di halaman utama & **Kode Perbaikan**.
-   - Disertakan script klik ganda (**Windows CMD, PowerShell, Linux Terminal, dan macOS Terminal**) untuk instalasi paksa semua kebutuhan paket dan menjalankan server sekaligus membuka browser otomatis ke `http://localhost:3000`.
-8. **Pratinjau Tautan & Link Aktif WhatsApp Web (`Pesan Masuk`)**
-   - Memperbaiki masalah tautan yang hilang pada pratinjau chat terakhir (*last message preview*) akibat payload thumbnail base64 dari WhatsApp Web.
-   - Tautan HTTP/HTTPS di dalam pesan kini dapat diklik langsung dan menampilkan kartu **Rich Link Preview** autentik bergaya WhatsApp Web (gambar/thumbnail, nama situs, judul, deskripsi, dan URL) melalui endpoint `/api/link-preview` yang aman.
-9. **Pengaturan Proxy Multi Sesi (`SOCKS5`, `SOCKS4`, `HTTP`, `HTTPS`) + Lokasi IP & Bendera**
-   - Setiap slot sesi (`Sesi 1` s.d. `Sesi 6`) memiliki konfigurasi proxy mandiri lengkap dengan host, port, dan autentikasi opsional (*username/password*) serta opsi `Direct` (tanpa proxy).
-   - Tiap kartu sesi dan pemilih sesi kini menampilkan **ikon bendera negara**, **alamat IP keluar**, **kota/negara & ISP**, lencana status **`PROXY`** vs **`Direct`**, tombol **Cek IP** langsung melalui koneksi sesi/proxy aktif, dan penghitung trafik internet masing-masing sesi.
-10. **Monitoring Hardware & Bandwidth Internet Real-Time (`Kode Perbaikan`)**
-    - Panel pemantauan langsung (update setiap 2 detik) dengan grafik garis/area SVG untuk **CPU %**, **Memory (RAM)**, **VGA / GPU** (telemetry nyata OS/driver atau informasi adaptor & VRAM yang jujur bila OS tidak mengekspos persentase), dan **Jaringan Lokal (RX/TX + IP NIC)**.
-    - Pemantauan **Bandwidth Internet Seluruh Sesi** secara agregat maupun rincian per sesi (`Sesi 1`–`Sesi 6`) melalui Chrome DevTools Protocol (CDP) lengkap dengan grafik unduh/unggah dan bar penggunaan proporsional.
-11. **Script Klik 2× Buka Server & Browser Otomatis (`http://localhost:3000`)**
-    - Script `start-windows.bat`, `start-windows.ps1`, `start-linux.sh`, dan `start-mac.command` kini otomatis memeriksa apakah server sudah aktif dan **langsung membuka browser default ke `http://localhost:3000`** begitu server siap.
+1. **Header & Logo Baru**
+   - Header aplikasi (versi utama & `fixed-standalone/`) serta logo utama GitHub (`docs/banner.jpg` & `public/og-wantap.jpg`) diperbarui menggunakan desain banner **WANTAP** yang telah dipercantik dan dipertajam.
+2. **Penghapusan Opsi Story di Pesan Masuk**
+   - Fitur **Story / Status** pada WhatsApp Web Client di tab **Pesan Masuk** telah dihapus sepenuhnya (baik di antarmuka frontend maupun proses background server) agar tampilan lebih bersih, ringan, cepat, dan fokus pada percakapan, grup, kontak, serta panggilan.
+3. **Chat Wizard (3 Mode Lengkap) & Pesan Error Grup Lebih Jelas**
+   - Tab *Kirim Pesan* kini bernama **Chat Wizard** dengan 3 mode: **Kirim Pesan Berjeda**, **Tambah ke Grup yang Ada** (dengan daftar grup instan & kotak input nomor per baris), dan **Buat Grup Baru** (maks. 10 nomor per baris).
+   - Deteksi otomatis anggota yang sudah ada di grup: jika nomor sudah terdaftar, status ditampilkan amber **`Sudah di Grup`** dengan keterangan **`"Nomor ini sudah ada di grup."`**.
+   - Penanganan error `sendGroupInviteMessage is not a function` saat gagal menambahkan nomor tidak tersimpan ke grup kini diubah menjadi pesan yang jelas:
+     > **`"Tidak bisa menambahkan ke group, dikarenakan fungsi tambah group dari kontak tidak tersimpan di nonaktifkan"`**
+4. **Auto-Heal Per Sesi & Pemulihan Error `Detached Frame` / Pasca-Sleep**
+   - Lock pemulihan crash kini bersifat **per sesi** dengan batas waktu aman sehingga error *detached frame* hanya memulihkan sesi yang bermasalah tanpa memutus semua sesi lain atau menghapus data login tersimpan.
+   - Pemangkasan batas waktu tunggu sesi macet dan perbaikan sinkronisasi pasca-auth agar status *"Menyambungkan dan menyiapkan WA..."* tidak lagi menggantung tanpa akhir.
+   - Pembersihan otomatis profile lock browser saat komputer bangun dari mode *Sleep*.
+5. **WhatsApp Web Client (`Pesan Masuk`) Bergaya macOS & Deduplikasi Kontak LID**
+   - Tampilan gelap dan terang menyerupai jendela **macOS** terbaru dengan tombol **Maximize (hijau)**, daftar kontak & tambah kontak dari tombol balon chat baru, buat grup baru, pencarian nama kontak responsif, audiogram pesan suara, grid album media **2×2**, serta kartu **Rich Link Preview**.
+   - Perbaikan deduplikasi kontak ganda (`@lid` vs nomor telepon asli).
+   - Percepatan pemuatan foto dan video dengan cache LRU per sesi.
+6. **Pemeriksaan Nomor Lebih Aman & Log Terminal Sederhana**
+   - Jeda pemeriksaan per nomor diatur aman di rentang **1–2 detik**.
+   - Notifikasi nomor tidak ditemukan di terminal disederhanakan menjadi:
+     > `Nomor Tidak ada, keterangan : nomor tidak ditemukan, foto profil tidak ada.`
+7. **Mode Perbaikan, Tombol `npm run build`, Update Versi 1-Klik & Auto-Install Git**
+   - Penambahan tombol **`npm run build`**, **`Update NPM`**, dan **`Update Versi`** langsung di tab **Kode Perbaikan** yang menarik pembaruan terbaru dari `https://github.com/donny2806/Whatsapp-tool`.
+   - Jika Git belum tersedia di komputer (Windows, Linux, atau macOS), script otomatis mengunduh dan memasangnya.
+8. **Script Linux Headless Server & PM2 Background Service**
+   - Tersedia script khusus Linux server tanpa GUI (`./install-headless.sh` & `./start-headless.sh`).
+   - Tersedia script **`install-pm`** untuk menjalankan aplikasi otomatis di background menggunakan **PM2** di Linux Headless, Windows, dan macOS.
 
 ---
 
-## ⚡ Script Klik Ganda (Windows, Linux, macOS)
+## 📸 Tampilan Web Aplikasi (Satu per Satu)
 
-Cukup **klik ganda (2× klik)** script di root folder proyek sesuai sistem operasi Anda:
+### 1. Semua Alat — Generator Nomor & Pemeriksa Nomor WhatsApp
+<img src="docs/preview-semua-alat.svg" alt="Tampilan WANTAP Semua Alat" width="100%" />
 
-### 1. Force Install Semua Kebutuhan Paket (`npm install --force`)
-Menjalankan `npm install --force --legacy-peer-deps`, memasang `whatsapp-web.js` + `qrcode-terminal`, mendeteksi browser / mengunduh Chrome jika diperlukan, memasang dependensi `fixed-standalone`, dan menjalankan `npm run build`:
-
-| OS / Terminal | File Script | Cara Pakai |
-| :--- | :--- | :--- |
-| **Windows (CMD)** | `install-windows.bat` | Klik ganda file di File Explorer |
-| **Windows (PowerShell)** | `install-windows.ps1` | Klik kanan → *Run with PowerShell* (atau jalankan di terminal PowerShell) |
-| **Linux (Terminal)** | `install-linux.sh` | Klik ganda di File Manager / jalankan `./install-linux.sh` |
-| **macOS (Terminal)** | `install-mac.command` | Klik ganda file di Finder (otomatis membuka Terminal.app) |
-
-### 2. Menjalankan Proyek & Membuka Browser Otomatis (`npm start` — Cukup Klik 2×)
-Otomatis memastikan build tersedia, menyalakan server di **`http://localhost:3000`**, lalu **membuka browser secara otomatis ke alamat `http://localhost:3000`** (jika server sudah berjalan, browser langsung dibuka):
-
-| OS / Terminal | File Script | Cara Pakai |
-| :--- | :--- | :--- |
-| **Windows (CMD)** | `start-windows.bat` | Klik ganda file di File Explorer |
-| **Windows (PowerShell)** | `start-windows.ps1` | Klik kanan → *Run with PowerShell* |
-| **Linux (Terminal)** | `start-linux.sh` | Klik ganda di File Manager / jalankan `./start-linux.sh` |
-| **macOS (Terminal)** | `start-mac.command` | Klik ganda file di Finder |
-
-> **Catatan Linux / macOS:** Jika file belum memiliki izin eksekusi setelah diunduh sebagai ZIP, jalankan sekali di terminal: `chmod +x install-linux.sh start-linux.sh install-mac.command start-mac.command`.
+- Generator nomor lokal Indonesia (berdasarkan provinsi & prefix operator) serta nomor internasional (E.164).
+- Pemeriksa nomor instan & massal (`.txt`) dengan jeda aman **1–2 detik**, progress bar real-time, tombol **Jeda / Lanjutkan (auto-failover) / Berhenti**, serta hasil terpisah (**Ditemukan Dengan Foto**, **Ditemukan Tanpa Foto**, **Tidak Ditemukan**) yang dapat diunduh `.txt`.
+- Pencarian info profil **WhatsApp & WhatsApp Business**.
 
 ---
 
-## 📸 Penampakan Aplikasi
+### 2. Chat Wizard — Kirim Pesan, Tambah ke Grup & Buat Grup Baru
+<img src="docs/preview-chat-wizard.svg" alt="Tampilan WANTAP Chat Wizard" width="100%" />
 
-### Semua Alat — QR / Tautan Nomor HP, Generator & Pemeriksa Nomor
-<img src="docs/preview-tools.svg" alt="Penampakan WANTAP Semua Alat" width="100%" />
-
-### Pesan Masuk (WhatsApp Web Client) & Multi Sesi (6 Akun + Auto-Failover)
-<img src="docs/preview-inbox-multisession.svg" alt="Penampakan WANTAP Pesan Masuk dan Multi Sesi" width="100%" />
+- **Kirim Pesan Berjeda** (maks. 10 nomor, atur jeda 0–300 detik).
+- **Tambah ke Grup yang Ada**: daftar grup tampil cepat dan dapat dicari, masukkan daftar nomor 1 per baris, lengkap dengan deteksi otomatis **`Sudah di Grup`** dan pesan ramah apabila fungsi tambah grup dari kontak tak tersimpan dinonaktifkan WhatsApp.
+- **Buat Grup Baru**: isi nama grup dan daftar hingga 10 nomor anggota.
 
 ---
 
-## ✨ Fitur Utama
+### 3. Pesan Masuk — WhatsApp Web Client (macOS Style, Tanpa Story)
+<img src="docs/preview-pesan-masuk.svg" alt="Tampilan WANTAP Pesan Masuk" width="100%" />
 
-- **Generator Nomor Lokal & Internasional**
-  - Generator nomor Indonesia berdasarkan provinsi & prefix operator.
-  - Generator nomor internasional berformat E.164 berbagai kode negara.
-- **Pemeriksa Nomor Instan & Massal (`.txt`)**
-  - Memeriksa keaktifan nomor WhatsApp secara real-time melalui Socket.IO dengan *self-healing* otomatis.
-  - Hasil terbagi menjadi **Ditemukan (Dengan Foto)**, **Ditemukan (Tanpa Foto)**, dan **Tidak Ditemukan**, masing-masing bisa diunduh `.txt`.
-  - Fitur **Jeda**, **Lanjutkan** (mendukung pindah otomatis ke Sesi 2 / cadangan saat sesi putus), dan **Berhenti**, serta progress bar animasi persentase.
-- **Pencarian Info Profil WhatsApp & WhatsApp Business**
-  - Cek nama akun, foto profil, deskripsi bisnis/kantor, jam operasional, dan label WhatsApp Business.
-- **Kirim Pesan Berurutan (Maks. 10 Nomor)**
-  - Pengaturan jeda waktu manual (`delaySeconds`, 0–300 detik) antar nomor dengan hitung mundur langsung dan preset cepat.
-- **Pesan Masuk (WhatsApp Web Client)**
-  - Tampilan bergaya WhatsApp Web asli dengan balon **Mulai Chat Baru**, log panggilan, centang abu-abu/biru, status online, pengelompokan album media 4 kotak, **audiogram** pesan suara, serta **kartu pratinjau tautan (*rich link preview*) & tautan aktif**.
-  - Mendukung kirim & terima **gambar, video, audio, dokumen, dan stiker** + **drag & drop** file + pemilih emoji lengkap.
-- **Multi Sesi (Maks. 6 Akun WhatsApp), Proxy & Auto-Failover**
-  - Kelola hingga 6 akun WhatsApp (`session-1` s.d. `session-6`), autentikasi via **Scan QR Code**, **Kode Tautan Nomor HP**, maupun **Autentikasi Eksternal**.
-  - Pengaturan **Proxy per Sesi** (`SOCKS5`, `SOCKS4`, `HTTP`, `HTTPS`, atau `Direct`), pemeriksaan **IP keluar + lokasi kota/negara + bendera**, indikator **ping ke `8.8.8.8`**, dan pemulihan otomatis pasca-sleep.
-- **Kode Perbaikan & Monitoring Hardware Real-Time**
-  - Grafik live **CPU, Memory, VGA/GPU, Jaringan Lokal**, **Bandwidth Internet per Sesi**, serta panel pembaruan **`Update NPM`** & setup server langsung dari antarmuka web.
-- **Kustomisasi UI, Notifikasi Mengambang & Dwi Bahasa (`ID` | `EN`)** & **PWA** siap pasang.
+- Antarmuka bersih bergaya **WhatsApp Web + macOS** tanpa tab Story/Status: filter **Semua**, **Belum dibaca**, **Grup**, dan **Panggilan**.
+- Tombol balon chat baru (**Mulai Chat Baru**, **Daftar Kontak**, **Tambah Kontak**, **Buat Grup Baru**).
+- Mendukung kirim/terima foto, video, dokumen, stiker, pesan suara dengan **audiogram**, album **2×2**, **Rich Link Preview**, dan drag & drop file.
+- Tombol **Maximize (hijau)** untuk tampilan layar penuh.
+
+---
+
+### 4. Multi Sesi — Kelola hingga 6 Akun & Proxy Mandiri
+<img src="docs/preview-multi-sesi.svg" alt="Tampilan WANTAP Multi Sesi" width="100%" />
+
+- Kelola hingga **6 akun WhatsApp** (`Sesi 1` s.d. `Sesi 6`) dengan tautan **QR Code** atau **Kode Tautan Nomor HP**.
+- Pengaturan **Proxy per Sesi** (`SOCKS5`, `SOCKS4`, `HTTP`, `HTTPS`, atau `Direct`), lengkap dengan bendera negara, IP keluar, lokasi/ISP, indikator ping ms, dan trafik masing-masing sesi.
+- **Auto-Failover** otomatis ke sesi cadangan apabila sesi aktif terputus.
+
+---
+
+### 5. Mode Perbaikan — Monitoring Hardware, Auto-Heal & Update Versi Frontend
+<img src="docs/preview-mode-perbaikan.svg" alt="Tampilan WANTAP Mode Perbaikan" width="100%" />
+
+- Grafik langsung (real-time): **CPU %**, **Memory (RAM)**, **VGA / GPU**, **Jaringan Lokal (RX/TX)**, dan **Bandwidth Internet per Sesi**.
+- Tombol cepat **`Update Versi (GitHub 1-Klik)`**, **`Update NPM`**, **`npm run build`**, dan **`Auto-Heal Server`**.
+- Log diagnostik pemulihan otomatis (*detached frame*, *profile lock*, dan sinkronisasi repository).
+
+---
+
+### 6. Fitur UI — Mode Gelap / Terang macOS & Kustomisasi Warna Penuh
+<img src="docs/preview-fitur-ui.svg" alt="Tampilan WANTAP Fitur UI" width="100%" />
+
+- Klik tombol **`UI`** di header untuk beralih antara **Mode Gelap (macOS Dark)** dan **Mode Terang (macOS Light)**.
+- Bebas memilih warna spektrum untuk **Warna Kotak**, **Warna Button**, **Warna Background**, dan **Warna Font / Tulisan**, plus tombol reset ke default.
+- Notifikasi mengambang (*toast*) + log riwayat notifikasi/error di header, serta dukungan dwi bahasa (**`ID` | `EN`**).
+
+---
+
+## 🔄 Cara Update Versi Langsung dari Frontend (1-Klik)
+
+Anda tidak perlu mengetik perintah `git pull` secara manual:
+
+1. Buka aplikasi WANTAP di browser (`http://localhost:3000`).
+2. Masuk ke tab **`Kode Perbaikan`**.
+3. Klik tombol **`Update Versi`** (1-klik).
+   - Server otomatis memeriksa apakah **Git** sudah terpasang. Jika belum ada, script otomatis mengunduh dan memasang Git untuk **Windows**, **Linux**, atau **macOS**.
+   - Server menarik file terbaru dari repository **`https://github.com/donny2806/Whatsapp-tool`**.
+4. Setelah selesai, klik tombol **`Update NPM`** (bila ada pembaruan paket) lalu klik tombol **`npm run build`**.
+5. Muat ulang halaman browser (atau restart server jika menggunakan PM2).
 
 ---
 
@@ -123,37 +127,78 @@ Otomatis memastikan build tersedia, menyalakan server di **`http://localhost:300
 
 | Kebutuhan | Minimum / Rekomendasi |
 | :--- | :--- |
-| **Sistem Operasi** | Windows 10/11, Linux (Ubuntu/Debian/dll.), atau macOS |
-| **Node.js** | Versi **18.x LTS atau lebih baru** (disarankan **20.x / 22.x LTS**) |
-| **npm** | Versi **9+** (ikut terpasang bersama Node.js) |
-| **Browser** | Google Chrome, Microsoft Edge, Brave, atau Chromium (terdeteksi otomatis; jika tidak ada, Puppeteer akan mengunduh Chrome) |
-| **RAM & Disk** | Minimal **2 GB RAM** (disarankan 4 GB+ jika menjalankan multi sesi) dan **1–2 GB** ruang kosong |
-| **Koneksi Internet** | Diperlukan saat `npm install`, sinkronisasi WhatsApp Web, dan pengiriman pesan |
-
-> **Catatan Linux (Server/VPS headless):** Jika Chromium gagal dibuka karena library sistem kurang, pasang dependensi berikut:
-> ```bash
-> sudo apt update && sudo apt install -y libnss3 libgbm1 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libpango-1.0-0 libcairo2 libasound2t64 || sudo apt install -y libasound2
-> ```
+| **Sistem Operasi** | Windows 10/11, Linux (Desktop / Ubuntu / Debian / VPS Headless), atau macOS |
+| **Node.js** | Versi **18.x LTS+** (disarankan **20.x / 22.x LTS**) |
+| **npm** | Versi **9+** |
+| **Browser** | Google Chrome, Edge, Brave, atau Chromium (otomatis terdeteksi / diunduh saat setup) |
+| **RAM & Disk** | Min. **2 GB RAM** (disarankan **4 GB+** untuk multi sesi) dan **1–2 GB** ruang kosong |
 
 ---
 
-## 🚀 Cara Instalasi, Build, dan Menjalankan via Terminal
+## 🚀 Cara Instalasi Step by Step (Lengkap)
 
-### Opsi A — Aplikasi Utama
-
+### Langkah 1 — Unduh / Clone Proyek
 ```bash
-# 1. Clone repository
 git clone https://github.com/donny2806/Whatsapp-tool.git
 cd Whatsapp-tool
+```
+*(Jika mengunduh sebagai ZIP dari GitHub, ekstrak terlebih dahulu lalu buka folder `Whatsapp-tool`.)*
 
-# 2. Setup otomatis (install paket, deteksi Chrome/Chromium, pasang whatsapp-web.js, dan build)
-npm run setup
+---
 
-# 3. Jalankan server produksi
-npm start
+### Langkah 2A — Windows (Klik Ganda)
+1. **Instalasi semua paket & build:** klik ganda **`install-windows.bat`** (atau jalankan **`install-windows.ps1`** via *Run with PowerShell*).
+2. **Menjalankan aplikasi:** klik ganda **`start-windows.bat`** (otomatis membuka `http://localhost:3000`).
+3. **Jalankan di background dengan PM2 (opsional):** klik ganda **`install-pm-windows.bat`**.
+
+---
+
+### Langkah 2B — Linux Desktop (GUI)
+```bash
+chmod +x install-linux.sh start-linux.sh
+./install-linux.sh
+./start-linux.sh
+```
+Browser otomatis terbuka ke **`http://localhost:3000`**.
+
+---
+
+### Langkah 2C — Linux Headless Server / VPS (Tanpa GUI)
+```bash
+chmod +x install-headless.sh start-headless.sh install-pm-headless.sh
+./install-headless.sh
+./start-headless.sh
+```
+*(Script `install-headless.sh` otomatis memasang dependensi library Chromium/headless server, paket npm, `whatsapp-web.js`, dan menjalankan build.)*
+
+Untuk menjalankan otomatis di **background menggunakan PM2** (tetap hidup setelah SSH ditutup):
+```bash
+./install-pm-headless.sh
 ```
 
-Atau jalankan versi instalasi paksa langsung:
+---
+
+### Langkah 2D — macOS
+```bash
+chmod +x install-mac.command start-mac.command install-pm-mac.command
+```
+1. **Instalasi:** klik ganda **`install-mac.command`** di Finder.
+2. **Menjalankan:** klik ganda **`start-mac.command`** (otomatis membuka `http://localhost:3000`).
+3. **Jalankan di background dengan PM2 (opsional):** klik ganda **`install-pm-mac.command`**.
+
+---
+
+### Langkah 2E — Instalasi Manual via Terminal (Lintas OS)
+```bash
+# 1. Install semua kebutuhan paket, deteksi browser, pasang whatsapp-web.js, dan build
+npm run setup
+
+# 2. Jalankan server produksi
+npm start
+```
+Buka **`http://localhost:3000`** di browser Anda.
+
+Jika mengalami konflik dependensi npm, gunakan:
 ```bash
 npm install --force --legacy-peer-deps
 npm install --no-save --force --legacy-peer-deps whatsapp-web.js qrcode-terminal
@@ -161,10 +206,9 @@ npm run build
 npm start
 ```
 
-Buka **`http://localhost:3000`** di browser Anda.
+---
 
-### Opsi B — Versi Standalone Ringan (`fixed-standalone/`)
-
+### Langkah 2F — Versi Standalone Ringan (`fixed-standalone/`)
 ```bash
 cd fixed-standalone
 npm install --force --legacy-peer-deps
@@ -173,25 +217,30 @@ npm start
 
 ---
 
-## 📁 Struktur File Penting
+## 📁 Struktur File Utama
 
 ```text
-├── install-windows.bat         # Script klik 2x Windows CMD (force install semua paket)
-├── install-windows.ps1         # Script PowerShell Windows (force install semua paket)
-├── install-linux.sh            # Script klik 2x Terminal Linux (force install semua paket)
-├── install-mac.command         # Script klik 2x Terminal macOS (force install semua paket)
-├── start-windows.bat           # Script klik 2x Windows CMD (npm start + buka browser localhost:3000)
-├── start-windows.ps1           # Script PowerShell Windows (npm start + buka browser localhost:3000)
-├── start-linux.sh              # Script klik 2x Terminal Linux (npm start + buka browser localhost:3000)
-├── start-mac.command           # Script klik 2x Terminal macOS (npm start + buka browser localhost:3000)
-├── src/                        # Kode sumber frontend (React + TypeScript + Tailwind)
-├── server.ts                   # Kode sumber backend Express + Socket.IO + Multi-Session + Proxy + Monitor
-├── scripts/setup-local.mjs     # Script setup otomatis lintas-OS & deteksi browser
-├── scripts/open-browser.mjs    # Helper lintas-OS tunggu server & buka http://localhost:3000 otomatis
-├── fixed-standalone/           # Paket standalone siap jalan tanpa build
-├── docs/banner.jpg             # Gambar repository WANTAP by Gemini, Google AI Studio X DNY
-├── public/og-wantap.jpg        # Gambar OpenGraph / Social Share saat link dibagikan
-└── package.json                # Skrip build & dependensi utama
+├── install-windows.bat         # Force install Windows CMD
+├── install-windows.ps1         # Force install Windows PowerShell
+├── install-linux.sh            # Force install Linux Desktop
+├── install-headless.sh         # Install lengkap Linux Headless Server / VPS (tanpa GUI)
+├── install-mac.command         # Force install macOS
+├── start-windows.bat           # Jalankan server + buka browser (Windows CMD)
+├── start-windows.ps1           # Jalankan server + buka browser (Windows PowerShell)
+├── start-linux.sh              # Jalankan server + buka browser (Linux Desktop)
+├── start-headless.sh           # Jalankan server di Linux Headless Server
+├── start-mac.command           # Jalankan server + buka browser (macOS)
+├── install-pm-windows.bat      # Jalankan otomatis di background via PM2 (Windows)
+├── install-pm-headless.sh      # Jalankan otomatis di background via PM2 (Linux Headless)
+├── install-pm-mac.command      # Jalankan otomatis di background via PM2 (macOS)
+├── ecosystem.config.cjs        # Konfigurasi proses PM2
+├── src/                        # Frontend React + TypeScript + Tailwind
+├── server.ts                   # Backend Express + Socket.IO + Multi-Session + Auto-Heal
+├── fixed-standalone/           # Versi standalone siap jalan tanpa build
+├── docs/banner.jpg             # Logo banner utama WANTAP (GitHub & Social Preview)
+├── docs/preview-*.svg          # Gambar pratinjau tiap fitur aplikasi untuk README
+├── public/og-wantap.jpg        # Gambar header aplikasi & OpenGraph Social Share
+└── scripts/                    # Helper setup, update Git lintas OS, & auto-open browser
 ```
 
 ---
@@ -206,4 +255,4 @@ GET http://localhost:3000/api/health
 
 ## ⚠️ Catatan Penggunaan
 
-Gunakan alat ini secara bijak dan patuhi ketentuan layanan WhatsApp. Hindari pengiriman pesan spam beruntun agar nomor tetap aman dari pembatasan.
+Gunakan alat ini secara bijak dan patuhi ketentuan layanan WhatsApp. Jaga jeda pengiriman serta pemeriksaan nomor agar akun tetap aman.

@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660">
+  <defs>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    </style>
+  </defs>
+  <rect width="1200" height="660" rx="18" fill="#061013"/>
+  <rect x="20" y="20" width="1160" height="620" rx="14" fill="#111b21" stroke="#222e35" stroke-width="1.5"/>
+
+  <!-- macOS Window Bar -->
+  <rect x="20" y="20" width="1160" height="40" rx="14" fill="#1b262c"/>
+  <rect x="20" y="44" width="1160" height="16" fill="#1b262c"/>
+  <circle cx="48" cy="40" r="6" fill="#ff5f57"/>
+  <circle cx="68" cy="40" r="6" fill="#febc2e"/>
+  <circle cx="88" cy="40" r="6" fill="#28c840"/>
+  <text x="600" y="45" fill="#d1d7db" font-size="13" font-weight="600" text-anchor="middle">WANTAP — Pesan Masuk (WhatsApp Web Client • Tanpa Story)</text>
+
+  <!-- Left Rail -->
+  <rect x="20" y="60" width="60" height="580" fill="#202c33"/>
+  <line x1="80" y1="60" x2="80" y2="640" stroke="#2a3942"/>
+  <circle cx="50" cy="100" r="19" fill="#374248"/>
+  <text x="50" y="105" fill="#e9edef" font-size="11" font-weight="700" text-anchor="middle">Chat</text>
+  <circle cx="50" cy="154" r="19" fill="transparent"/>
+  <text x="50" y="159" fill="#aebac1" font-size="11" font-weight="600" text-anchor="middle">Call</text>
+  <circle cx="50" cy="208" r="19" fill="transparent"/>
+  <text x="50" y="213" fill="#aebac1" font-size="11" font-weight="600" text-anchor="middle">Ktk</text>
+
+  <!-- Sidebar -->
+  <rect x="80" y="60" width="360" height="580" fill="#111b21"/>
+  <line x1="440" y1="60" x2="440" y2="640" stroke="#222e35"/>
+  <text x="104" y="102" fill="#e9edef" font-size="22" font-weight="700">Chat</text>
+  <circle cx="408" cy="95" r="16" fill="#202c33"/>
+  <text x="408" y="100" fill="#aebac1" font-size="14" text-anchor="middle">+</text>
+
+  <!-- Search -->
+  <rect x="96" y="120" width="328" height="36" rx="9" fill="#202c33"/>
+  <text x="116" y="143" fill="#8696a0" font-size="13">Cari atau mulai chat baru</text>
+
+  <!-- Strict Filter Pills (NO Story) -->
+  <rect x="96" y="168" width="66" height="28" rx="14" fill="#0a332c"/>
+  <text x="129" y="186" fill="#00a884" font-size="12" font-weight="600" text-anchor="middle">Semua</text>
+  <rect x="170" y="168" width="102" height="28" rx="14" fill="#202c33"/>
+  <text x="221" y="186" fill="#8696a0" font-size="12" font-weight="600" text-anchor="middle">Belum dibaca</text>
+  <rect x="280" y="168" width="56" height="28" rx="14" fill="#202c33"/>
+  <text x="308" y="186" fill="#8696a0" font-size="12" font-weight="600" text-anchor="middle">Grup</text>
+  <rect x="344" y="168" width="80" height="28" rx="14" fill="#202c33"/>
+  <text x="384" y="186" fill="#8696a0" font-size="12" font-weight="600" text-anchor="middle">Panggilan</text>
+
+  <!-- Chat List -->
+  <rect x="88" y="210" width="344" height="72" rx="8" fill="#2a3942"/>
+  <circle cx="122" cy="246" r="22" fill="#00a884"/>
+  <text x="122" y="252" fill="#111b21" font-size="14" font-weight="800" text-anchor="middle">AB</text>
+  <text x="156" y="238" fill="#e9edef" font-size="14.5" font-weight="600">Agus Budiman</text>
+  <text x="416" y="238" fill="#8696a0" font-size="11.5" text-anchor="end">19.38</text>
+  <text x="156" y="260" fill="#53bdeb" font-size="12">✓✓</text>
+  <text x="176" y="260" fill="#aebac1" font-size="12.5">Siap, link sudah saya buka ya.</text>
+
+  <circle cx="122" cy="318" r="22" fill="#374248"/>
+  <text x="122" y="324" fill="#e9edef" font-size="14" font-weight="700" text-anchor="middle">TP</text>
+  <text x="156" y="310" fill="#e9edef" font-size="14.5" font-weight="600">Tim Proyek WANTAP</text>
+  <text x="416" y="310" fill="#00a884" font-size="11.5" text-anchor="end">18.14</text>
+  <text x="156" y="332" fill="#8696a0" font-size="12.5">4 foto baru dikirim di grup</text>
+  <circle cx="406" cy="328" r="10" fill="#00a884"/>
+  <text x="406" y="332" fill="#111b21" font-size="11" font-weight="800" text-anchor="middle">3</text>
+  <line x1="156" y1="354" x2="424" y2="354" stroke="#222e35"/>
+
+  <circle cx="122" cy="390" r="22" fill="#2b5278"/>
+  <text x="122" y="396" fill="#e9edef" font-size="14" font-weight="700" text-anchor="middle">RS</text>
+  <text x="156" y="382" fill="#e9edef" font-size="14.5" font-weight="600">Rina Santoso</text>
+  <text x="416" y="382" fill="#8696a0" font-size="11.5" text-anchor="end">16.02</text>
+  <text x="156" y="404" fill="#8696a0" font-size="12.5">Pesan suara (0:14)</text>
+  <line x1="156" y1="426" x2="424" y2="426" stroke="#222e35"/>
+
+  <!-- Floating New Chat FAB -->
+  <circle cx="400" cy="596" r="26" fill="#00a884"/>
+  <text x="400" y="603" fill="#111b21" font-size="22" font-weight="800" text-anchor="middle">+</text>
+
+  <!-- Right Pane: Active Chat -->
+  <rect x="440" y="60" width="740" height="58" fill="#202c33"/>
+  <circle cx="478" cy="89" r="19" fill="#00a884"/>
+  <text x="478" y="94" fill="#111b21" font-size="13" font-weight="800" text-anchor="middle">AB</text>
+  <text x="510" y="86" fill="#e9edef" font-size="15" font-weight="600">Agus Budiman</text>
+  <text x="510" y="103" fill="#00a884" font-size="11.5">online</text>
+
+  <!-- Chat Background -->
+  <rect x="440" y="118" width="740" height="458" fill="#0b141a"/>
+
+  <!-- Incoming Bubble -->
+  <rect x="468" y="142" width="330" height="52" rx="10" fill="#202c33"/>
+  <text x="486" y="166" fill="#e9edef" font-size="13.5">Halo, kirim katalog &amp; link repo terbaru ya.</text>
+  <text x="782" y="185" fill="#8696a0" font-size="10.5" text-anchor="end">19.35</text>
+
+  <!-- Outgoing Audio Waveform Bubble -->
+  <rect x="818" y="210" width="332" height="58" rx="10" fill="#005c4b"/>
+  <circle cx="848" cy="239" r="16" fill="#00a884"/>
+  <text x="849" y="244" fill="#111b21" font-size="12" font-weight="800" text-anchor="middle">▶</text>
+  <rect x="876" y="232" width="4" height="14" rx="2" fill="#86efac"/>
+  <rect x="885" y="226" width="4" height="26" rx="2" fill="#86efac"/>
+  <rect x="894" y="230" width="4" height="18" rx="2" fill="#86efac"/>
+  <rect x="903" y="224" width="4" height="30" rx="2" fill="#86efac"/>
+  <rect x="912" y="231" width="4" height="16" rx="2" fill="#86efac"/>
+  <rect x="921" y="228" width="4" height="22" rx="2" fill="#86efac"/>
+  <rect x="930" y="233" width="4" height="12" rx="2" fill="#d1fae5"/>
+  <rect x="939" y="226" width="4" height="26" rx="2" fill="#6ee7b7"/>
+  <rect x="948" y="230" width="4" height="18" rx="2" fill="#6ee7b7"/>
+  <rect x="957" y="233" width="4" height="12" rx="2" fill="#6ee7b7"/>
+  <text x="980" y="243" fill="#d1d7db" font-size="11.5">0:14</text>
+  <text x="1136" y="259" fill="#53bdeb" font-size="10.5" text-anchor="end">19.36 ✓✓</text>
+
+  <!-- 2x2 Album Grid -->
+  <rect x="878" y="284" width="272" height="156" rx="10" fill="#005c4b"/>
+  <rect x="886" y="292" width="124" height="68" rx="6" fill="#0e4f42"/>
+  <rect x="1018" y="292" width="124" height="68" rx="6" fill="#166534"/>
+  <rect x="886" y="366" width="124" height="68" rx="6" fill="#115e59"/>
+  <rect x="1018" y="366" width="124" height="68" rx="6" fill="#134e4a"/>
+  <text x="948" y="330" fill="#d1fae5" font-size="12" text-anchor="middle">Foto 1</text>
+  <text x="1080" y="330" fill="#d1fae5" font-size="12" text-anchor="middle">Foto 2</text>
+  <text x="948" y="404" fill="#d1fae5" font-size="12" text-anchor="middle">Foto 3</text>
+  <text x="1080" y="404" fill="#ecfdf5" font-size="14" font-weight="700" text-anchor="middle">+4 Foto</text>
+
+  <!-- Rich Link Preview Card -->
+  <rect x="780" y="456" width="370" height="98" rx="10" fill="#005c4b"/>
+  <rect x="788" y="464" width="354" height="62" rx="7" fill="#025144"/>
+  <text x="802" y="486" fill="#6ee7b7" font-size="11" font-weight="700">github.com</text>
+  <text x="802" y="505" fill="#e9edef" font-size="13" font-weight="700">donny2806/Whatsapp-tool (WANTAP)</text>
+  <text x="802" y="520" fill="#d1fae5" font-size="11">Suite Otomasi &amp; Web Client WhatsApp Multi Sesi</text>
+  <text x="794" y="544" fill="#53bdeb" font-size="11.5">https://github.com/donny2806/Whatsapp-tool</text>
+  <text x="1136" y="545" fill="#53bdeb" font-size="10.5" text-anchor="end">19.38 ✓✓</text>
+
+  <!-- Composer -->
+  <rect x="440" y="576" width="740" height="64" fill="#202c33"/>
+  <rect x="514" y="590" width="596" height="38" rx="10" fill="#2a3942"/>
+  <text x="534" y="614" fill="#8696a0" font-size="13.5">Ketik pesan...</text>
+  <circle cx="478" cy="609" r="16" fill="#2a3942"/>
+  <text x="478" y="614" fill="#aebac1" font-size="14" text-anchor="middle">📎</text>
+  <circle cx="1142" cy="609" r="18" fill="#00a884"/>
+  <text x="1142" y="614" fill="#111b21" font-size="13" font-weight="800" text-anchor="middle">➤</text>
+</svg>

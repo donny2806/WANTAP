@@ -412,10 +412,10 @@
 <body class="min-h-screen relative overflow-x-hidden">
   <div class="relative z-10 min-h-screen flex flex-col">
     <header class="sticky top-0 z-30 border-b border-[#184a27] bg-[#040c06]/95 backdrop-blur">
-      <!-- Dedicated Centered Brand Bar at the Very Top -->
-      <div class="border-b border-[#143d20]/80 bg-[#020904] px-4 py-1.5 sm:py-2 text-center">
-        <div class="mx-auto flex items-center justify-center gap-2">
-          <h1 class="select-none font-mono text-base sm:text-lg font-extrabold tracking-[0.25em] sm:tracking-[0.3em] text-[#00ff66]">WANTAP</h1>
+      <!-- Dedicated Centered Brand Banner Bar at the Very Top -->
+      <div class="border-b border-[#143d20]/80 bg-[#051214] px-3 py-1.5 text-center">
+        <div class="mx-auto flex max-w-[1440px] items-center justify-center gap-2.5">
+          <img src="/og-wantap.jpg" alt="WANTAP — WhatsApp Web Tool by Donny" referrerpolicy="no-referrer" class="h-11 sm:h-14 w-auto max-w-[340px] sm:max-w-[420px] rounded-md object-contain shadow-[0_0_20px_rgba(16,185,129,0.22)] select-none" />
           <span id="mobileUnreadDot" class="hidden px-1.5 py-0.5 rounded-full bg-[#00a884] text-[#111b21] text-[10px] font-bold tabular-nums">0</span>
         </div>
       </div>
@@ -1070,16 +1070,6 @@
                   </svg>
                   <span id="inboxRailUnreadBadge" class="hidden absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#00a884] text-[#111b21] text-[10px] font-bold flex items-center justify-center tabular-nums">0</span>
                 </button>
-                <button id="inboxRailStoriesBtn" type="button" title="Status / Story" aria-label="Status / Story" class="relative flex h-10 w-10 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef] transition-colors">
-                  <svg viewBox="0 0 24 24" class="h-[22px] w-[22px]" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M12 3a9 9 0 0 1 8.49 6"></path>
-                    <path d="M21 12a9 9 0 0 1-6 8.49"></path>
-                    <path d="M12 21a9 9 0 0 1-8.49-6"></path>
-                    <path d="M3 12a9 9 0 0 1 6-8.49"></path>
-                    <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"></circle>
-                  </svg>
-                  <span id="inboxRailStoryDot" class="hidden absolute top-1.5 right-1.5 h-2.5 w-2.5 rounded-full bg-[#00a884] ring-2 ring-[#202c33]"></span>
-                </button>
                 <button id="inboxRailCallsBtn" type="button" title="Panggilan" aria-label="Panggilan" class="flex h-10 w-10 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef] transition-colors">
                   <svg viewBox="0 0 24 24" class="h-[21px] w-[21px]" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
@@ -1146,7 +1136,6 @@
                   <button type="button" data-inbox-filter="unread" id="inboxFilterUnreadBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12.5px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Belum dibaca</button>
                   <button type="button" data-inbox-filter="groups" id="inboxFilterGroupsBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12.5px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Grup</button>
                   <button type="button" data-inbox-filter="calls" id="inboxFilterCallsBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12.5px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Panggilan</button>
-                  <button type="button" data-inbox-filter="stories" id="inboxFilterStoriesBtn" class="inbox-filter-btn rounded-full bg-[#202c33] px-3 py-1 text-[12.5px] font-medium text-[#8696a0] hover:bg-[#2a3942]">Story</button>
                 </div>
               </div>
               <div id="inboxChatList" class="min-h-0 flex-1 overflow-y-auto bg-[#111b21] pb-20">
@@ -1460,42 +1449,6 @@
             Tutup
           </button>
         </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Dialog Penampil Story / Status WhatsApp -->
-  <div id="inboxStoryModal" class="hidden fixed inset-0 bg-black/95 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Story WhatsApp">
-    <div class="relative flex h-[88vh] max-h-[780px] w-full max-w-[440px] flex-col overflow-hidden rounded-2xl border border-[#2a3942] bg-[#0b141a] shadow-2xl">
-      <div id="inboxStoryProgressBars" class="absolute top-2.5 left-3 right-3 z-20 flex gap-1"></div>
-      <div class="absolute top-6 left-3 right-3 z-20 flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <div id="inboxStoryAuthorAvatar" class="h-10 w-10 shrink-0 rounded-full overflow-hidden bg-[#202c33] flex items-center justify-center text-xs font-semibold text-[#e9edef] ring-1 ring-white/25"></div>
-          <div class="min-w-0">
-            <p id="inboxStoryAuthorName" class="truncate text-[14px] font-semibold text-white drop-shadow"></p>
-            <p id="inboxStoryTimestamp" class="text-[11px] text-white/85 drop-shadow"></p>
-          </div>
-        </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button id="inboxStoryPauseBtn" type="button" aria-label="Jeda atau lanjutkan story" class="flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white text-xs hover:bg-black/75">❚❚</button>
-          <button id="inboxStoryCloseBtn" type="button" aria-label="Tutup story" class="flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white text-base hover:bg-black/75">✕</button>
-        </div>
-      </div>
-      <div id="inboxStoryStage" class="relative flex flex-1 min-h-0 items-center justify-center overflow-hidden p-6 pt-20 pb-24 text-center">
-        <img id="inboxStoryThumb" alt="" class="hidden absolute inset-0 h-full w-full object-cover blur-md opacity-45 scale-105 pointer-events-none" />
-        <div id="inboxStoryTextContent" class="hidden relative z-10 max-w-full whitespace-pre-wrap break-words text-xl font-semibold leading-snug text-white drop-shadow"></div>
-        <img id="inboxStoryImg" alt="Story" class="hidden relative z-10 max-h-full max-w-full rounded-lg object-contain" />
-        <video id="inboxStoryVideo" controls playsinline class="hidden relative z-10 max-h-full max-w-full rounded-lg object-contain"></video>
-        <p id="inboxStoryStatusMsg" class="hidden relative z-10 rounded-full bg-black/55 px-3.5 py-1.5 text-xs text-white/90"></p>
-      </div>
-      <p id="inboxStoryCaption" class="hidden absolute bottom-16 left-4 right-4 z-20 rounded-lg bg-black/60 px-3 py-1.5 text-center text-xs text-white whitespace-pre-wrap break-words"></p>
-      <div class="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-2">
-        <button id="inboxStoryPrevBtn" type="button" class="rounded-full bg-black/55 px-3 py-1.5 text-xs font-semibold text-white hover:bg-black/80 disabled:opacity-40">‹ Prev</button>
-        <div class="flex items-center gap-2 min-w-0">
-          <button id="inboxStoryReplyBtn" type="button" class="hidden rounded-full bg-[#00a884] px-3 py-1.5 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c]">Balas di Chat</button>
-          <span id="inboxStoryCounter" class="text-[11px] text-white/75 tabular-nums"></span>
-        </div>
-        <button id="inboxStoryNextBtn" type="button" class="rounded-full bg-black/55 px-3 py-1.5 text-xs font-semibold text-white hover:bg-black/80">Next ›</button>
       </div>
     </div>
   </div>
@@ -2497,7 +2450,6 @@
           socket.emit('inbox_get_chats');
           socket.emit('inbox_get_calls');
           socket.emit('inbox_get_contacts', { force: false });
-          socket.emit('inbox_get_stories', { force: false });
           if (inboxActiveChatId && !inboxActiveChatId.endsWith('@g.us')) {
             startInboxPresencePolling(inboxActiveChatId);
           }
@@ -3861,7 +3813,6 @@
           if (activeTab === 'inbox' && isSocketConnected) {
             socket.emit('inbox_get_chats');
             socket.emit('inbox_get_contacts', { force: false });
-            socket.emit('inbox_get_stories', { force: true });
           }
         }, 900);
       }
@@ -4734,32 +4685,6 @@
     let inboxLoadingContacts = false;
     let inboxFabTab = 'contacts';
     let inboxGroupSelectedDigits = new Set();
-    let inboxStories = [];
-    let inboxLoadingStories = false;
-    function loadViewedStoryIdsForSession(sid) {
-      try {
-        const raw = localStorage.getItem(`wantap_viewed_story_ids_${sid || 'session-1'}`);
-        if (!raw) return new Set();
-        const parsed = JSON.parse(raw);
-        if (!Array.isArray(parsed)) return new Set();
-        return new Set(parsed.filter((x) => typeof x === 'string' && x).slice(-600));
-      } catch {
-        return new Set();
-      }
-    }
-    let inboxViewedStoryIds = loadViewedStoryIdsForSession(activeSessionIdState);
-    function persistViewedStoryIds() {
-      try {
-        const arr = Array.from(inboxViewedStoryIds).slice(-600);
-        localStorage.setItem(`wantap_viewed_story_ids_${activeSessionIdState || 'session-1'}`, JSON.stringify(arr));
-      } catch {
-        // ignore quota errors
-      }
-    }
-    const inboxStoryMediaCache = {};
-    let inboxStoryViewerState = null;
-    let inboxStoryPaused = false;
-    let inboxStoryAutoTimerId = null;
     const inboxMediaCache = {};
     let wizardModeState = 'send';
     let wizardGroupsList = [];
@@ -4772,11 +4697,7 @@
       inboxActiveChatId = null;
       inboxActiveChat = null;
       inboxContacts = [];
-      inboxStories = [];
-      inboxStoryViewerState = null;
-      Object.keys(inboxStoryMediaCache).forEach((k) => delete inboxStoryMediaCache[k]);
       Object.keys(inboxMediaCache).forEach((k) => delete inboxMediaCache[k]);
-      inboxViewedStoryIds = loadViewedStoryIdsForSession(activeSessionIdState);
       wizardGroupsList = [];
       wizardSelectedGroupIdState = '';
       wizardGroupResultsList = [];
@@ -5158,21 +5079,13 @@
         unreadBadge.textContent = totalUnread > 99 ? '99+' : String(totalUnread || 0);
         unreadBadge.classList.toggle('hidden', !(totalUnread > 0));
       }
-      const hasUnseenStory = inboxStories.some((g) => Boolean(g.hasUnviewed) && Array.isArray(g.items) && g.items.some((it) => !inboxViewedStoryIds.has(it.id) && !it.viewed));
-      const storyDot = byId('inboxRailStoryDot');
-      if (storyDot) storyDot.classList.toggle('hidden', !hasUnseenStory);
       const activeCls = 'relative flex h-10 w-10 items-center justify-center rounded-full bg-[#374248] text-[#e9edef] transition-colors';
       const idleCls = 'relative flex h-10 w-10 items-center justify-center rounded-full text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef] transition-colors';
-      if (byId('inboxRailChatsBtn')) byId('inboxRailChatsBtn').className = (inboxFilter === 'stories' || inboxFilter === 'calls') ? idleCls : activeCls;
-      if (byId('inboxRailStoriesBtn')) byId('inboxRailStoriesBtn').className = inboxFilter === 'stories' ? activeCls : idleCls;
+      if (byId('inboxRailChatsBtn')) byId('inboxRailChatsBtn').className = inboxFilter === 'calls' ? idleCls : activeCls;
       if (byId('inboxRailCallsBtn')) byId('inboxRailCallsBtn').className = inboxFilter === 'calls' ? activeCls : idleCls;
       const titleEl = byId('inboxSidebarTitle');
       if (titleEl) {
-        titleEl.textContent = inboxFilter === 'stories'
-          ? 'Status'
-          : inboxFilter === 'calls'
-            ? (isEn() ? 'Calls' : 'Panggilan')
-            : 'Chat';
+        titleEl.textContent = inboxFilter === 'calls' ? (isEn() ? 'Calls' : 'Panggilan') : 'Chat';
       }
     }
 
@@ -5219,60 +5132,6 @@
       if (inboxFilter === 'calls') {
         renderCallLogSidebar(listEl, q);
         return;
-      }
-      if (inboxFilter === 'stories') {
-        renderInboxStoriesSidebar(listEl, q);
-        return;
-      }
-
-      if (inboxFilter === 'all' && !q && isWhatsAppReady && inboxStories.length > 0) {
-        const stripWrap = document.createElement('div');
-        stripWrap.className = 'border-b border-[#222e35]/70 bg-[#111b21] px-3 py-2.5';
-        const stripHeader = document.createElement('div');
-        stripHeader.className = 'mb-1.5 flex items-center justify-between px-0.5';
-        const stripTitle = document.createElement('span');
-        stripTitle.className = 'text-[10.5px] font-semibold uppercase tracking-wider text-[#8696a0]';
-        stripTitle.textContent = isEn() ? 'Status / Stories' : 'Status / Story';
-        const stripMore = document.createElement('button');
-        stripMore.type = 'button';
-        stripMore.className = 'text-[10.5px] font-medium text-[#00a884] hover:underline';
-        stripMore.textContent = isEn() ? 'View all' : 'Lihat semua';
-        stripMore.addEventListener('click', () => {
-          const btn = byId('inboxFilterStoriesBtn');
-          if (btn) btn.click();
-        });
-        stripHeader.appendChild(stripTitle);
-        stripHeader.appendChild(stripMore);
-        stripWrap.appendChild(stripHeader);
-
-        const stripScroll = document.createElement('div');
-        stripScroll.className = 'wa-story-strip flex gap-2.5 overflow-x-auto pb-0.5';
-        const sortedStories = inboxStories
-          .map((g) => {
-            const items = Array.isArray(g.items) ? g.items : [];
-            const isUnseen = Boolean(g.hasUnviewed) && items.some((it) => !inboxViewedStoryIds.has(it.id) && !it.viewed && !it.isFromMe);
-            return { g, isUnseen };
-          })
-          .sort((a, b) => {
-            if (a.isUnseen !== b.isUnseen) return a.isUnseen ? -1 : 1;
-            return (b.g.latestTimestamp || 0) - (a.g.latestTimestamp || 0);
-          });
-        sortedStories.forEach(({ g, isUnseen }) => {
-          const itemBtn = document.createElement('button');
-          itemBtn.type = 'button';
-          itemBtn.className = 'group flex w-[54px] shrink-0 flex-col items-center gap-1';
-          const safeName = getStoryDisplayName(g);
-          const count = Array.isArray(g.items) ? g.items.length : 0;
-          itemBtn.appendChild(createStoryRingElement(count, isUnseen, safeName, g.profilePicUrl));
-          const lbl = document.createElement('span');
-          lbl.className = 'w-full truncate text-center text-[10.5px] text-[#d1d7db]';
-          lbl.textContent = safeName.split(' ')[0];
-          itemBtn.appendChild(lbl);
-          itemBtn.addEventListener('click', () => openInboxStoryViewer(g));
-          stripScroll.appendChild(itemBtn);
-        });
-        stripWrap.appendChild(stripScroll);
-        listEl.appendChild(stripWrap);
       }
 
       const visible = inboxChats.filter((c) => {
@@ -6538,7 +6397,7 @@
       inboxContacts = Array.from(byDigits.values());
       renderFabPanelLists();
       const sVal = (byId('inboxSearchInput') && byId('inboxSearchInput').value.trim()) || '';
-      if (sVal && inboxFilter !== 'stories' && inboxFilter !== 'calls') renderInboxChatList();
+      if (sVal && inboxFilter !== 'calls') renderInboxChatList();
     });
     socket.on('inbox_contacts_pics', (data) => {
       const updates = data && Array.isArray(data.updates) ? data.updates : [];
@@ -6555,7 +6414,7 @@
       const pop = byId('inboxNewChatPopover');
       if (pop && !pop.classList.contains('hidden')) renderFabPanelLists();
       const sVal = (byId('inboxSearchInput') && byId('inboxSearchInput').value.trim()) || '';
-      if (sVal && inboxFilter !== 'stories' && inboxFilter !== 'calls') renderInboxChatList();
+      if (sVal && inboxFilter !== 'calls') renderInboxChatList();
     });
     socket.on('inbox_save_contact_result', (data) => {
       const saveBtn = byId('inboxAddContactSaveBtn');
@@ -6605,83 +6464,6 @@
       }
       toggleInboxFabPanel(false);
     });
-    const isReadableStoryName = (v) => {
-      const s = String(v || '').trim();
-      return Boolean(s && s !== 'Kontak' && !/^[+0-9\s\-()]+$/.test(s));
-    };
-    function getStoryDisplayName(group) {
-      if (!group) return 'Kontak';
-      if (isReadableStoryName(group.name)) return String(group.name).trim();
-      const digits = String(group.phoneDigits || '').replace(/[^0-9]/g, '');
-      const contactMatch = inboxContacts.find((c) => (digits && c.phoneDigits === digits) || c.jid === group.authorId || c.id === group.authorId);
-      if (contactMatch && isReadableStoryName(contactMatch.name)) return String(contactMatch.name).trim();
-      const chatMatch = inboxChats.find((c) => c.id === group.authorId || (digits && getValidDisplayPhoneDigits(c.id, c.phoneDigits) === digits));
-      if (chatMatch && isReadableStoryName(chatMatch.name)) return String(chatMatch.name).trim();
-      return digits ? `+${digits}` : (group.name || 'Kontak');
-    }
-    socket.on('inbox_stories', (data) => {
-      if (data && data.sessionId && data.sessionId !== activeSessionIdState) return;
-      inboxLoadingStories = false;
-      if (data && data.error) {
-        if (inboxFilter === 'stories') setInboxError(data.error);
-        return;
-      }
-      const nextList = Array.isArray(data && data.stories) ? data.stories : [];
-      if (!(data && data.stale && inboxStories.length > 0)) {
-        inboxStories = nextList;
-      }
-      const totalUnread = inboxChats.reduce((s, c) => s + (c.unreadCount > 0 ? c.unreadCount : 0), 0);
-      updateInboxRailState(totalUnread);
-      if (inboxFilter === 'stories' || inboxFilter === 'all') renderInboxChatList();
-      if (inboxStoryViewerState) {
-        const updatedGroup = inboxStories.find((g) => g.authorId === inboxStoryViewerState.group.authorId);
-        if (updatedGroup) {
-          inboxStoryViewerState.group = updatedGroup;
-          if (byId('inboxStoryAuthorName')) byId('inboxStoryAuthorName').textContent = getStoryDisplayName(updatedGroup);
-        }
-      }
-    });
-    socket.on('inbox_stories_meta', (data) => {
-      if (data && data.sessionId && data.sessionId !== activeSessionIdState) return;
-      const updates = data && Array.isArray(data.updates) ? data.updates : [];
-      if (!updates.length) return;
-      const map = new Map();
-      updates.forEach((u) => { if (u && u.authorId) map.set(u.authorId, u); });
-      if (!map.size) return;
-      inboxStories = inboxStories.map((g) => {
-        const u = map.get(g.authorId);
-        if (!u) return g;
-        const nextName = isReadableStoryName(u.name) ? String(u.name).trim() : (isReadableStoryName(g.name) ? g.name : (u.name || g.name));
-        return {
-          ...g,
-          name: nextName,
-          phoneDigits: u.phoneDigits || g.phoneDigits,
-          profilePicUrl: u.profilePicUrl !== undefined ? u.profilePicUrl : g.profilePicUrl,
-        };
-      });
-      if (inboxFilter === 'stories' || inboxFilter === 'all') renderInboxChatList();
-      if (inboxStoryViewerState) {
-        const updatedGroup = inboxStories.find((g) => g.authorId === inboxStoryViewerState.group.authorId);
-        if (updatedGroup) {
-          inboxStoryViewerState.group = updatedGroup;
-          if (byId('inboxStoryAuthorName')) byId('inboxStoryAuthorName').textContent = getStoryDisplayName(updatedGroup);
-        }
-      }
-    });
-    socket.on('inbox_story_media', (data) => {
-      if (data && data.sessionId && data.sessionId !== activeSessionIdState) return;
-      if (!data || !data.storyId) return;
-      if (data.error || !isSafeDataMediaUrl(data.dataUrl)) {
-        inboxStoryMediaCache[data.storyId] = { loading: false, error: data.error || (isEn() ? 'Unsupported media format.' : 'Format media tidak didukung.') };
-      } else {
-        inboxStoryMediaCache[data.storyId] = { loading: false, dataUrl: data.dataUrl, mimetype: data.mimetype || '' };
-      }
-      if (inboxStoryViewerState) {
-        const curItem = (inboxStoryViewerState.group.items || [])[inboxStoryViewerState.index];
-        if (curItem && curItem.id === data.storyId) renderInboxStoryViewer();
-      }
-    });
-
     function getWizardNumbersList() {
       const el = byId('bulkSendNumbers');
       return el ? el.value.split('\n').map((l) => l.trim()).filter(Boolean) : [];
@@ -7038,323 +6820,6 @@
       return String(raw || '').replace(/[^0-9]/g, '');
     }
 
-    function createStoryRingElement(count, isUnseen, safeName, profilePicUrl) {
-      const wrap = document.createElement('div');
-      wrap.className = 'relative h-12 w-12 shrink-0 flex items-center justify-center';
-      const segCount = Math.max(1, Math.min(18, Number(count) || 1));
-      const r = 22;
-      const circumference = 2 * Math.PI * r;
-      const gap = segCount > 1 ? 4 : 0;
-      const dashLen = Math.max(2, (circumference - segCount * gap) / segCount);
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('viewBox', '0 0 48 48');
-      svg.setAttribute('class', 'absolute inset-0 h-12 w-12 -rotate-90');
-      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      circle.setAttribute('cx', '24');
-      circle.setAttribute('cy', '24');
-      circle.setAttribute('r', String(r));
-      circle.setAttribute('fill', 'none');
-      circle.setAttribute('stroke', isUnseen ? '#00a884' : '#667781');
-      circle.setAttribute('stroke-width', '2.5');
-      if (segCount > 1) circle.setAttribute('stroke-dasharray', `${dashLen} ${gap}`);
-      circle.setAttribute('stroke-linecap', 'round');
-      svg.appendChild(circle);
-      wrap.appendChild(svg);
-
-      const inner = document.createElement('div');
-      inner.className = 'relative h-10 w-10 overflow-hidden rounded-full bg-[#202c33] flex items-center justify-center';
-      const pic = safeUrl(profilePicUrl, false);
-      if (pic) {
-        const img = document.createElement('img');
-        img.src = pic;
-        img.alt = safeName;
-        img.referrerPolicy = 'no-referrer';
-        img.className = 'h-full w-full rounded-full object-cover';
-        img.onerror = () => {
-          const b = makeInitialsBadge(safeName);
-          b.className = 'h-full w-full rounded-full bg-[#6b7c85]/40 flex items-center justify-center text-xs font-semibold text-[#d1d7db]';
-          img.replaceWith(b);
-        };
-        inner.appendChild(img);
-      } else {
-        const b = makeInitialsBadge(safeName);
-        b.className = 'h-full w-full rounded-full bg-[#6b7c85]/40 flex items-center justify-center text-xs font-semibold text-[#d1d7db]';
-        inner.appendChild(b);
-      }
-      wrap.appendChild(inner);
-      return wrap;
-    }
-
-    function renderInboxStoriesSidebar(listEl, q) {
-      listEl.textContent = '';
-      if (inboxLoadingStories && inboxStories.length === 0) {
-        const p = document.createElement('p');
-        p.className = 'p-5 text-center text-xs text-[#8696a0]';
-        p.textContent = isEn() ? 'Loading stories...' : 'Memuat status/story...';
-        listEl.appendChild(p);
-        return;
-      }
-      const qDigits = sanitizeDigits(q);
-      const filtered = inboxStories.filter((g) => {
-        if (!q) return true;
-        return String(g.name || '').toLowerCase().includes(q)
-          || (qDigits.length > 0 && String(g.phoneDigits || '').includes(qDigits));
-      });
-      if (filtered.length === 0) {
-        const wrap = document.createElement('div');
-        wrap.className = 'p-6 text-center space-y-2.5';
-        const p = document.createElement('p');
-        p.className = 'text-xs text-[#8696a0]';
-        p.textContent = isWhatsAppReady
-          ? (isEn() ? 'No active stories right now.' : 'Belum ada status/story aktif saat ini.')
-          : (isEn() ? 'Scan WhatsApp QR Code to view stories.' : 'Pindai QR Code WhatsApp untuk melihat story.');
-        wrap.appendChild(p);
-        if (isWhatsAppReady) {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'rounded-full border border-[#00a884]/60 bg-[#0a332c] px-3 py-1 text-[11.5px] font-medium text-[#00a884] hover:bg-[#0d4037]';
-          btn.textContent = isEn() ? '↻ Refresh Stories' : '↻ Muat Ulang Story';
-          btn.addEventListener('click', () => {
-            if (!isSocketConnected || !isWhatsAppReady) return;
-            inboxLoadingStories = true;
-            renderInboxChatList();
-            socket.emit('inbox_get_stories', { force: true });
-          });
-          wrap.appendChild(btn);
-        }
-        listEl.appendChild(wrap);
-        return;
-      }
-      const recent = [];
-      const viewed = [];
-      filtered.forEach((g) => {
-        const items = Array.isArray(g.items) ? g.items : [];
-        const hasUnseen = Boolean(g.hasUnviewed) && items.some((it) => !inboxViewedStoryIds.has(it.id) && !it.viewed && !it.isFromMe);
-        if (hasUnseen) recent.push(g); else viewed.push(g);
-      });
-      recent.sort((a, b) => (b.latestTimestamp || 0) - (a.latestTimestamp || 0));
-      viewed.sort((a, b) => (b.latestTimestamp || 0) - (a.latestTimestamp || 0));
-      const renderSection = (label, groups, isUnseen) => {
-        if (!groups.length) return;
-        const h = document.createElement('div');
-        h.className = 'px-4 py-2 text-[11.5px] font-medium uppercase tracking-wider text-[#00a884] bg-[#111b21] border-b border-[#222d34]/70';
-        h.textContent = label;
-        listEl.appendChild(h);
-        groups.forEach((g) => {
-          const row = document.createElement('button');
-          row.type = 'button';
-          row.className = 'w-full flex items-center gap-3 px-3.5 py-2.5 text-left border-b border-[#222d34]/70 hover:bg-[#202c33] transition-colors';
-          const safeName = getStoryDisplayName(g);
-          const count = Array.isArray(g.items) ? g.items.length : 0;
-          row.appendChild(createStoryRingElement(count, isUnseen, safeName, g.profilePicUrl));
-          const meta = document.createElement('div');
-          meta.className = 'min-w-0 flex-1';
-          const nm = document.createElement('p');
-          nm.className = 'truncate text-[14.5px] font-normal text-[#e9edef]';
-          nm.textContent = safeName;
-          const sub = document.createElement('p');
-          sub.className = 'truncate text-[12.5px] text-[#8696a0]';
-          sub.textContent = `${fmtUnixTime(g.latestTimestamp)} · ${count} ${isEn() ? 'update(s)' : 'status'}`;
-          meta.appendChild(nm);
-          meta.appendChild(sub);
-          row.appendChild(meta);
-          row.addEventListener('click', () => openInboxStoryViewer(g));
-          listEl.appendChild(row);
-        });
-      };
-      renderSection(isEn() ? 'Recent updates' : 'Terbaru', recent, true);
-      renderSection(isEn() ? 'Viewed updates' : 'Telah dilihat', viewed, false);
-    }
-
-    function clearStoryAutoTimer() {
-      if (inboxStoryAutoTimerId) {
-        window.clearTimeout(inboxStoryAutoTimerId);
-        inboxStoryAutoTimerId = null;
-      }
-    }
-
-    function prefetchNextStoryMedia(group, index) {
-      if (!isSocketConnected || !isWhatsAppReady || !group || !Array.isArray(group.items)) return;
-      const curItem = group.items[index];
-      const curIsMedia = Boolean(curItem && (curItem.hasMedia || curItem.type === 'image' || curItem.type === 'video'));
-      if (curIsMedia) {
-        const curCache = inboxStoryMediaCache[curItem.id];
-        if (!curCache || curCache.loading) return;
-      }
-      const nextItem = group.items[index + 1];
-      if (!nextItem) return;
-      const isMedia = Boolean(nextItem.hasMedia || nextItem.type === 'image' || nextItem.type === 'video');
-      if (isMedia && !inboxStoryMediaCache[nextItem.id]) {
-        inboxStoryMediaCache[nextItem.id] = { loading: true };
-        socket.emit('inbox_get_story_media', { storyId: nextItem.id });
-      }
-    }
-
-    function advanceStoryViewer(delta) {
-      if (!inboxStoryViewerState) return;
-      clearStoryAutoTimer();
-      const len = (inboxStoryViewerState.group.items || []).length;
-      const nextIdx = inboxStoryViewerState.index + delta;
-      if (nextIdx < 0) return;
-      if (nextIdx >= len) {
-        closeInboxStoryViewer();
-        return;
-      }
-      inboxStoryViewerState.index = nextIdx;
-      renderInboxStoryViewer();
-    }
-
-    function scheduleStoryAutoAdvance(item) {
-      clearStoryAutoTimer();
-      if (!inboxStoryViewerState || inboxStoryPaused) return;
-      if (item && item.type === 'video') return;
-      inboxStoryAutoTimerId = window.setTimeout(() => advanceStoryViewer(1), 5500);
-    }
-
-    function openInboxStoryViewer(group) {
-      if (!group || !Array.isArray(group.items) || !group.items.length) return;
-      inboxStoryPaused = false;
-      const firstUnseen = group.items.findIndex((it) => !inboxViewedStoryIds.has(it.id) && !it.viewed);
-      inboxStoryViewerState = {
-        group,
-        index: firstUnseen >= 0 ? firstUnseen : 0,
-      };
-      const modal = byId('inboxStoryModal');
-      if (modal) modal.classList.remove('hidden');
-      renderInboxStoryViewer();
-    }
-
-    function closeInboxStoryViewer() {
-      clearStoryAutoTimer();
-      inboxStoryPaused = false;
-      const vid = byId('inboxStoryVideo');
-      if (vid) { try { vid.pause(); } catch {} vid.src = ''; }
-      inboxStoryViewerState = null;
-      const modal = byId('inboxStoryModal');
-      if (modal) modal.classList.add('hidden');
-      const totalUnread = inboxChats.reduce((s, c) => s + (c.unreadCount > 0 ? c.unreadCount : 0), 0);
-      updateInboxRailState(totalUnread);
-      if (inboxFilter === 'stories') renderInboxChatList();
-    }
-
-    function renderInboxStoryViewer() {
-      if (!inboxStoryViewerState) return;
-      clearStoryAutoTimer();
-      const { group, index } = inboxStoryViewerState;
-      const items = group.items || [];
-      const item = items[index];
-      if (!item) { closeInboxStoryViewer(); return; }
-      if (!inboxViewedStoryIds.has(item.id)) {
-        inboxViewedStoryIds.add(item.id);
-        persistViewedStoryIds();
-      }
-      const bars = byId('inboxStoryProgressBars');
-      if (bars) {
-        bars.textContent = '';
-        items.forEach((it, idx) => {
-          const track = document.createElement('div');
-          track.className = 'h-[3px] flex-1 overflow-hidden rounded-full bg-white/30';
-          const fill = document.createElement('div');
-          fill.className = `h-full rounded-full bg-white ${idx < index ? 'w-full' : idx === index ? 'w-full opacity-95' : 'w-0'}`;
-          track.appendChild(fill);
-          bars.appendChild(track);
-        });
-      }
-      const pauseBtn = byId('inboxStoryPauseBtn');
-      if (pauseBtn) pauseBtn.textContent = inboxStoryPaused ? '▶' : '❚❚';
-      const safeName = getStoryDisplayName(group);
-      const av = byId('inboxStoryAuthorAvatar');
-      if (av) {
-        av.textContent = '';
-        const pic = safeUrl(group.profilePicUrl, false);
-        if (pic) {
-          const img = document.createElement('img');
-          img.src = pic;
-          img.alt = safeName;
-          img.referrerPolicy = 'no-referrer';
-          img.className = 'h-full w-full object-cover';
-          av.appendChild(img);
-        } else {
-          av.textContent = safeName.slice(0, 2).toUpperCase();
-        }
-      }
-      if (byId('inboxStoryAuthorName')) byId('inboxStoryAuthorName').textContent = safeName;
-      if (byId('inboxStoryTimestamp')) byId('inboxStoryTimestamp').textContent = fmtUnixTime(item.timestamp);
-      if (byId('inboxStoryCounter')) byId('inboxStoryCounter').textContent = `${index + 1} / ${items.length}`;
-      const prevBtn = byId('inboxStoryPrevBtn');
-      const nextBtn = byId('inboxStoryNextBtn');
-      const replyBtn = byId('inboxStoryReplyBtn');
-      if (prevBtn) prevBtn.disabled = index <= 0;
-      if (nextBtn) nextBtn.textContent = index >= items.length - 1 ? (isEn() ? 'Close' : 'Tutup') : 'Next ›';
-      if (replyBtn) replyBtn.classList.toggle('hidden', !group.phoneDigits && !group.authorId);
-
-      const stage = byId('inboxStoryStage');
-      const thumbEl = byId('inboxStoryThumb');
-      const textEl = byId('inboxStoryTextContent');
-      const imgEl = byId('inboxStoryImg');
-      const vidEl = byId('inboxStoryVideo');
-      const statusEl = byId('inboxStoryStatusMsg');
-      const capEl = byId('inboxStoryCaption');
-      textEl.classList.add('hidden');
-      imgEl.classList.add('hidden');
-      vidEl.classList.add('hidden');
-      statusEl.classList.add('hidden');
-      if (thumbEl) { thumbEl.classList.add('hidden'); thumbEl.src = ''; }
-      try { vidEl.pause(); } catch {}
-      vidEl.onended = () => { if (!inboxStoryPaused) advanceStoryViewer(1); };
-
-      const isMedia = Boolean(item.hasMedia || item.type === 'image' || item.type === 'video');
-      if (!isMedia) {
-        stage.style.backgroundColor = safeHexColor(item.backgroundColor, '#075e54');
-        textEl.textContent = String(item.body || item.caption || '');
-        textEl.classList.remove('hidden');
-        capEl.classList.add('hidden');
-        scheduleStoryAutoAdvance(item);
-      } else {
-        stage.style.backgroundColor = '#0b141a';
-        const caption = String(item.caption || (item.body && item.body !== '[media]' ? item.body : '') || '');
-        if (caption) {
-          capEl.textContent = caption;
-          capEl.classList.remove('hidden');
-        } else {
-          capEl.classList.add('hidden');
-        }
-        const safeThumb = item.thumbnail && isSafeDataMediaUrl(item.thumbnail) && String(item.thumbnail).toLowerCase().startsWith('data:image/')
-          ? item.thumbnail
-          : '';
-        if (thumbEl && safeThumb) {
-          thumbEl.src = safeThumb;
-          thumbEl.classList.remove('hidden');
-        }
-        const cached = inboxStoryMediaCache[item.id];
-        if (!cached) {
-          inboxStoryMediaCache[item.id] = { loading: true };
-          statusEl.textContent = isEn() ? 'Loading story media...' : 'Memuat media status...';
-          statusEl.classList.remove('hidden');
-          if (isSocketConnected && isWhatsAppReady) {
-            socket.emit('inbox_get_story_media', { storyId: item.id });
-          }
-        } else if (cached.loading) {
-          statusEl.textContent = isEn() ? 'Loading story media...' : 'Memuat media status...';
-          statusEl.classList.remove('hidden');
-        } else if (cached.error || !cached.dataUrl) {
-          statusEl.textContent = cached.error || (isEn() ? 'Media unavailable.' : 'Media tidak tersedia.');
-          statusEl.classList.remove('hidden');
-        } else if (String(cached.mimetype || '').startsWith('video/') || item.type === 'video') {
-          if (thumbEl) thumbEl.classList.add('hidden');
-          vidEl.src = cached.dataUrl;
-          vidEl.classList.remove('hidden');
-          if (!inboxStoryPaused) { try { vidEl.play().catch(() => {}); } catch {} }
-        } else {
-          if (thumbEl) thumbEl.classList.add('hidden');
-          imgEl.src = cached.dataUrl;
-          imgEl.classList.remove('hidden');
-          scheduleStoryAutoAdvance(item);
-        }
-      }
-      prefetchNextStoryMedia(group, index);
-    }
-
     function setInboxFabTab(tab) {
       inboxFabTab = tab;
       document.querySelectorAll('.inbox-fab-tab').forEach((btn) => {
@@ -7566,12 +7031,6 @@
 
     byId('inboxRefreshBtn').addEventListener('click', () => {
       if (isSocketConnected && isWhatsAppReady) {
-        if (inboxFilter === 'stories') {
-          inboxLoadingStories = true;
-          renderInboxChatList();
-          socket.emit('inbox_get_stories', { force: true });
-          return;
-        }
         showInboxLoader(10, 'Menyegarkan daftar percakapan...');
         inboxLoadingCalls = true;
         socket.emit('inbox_get_chats');
@@ -7584,22 +7043,10 @@
         toggleInboxFabPanel(true);
       });
     }
-    if (byId('inboxHeaderStoryBtn')) {
-      byId('inboxHeaderStoryBtn').addEventListener('click', () => {
-        const storyBtn = byId('inboxFilterStoriesBtn');
-        if (storyBtn) storyBtn.click();
-      });
-    }
     if (byId('inboxRailChatsBtn')) {
       byId('inboxRailChatsBtn').addEventListener('click', () => {
         const allBtn = byId('inboxFilterAllBtn');
         if (allBtn) allBtn.click();
-      });
-    }
-    if (byId('inboxRailStoriesBtn')) {
-      byId('inboxRailStoriesBtn').addEventListener('click', () => {
-        const storyBtn = byId('inboxFilterStoriesBtn');
-        if (storyBtn) storyBtn.click();
       });
     }
     if (byId('inboxRailCallsBtn')) {
@@ -7638,10 +7085,6 @@
         if (inboxFilter === 'calls' && isSocketConnected && isWhatsAppReady && inboxCalls.length === 0) {
           inboxLoadingCalls = true;
           socket.emit('inbox_get_calls');
-        }
-        if (inboxFilter === 'stories' && isSocketConnected && isWhatsAppReady) {
-          if (inboxStories.length === 0) inboxLoadingStories = true;
-          socket.emit('inbox_get_stories', { force: inboxStories.length === 0 });
         }
         renderInboxChatList();
       });
@@ -7745,48 +7188,6 @@
         });
       }
     }
-    if (byId('inboxStoryCloseBtn')) byId('inboxStoryCloseBtn').addEventListener('click', closeInboxStoryViewer);
-    if (byId('inboxStoryPauseBtn')) {
-      byId('inboxStoryPauseBtn').addEventListener('click', () => {
-        if (!inboxStoryViewerState) return;
-        inboxStoryPaused = !inboxStoryPaused;
-        const vid = byId('inboxStoryVideo');
-        if (inboxStoryPaused) {
-          clearStoryAutoTimer();
-          if (vid && !vid.classList.contains('hidden')) { try { vid.pause(); } catch {} }
-        } else {
-          if (vid && !vid.classList.contains('hidden')) { try { vid.play().catch(() => {}); } catch {} }
-          const curItem = (inboxStoryViewerState.group.items || [])[inboxStoryViewerState.index];
-          if (curItem) scheduleStoryAutoAdvance(curItem);
-        }
-        byId('inboxStoryPauseBtn').textContent = inboxStoryPaused ? '▶' : '❚❚';
-      });
-    }
-    if (byId('inboxStoryReplyBtn')) {
-      byId('inboxStoryReplyBtn').addEventListener('click', () => {
-        if (!inboxStoryViewerState) return;
-        const target = inboxStoryViewerState.group.phoneDigits || inboxStoryViewerState.group.authorId;
-        closeInboxStoryViewer();
-        if (target) openInboxChatByPhone(target);
-      });
-    }
-    if (byId('inboxStoryModal')) {
-      byId('inboxStoryModal').addEventListener('click', (e) => {
-        if (e.target === byId('inboxStoryModal')) closeInboxStoryViewer();
-      });
-    }
-    if (byId('inboxStoryPrevBtn')) byId('inboxStoryPrevBtn').addEventListener('click', () => advanceStoryViewer(-1));
-    if (byId('inboxStoryNextBtn')) byId('inboxStoryNextBtn').addEventListener('click', () => advanceStoryViewer(1));
-    document.addEventListener('keydown', (e) => {
-      if (!inboxStoryViewerState) return;
-      if (e.key === 'Escape') { closeInboxStoryViewer(); return; }
-      if (e.key === 'ArrowLeft') { e.preventDefault(); advanceStoryViewer(-1); return; }
-      if (e.key === 'ArrowRight') { e.preventDefault(); advanceStoryViewer(1); return; }
-      if (e.key === ' ' && byId('inboxStoryPauseBtn')) {
-        e.preventDefault();
-        byId('inboxStoryPauseBtn').click();
-      }
-    });
     byId('inboxLoadMoreBtn').addEventListener('click', () => {
       if (!inboxActiveChatId) return;
       inboxLimit = Math.min(500, inboxLimit + 40);
@@ -8427,7 +7828,6 @@
         inboxFilterUnreadBtn: 'Belum dibaca',
         inboxFilterGroupsBtn: 'Grup',
         inboxFilterCallsBtn: 'Panggilan',
-        inboxFilterStoriesBtn: 'Story',
         inboxFabHeaderTitle: 'Kontak & Chat Baru',
         inboxFabTabContactsBtn: 'Kontak',
         inboxFabTabAddBtn: 'Tambah',
@@ -8513,7 +7913,6 @@
         inboxFilterUnreadBtn: 'Unread',
         inboxFilterGroupsBtn: 'Groups',
         inboxFilterCallsBtn: 'Calls',
-        inboxFilterStoriesBtn: 'Stories',
         inboxFabHeaderTitle: 'Contacts & New Chat',
         inboxFabTabContactsBtn: 'Contacts',
         inboxFabTabAddBtn: 'Add',
@@ -8587,7 +7986,7 @@
         'pingSessionsBtn', 'refreshSessionsBtn', 'searchWhatsappButton', 'bulkSendDelayLabel', 'bulkSendDelayUnit', 'failoverNoticeCloseBtn',
         'refreshQrButton', 'logoutWhatsappButton', 'destroySessionButton', 'clearCacheButton',
         'qrInstruction', 'inboxLoadMoreBtn', 'inboxFilterAllBtn', 'inboxFilterUnreadBtn',
-        'inboxFilterGroupsBtn', 'inboxFilterCallsBtn', 'inboxFilterStoriesBtn', 'inboxFabHeaderTitle',
+        'inboxFilterGroupsBtn', 'inboxFilterCallsBtn', 'inboxFabHeaderTitle',
         'inboxFabTabContactsBtn', 'inboxFabTabAddBtn', 'inboxFabTabGroupBtn', 'inboxAddContactSaveBtn',
         'inboxAddContactSaveChatBtn', 'inboxGroupCreateBtn', 'attachImgMenuBtn', 'attachVidMenuBtn',
         'attachAudMenuBtn', 'attachDocMenuBtn', 'inboxRecLabel', 'inboxCancelRecBtn',

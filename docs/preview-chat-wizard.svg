@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#04100d"/>
+      <stop offset="100%" stop-color="#061913"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#00d964"/>
+      <stop offset="100%" stop-color="#00a884"/>
+    </linearGradient>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    </style>
+  </defs>
+  <rect width="1200" height="660" rx="18" fill="url(#bg)"/>
+  <rect x="16" y="16" width="1168" height="628" rx="14" fill="#07130f" stroke="#184a27" stroke-width="1.5"/>
+
+  <!-- macOS Titlebar -->
+  <rect x="16" y="16" width="1168" height="44" rx="14" fill="#040c09"/>
+  <rect x="16" y="44" width="1168" height="16" fill="#040c09"/>
+  <circle cx="44" cy="38" r="6" fill="#ff5f57"/>
+  <circle cx="64" cy="38" r="6" fill="#febc2e"/>
+  <circle cx="84" cy="38" r="6" fill="#28c840"/>
+  <text x="600" y="43" fill="#86efac" font-size="13" font-weight="600" text-anchor="middle">WANTAP — Chat Wizard (Kirim Pesan, Tambah ke Grup &amp; Buat Grup Baru)</text>
+
+  <!-- Navigation Bar -->
+  <rect x="40" y="76" width="1120" height="48" rx="10" fill="#05110c" stroke="#184a27"/>
+  <text x="119" y="105" fill="#86efac" font-size="13" font-weight="600" text-anchor="middle">Semua Alat</text>
+  <rect x="188" y="84" width="136" height="32" rx="7" fill="url(#accent)"/>
+  <text x="256" y="105" fill="#031207" font-size="13" font-weight="700" text-anchor="middle">Chat Wizard</text>
+  <text x="394" y="105" fill="#86efac" font-size="13" font-weight="600" text-anchor="middle">Pesan Masuk</text>
+  <text x="530" y="105" fill="#86efac" font-size="13" font-weight="600" text-anchor="middle">Multi Sesi</text>
+  <text x="676" y="105" fill="#86efac" font-size="13" font-weight="600" text-anchor="middle">Kode Perbaikan</text>
+
+  <!-- 3 Mode Segmented Tabs -->
+  <rect x="40" y="142" width="1120" height="52" rx="10" fill="#05130e" stroke="#1e5c31"/>
+  <rect x="52" y="150" width="356" height="36" rx="8" fill="#0d241b"/>
+  <text x="230" y="173" fill="#86efac" font-size="13.5" font-weight="600" text-anchor="middle">Kirim Pesan Berjeda (Maks. 10)</text>
+  <rect x="422" y="150" width="356" height="36" rx="8" fill="url(#accent)"/>
+  <text x="600" y="173" fill="#031207" font-size="13.5" font-weight="700" text-anchor="middle">Tambah ke Grup yang Ada</text>
+  <rect x="792" y="150" width="356" height="36" rx="8" fill="#0d241b"/>
+  <text x="970" y="173" fill="#86efac" font-size="13.5" font-weight="600" text-anchor="middle">Buat Grup Baru (Maks. 10)</text>
+
+  <!-- Left Column: Numbers Input -->
+  <rect x="40" y="212" width="360" height="408" rx="12" fill="#0b1e17" stroke="#1e5c31"/>
+  <text x="66" y="248" fill="#ecfdf5" font-size="16" font-weight="700">Daftar Nomor (1 Nomor / Baris)</text>
+  <rect x="66" y="264" width="308" height="218" rx="9" fill="#040d09" stroke="#1e5c31"/>
+  <text x="84" y="294" fill="#d1fae5" font-size="13">+6281288990011</text>
+  <text x="84" y="320" fill="#d1fae5" font-size="13">+6281377665544</text>
+  <text x="84" y="346" fill="#d1fae5" font-size="13">+6285188723128</text>
+  <text x="84" y="372" fill="#d1fae5" font-size="13">+6282199001122</text>
+
+  <text x="66" y="514" fill="#a7f3d0" font-size="12" font-weight="600">Jeda Antar Proses: 2 detik</text>
+  <rect x="66" y="528" width="308" height="8" rx="4" fill="#040d09"/>
+  <rect x="66" y="528" width="120" height="8" rx="4" fill="#00d964"/>
+  <circle cx="186" cy="532" r="9" fill="#ecfdf5" stroke="#00d964" stroke-width="2.5"/>
+
+  <rect x="66" y="556" width="308" height="44" rx="9" fill="url(#accent)"/>
+  <text x="220" y="583" fill="#031207" font-size="14" font-weight="700" text-anchor="middle">Tambahkan ke Grup Terpilih</text>
+
+  <!-- Middle Column: Existing Groups -->
+  <rect x="424" y="212" width="356" height="408" rx="12" fill="#0b1e17" stroke="#1e5c31"/>
+  <text x="450" y="248" fill="#ecfdf5" font-size="16" font-weight="700">Pilih Grup yang Ada</text>
+  <rect x="450" y="264" width="304" height="36" rx="8" fill="#040d09" stroke="#1e5c31"/>
+  <text x="468" y="287" fill="#6ee7b7" font-size="12.5">Cari nama grup...</text>
+
+  <!-- Group Rows -->
+  <rect x="450" y="316" width="304" height="62" rx="9" fill="#0e3826" stroke="#00d964" stroke-width="1.5"/>
+  <circle cx="482" cy="347" r="18" fill="#00a884"/>
+  <text x="482" y="352" fill="#031207" font-size="13" font-weight="800" text-anchor="middle">TP</text>
+  <text x="512" y="343" fill="#ecfdf5" font-size="13.5" font-weight="700">Tim Proyek WANTAP</text>
+  <text x="512" y="362" fill="#6ee7b7" font-size="11.5">32 anggota • Terpilih</text>
+
+  <rect x="450" y="390" width="304" height="62" rx="9" fill="#06140f" stroke="#184a27"/>
+  <circle cx="482" cy="421" r="18" fill="#1e3a5f"/>
+  <text x="482" y="426" fill="#e0f2fe" font-size="13" font-weight="800" text-anchor="middle">KP</text>
+  <text x="512" y="417" fill="#ecfdf5" font-size="13.5" font-weight="600">Komunitas Pelanggan</text>
+  <text x="512" y="436" fill="#8696a0" font-size="11.5">148 anggota</text>
+
+  <rect x="450" y="464" width="304" height="62" rx="9" fill="#06140f" stroke="#184a27"/>
+  <circle cx="482" cy="495" r="18" fill="#3f2b14"/>
+  <text x="482" y="500" fill="#fde68a" font-size="13" font-weight="800" text-anchor="middle">KS</text>
+  <text x="512" y="491" fill="#ecfdf5" font-size="13.5" font-weight="600">Kantor &amp; Support</text>
+  <text x="512" y="510" fill="#8696a0" font-size="11.5">19 anggota</text>
+
+  <rect x="450" y="544" width="304" height="44" rx="8" fill="#0d241b" stroke="#1e5c31"/>
+  <text x="602" y="571" fill="#86efac" font-size="12.5" font-weight="600" text-anchor="middle">Muat Ulang Daftar Grup</text>
+
+  <!-- Right Column: Execution Status -->
+  <rect x="804" y="212" width="356" height="408" rx="12" fill="#0b1e17" stroke="#1e5c31"/>
+  <text x="830" y="248" fill="#ecfdf5" font-size="16" font-weight="700">Hasil Proses Grup</text>
+
+  <rect x="830" y="268" width="304" height="72" rx="9" fill="#052316" stroke="#10b981"/>
+  <text x="846" y="294" fill="#ecfdf5" font-size="13" font-weight="700">+6281288990011</text>
+  <rect x="1044" y="278" width="76" height="22" rx="11" fill="#10b981"/>
+  <text x="1082" y="293" fill="#031207" font-size="10.5" font-weight="800" text-anchor="middle">Berhasil</text>
+  <text x="846" y="320" fill="#a7f3d0" font-size="11.5">Berhasil ditambahkan ke grup.</text>
+
+  <rect x="830" y="354" width="304" height="72" rx="9" fill="#2a1f0b" stroke="#f59e0b"/>
+  <text x="846" y="380" fill="#fef3c7" font-size="13" font-weight="700">+6281377665544</text>
+  <rect x="1024" y="364" width="96" height="22" rx="11" fill="#f59e0b"/>
+  <text x="1072" y="379" fill="#1c1204" font-size="10.5" font-weight="800" text-anchor="middle">Sudah di Grup</text>
+  <text x="846" y="406" fill="#fde68a" font-size="11.5">Nomor ini sudah ada di grup.</text>
+
+  <rect x="830" y="440" width="304" height="96" rx="9" fill="#2a1114" stroke="#ef4444"/>
+  <text x="846" y="466" fill="#fee2e2" font-size="13" font-weight="700">+6282199001122</text>
+  <rect x="1062" y="450" width="58" height="22" rx="11" fill="#ef4444"/>
+  <text x="1091" y="465" fill="#fff" font-size="10.5" font-weight="800" text-anchor="middle">Gagal</text>
+  <text x="846" y="492" fill="#fca5a5" font-size="11">Tidak bisa menambahkan ke group,</text>
+  <text x="846" y="508" fill="#fca5a5" font-size="11">dikarenakan fungsi tambah group dari</text>
+  <text x="846" y="524" fill="#fca5a5" font-size="11">kontak tidak tersimpan di nonaktifkan.</text>
+</svg>

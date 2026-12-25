@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#04100d"/>
+      <stop offset="100%" stop-color="#061913"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0c1f18"/>
+      <stop offset="100%" stop-color="#081611"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#00d964"/>
+      <stop offset="100%" stop-color="#00a884"/>
+    </linearGradient>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    </style>
+  </defs>
+  <rect width="1200" height="660" rx="18" fill="url(#bg)"/>
+  <rect x="16" y="16" width="1168" height="628" rx="14" fill="#07130f" stroke="#184a27" stroke-width="1.5"/>
+
+  <!-- macOS Titlebar -->
+  <rect x="16" y="16" width="1168" height="44" rx="14" fill="#040c09"/>
+  <rect x="16" y="44" width="1168" height="16" fill="#040c09"/>
+  <circle cx="44" cy="38" r="6" fill="#ff5f57"/>
+  <circle cx="64" cy="38" r="6" fill="#febc2e"/>
+  <circle cx="84" cy="38" r="6" fill="#28c840"/>
+  <text x="600" y="43" fill="#86efac" font-size="13" font-weight="600" text-anchor="middle">WANTAP — Semua Alat (Generator &amp; Pemeriksa Nomor WhatsApp)</text>
+
+  <!-- Navigation Bar -->
+  <rect x="40" y="76" width="1120" height="48" rx="10" fill="#05110c" stroke="#184a27" stroke-width="1"/>
+  <rect x="52" y="84" width="134" height="32" rx="7" fill="url(#accent)"/>
+  <text x="119" y="105" fill="#031207" font-size="13" font-weight="700" text-anchor="middle">Semua Alat</text>
+  <text x="256" y="105" fill="#86efac" font-size="13" font-weight="600" text-anchor="middle">Chat Wizard</text>
+  <text x="394" y="105" fill="#86efac" font-size="13" font-weight="600" text-anchor="middle">Pesan Masuk</text>
+  <text x="530" y="105" fill="#86efac" font-size="13" font-weight="600" text-anchor="middle">Multi Sesi</text>
+  <text x="676" y="105" fill="#86efac" font-size="13" font-weight="600" text-anchor="middle">Kode Perbaikan</text>
+  <rect x="970" y="84" width="58" height="32" rx="7" fill="#0d241b" stroke="#1e5c31"/>
+  <text x="999" y="105" fill="#d1fae5" font-size="12" font-weight="700" text-anchor="middle">UI</text>
+  <rect x="1038" y="84" width="76" height="32" rx="7" fill="#0d241b" stroke="#1e5c31"/>
+  <text x="1076" y="105" fill="#00ff66" font-size="12" font-weight="700" text-anchor="middle">ID | EN</text>
+  <circle cx="1136" cy="100" r="14" fill="#0d241b" stroke="#1e5c31"/>
+  <text x="1136" y="104" fill="#d1fae5" font-size="12" text-anchor="middle">!</text>
+
+  <!-- Left Card: Generator Nomor -->
+  <rect x="40" y="144" width="380" height="476" rx="12" fill="url(#card)" stroke="#1e5c31" stroke-width="1.2"/>
+  <text x="68" y="182" fill="#ecfdf5" font-size="17" font-weight="700">Generator Nomor</text>
+  <text x="68" y="203" fill="#6ee7b7" font-size="12">Lokal Indonesia &amp; Internasional (E.164)</text>
+
+  <text x="68" y="242" fill="#a7f3d0" font-size="12" font-weight="600">Provinsi Indonesia</text>
+  <rect x="68" y="252" width="324" height="40" rx="8" fill="#040d09" stroke="#1e5c31"/>
+  <text x="84" y="277" fill="#ecfdf5" font-size="13">DKI Jakarta &amp; Jawa Barat</text>
+  <text x="372" y="277" fill="#6ee7b7" font-size="12" text-anchor="end">v</text>
+
+  <text x="68" y="318" fill="#a7f3d0" font-size="12" font-weight="600">Operator / Prefix</text>
+  <rect x="68" y="328" width="324" height="40" rx="8" fill="#040d09" stroke="#1e5c31"/>
+  <text x="84" y="353" fill="#ecfdf5" font-size="13">Telkomsel (0811 / 0812 / 0813)</text>
+  <text x="372" y="353" fill="#6ee7b7" font-size="12" text-anchor="end">v</text>
+
+  <text x="68" y="394" fill="#a7f3d0" font-size="12" font-weight="600">Jumlah Nomor</text>
+  <rect x="68" y="404" width="324" height="40" rx="8" fill="#040d09" stroke="#1e5c31"/>
+  <text x="84" y="429" fill="#ecfdf5" font-size="13">500 Nomor</text>
+
+  <rect x="68" y="468" width="324" height="44" rx="9" fill="url(#accent)"/>
+  <text x="230" y="495" fill="#031207" font-size="14" font-weight="700" text-anchor="middle">Generate Nomor</text>
+
+  <rect x="68" y="530" width="324" height="66" rx="9" fill="#05130d" stroke="#184a27"/>
+  <text x="84" y="556" fill="#00ff66" font-size="12" font-weight="700">Jeda Pemeriksaan Aman</text>
+  <text x="84" y="576" fill="#a7f3d0" font-size="11.5">1 - 2 detik per nomor + Auto-Failover Sesi</text>
+
+  <!-- Right Card: Bulk Checker -->
+  <rect x="444" y="144" width="716" height="476" rx="12" fill="url(#card)" stroke="#1e5c31" stroke-width="1.2"/>
+  <text x="476" y="182" fill="#ecfdf5" font-size="17" font-weight="700">Pemeriksa Nomor WhatsApp (Instan &amp; Massal .txt)</text>
+  <text x="476" y="203" fill="#6ee7b7" font-size="12">Sesi Aktif: Sesi 1 (+6285188723128)  |  Cadangan: Sesi 2 Siap</text>
+
+  <!-- Progress Bar -->
+  <text x="476" y="246" fill="#d1fae5" font-size="13" font-weight="600">Progres Pemindaian</text>
+  <text x="1128" y="246" fill="#00ff66" font-size="14" font-weight="700" text-anchor="end">72% (360 / 500)</text>
+  <rect x="476" y="258" width="652" height="18" rx="9" fill="#040d09" stroke="#184a27"/>
+  <rect x="478" y="260" width="468" height="14" rx="7" fill="url(#accent)"/>
+
+  <!-- Action Buttons -->
+  <rect x="476" y="294" width="142" height="38" rx="8" fill="#0d281a" stroke="#1e5c31"/>
+  <text x="547" y="318" fill="#d1fae5" font-size="13" font-weight="600" text-anchor="middle">Jeda</text>
+  <rect x="630" y="294" width="142" height="38" rx="8" fill="url(#accent)"/>
+  <text x="701" y="318" fill="#031207" font-size="13" font-weight="700" text-anchor="middle">Lanjutkan</text>
+  <rect x="784" y="294" width="142" height="38" rx="8" fill="#2c1215" stroke="#7f1d1d"/>
+  <text x="855" y="318" fill="#fca5a5" font-size="13" font-weight="600" text-anchor="middle">Berhenti</text>
+  <rect x="938" y="294" width="190" height="38" rx="8" fill="#0d241b" stroke="#00a884"/>
+  <text x="1033" y="318" fill="#6ee7b7" font-size="12.5" font-weight="600" text-anchor="middle">Cari Info WA Business</text>
+
+  <!-- 3 Result Columns -->
+  <rect x="476" y="356" width="204" height="236" rx="10" fill="#05140e" stroke="#10b981"/>
+  <text x="578" y="388" fill="#10b981" font-size="30" font-weight="800" text-anchor="middle">142</text>
+  <text x="578" y="410" fill="#d1fae5" font-size="12" font-weight="600" text-anchor="middle">Ditemukan (Dengan Foto)</text>
+  <text x="494" y="446" fill="#a7f3d0" font-size="11.5">+6281280001122</text>
+  <text x="494" y="468" fill="#a7f3d0" font-size="11.5">+6281398765432</text>
+  <text x="494" y="490" fill="#a7f3d0" font-size="11.5">+6281122334455</text>
+  <text x="494" y="512" fill="#a7f3d0" font-size="11.5">+6285244556677</text>
+  <rect x="494" y="542" width="168" height="34" rx="7" fill="#0a2e20" stroke="#10b981"/>
+  <text x="578" y="564" fill="#6ee7b7" font-size="12" font-weight="600" text-anchor="middle">Unduh .txt</text>
+
+  <rect x="700" y="356" width="204" height="236" rx="10" fill="#05140e" stroke="#f59e0b"/>
+  <text x="802" y="388" fill="#fbbf24" font-size="30" font-weight="800" text-anchor="middle">118</text>
+  <text x="802" y="410" fill="#d1fae5" font-size="12" font-weight="600" text-anchor="middle">Ditemukan (Tanpa Foto)</text>
+  <text x="718" y="446" fill="#fde68a" font-size="11.5">+6281299008811</text>
+  <text x="718" y="468" fill="#fde68a" font-size="11.5">+6282133445511</text>
+  <text x="718" y="490" fill="#fde68a" font-size="11.5">+6281377889900</text>
+  <text x="718" y="512" fill="#fde68a" font-size="11.5">+6285311229988</text>
+  <rect x="718" y="542" width="168" height="34" rx="7" fill="#2a210d" stroke="#f59e0b"/>
+  <text x="802" y="564" fill="#fde68a" font-size="12" font-weight="600" text-anchor="middle">Unduh .txt</text>
+
+  <rect x="924" y="356" width="204" height="236" rx="10" fill="#05140e" stroke="#ef4444"/>
+  <text x="1026" y="388" fill="#f87171" font-size="30" font-weight="800" text-anchor="middle">100</text>
+  <text x="1026" y="410" fill="#d1fae5" font-size="12" font-weight="600" text-anchor="middle">Tidak Ditemukan</text>
+  <text x="942" y="446" fill="#fca5a5" font-size="11">Nomor Tidak ada, keterangan:</text>
+  <text x="942" y="464" fill="#fca5a5" font-size="11">nomor tidak ditemukan,</text>
+  <text x="942" y="482" fill="#fca5a5" font-size="11">foto profil tidak ada.</text>
+  <rect x="942" y="542" width="168" height="34" rx="7" fill="#2b1214" stroke="#ef4444"/>
+  <text x="1026" y="564" fill="#fca5a5" font-size="12" font-weight="600" text-anchor="middle">Unduh .txt</text>
+</svg>

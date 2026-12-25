@@ -358,30 +358,6 @@ interface InboxContact {
   isCustom?: boolean;
 }
 
-interface InboxStoryItem {
-  id: string;
-  type: string;
-  body: string;
-  caption: string;
-  backgroundColor: string;
-  timestamp: number;
-  isFromMe: boolean;
-  hasMedia: boolean;
-  viewed: boolean;
-  mimetype: string;
-  thumbnail?: string | null;
-}
-
-interface InboxStoryGroup {
-  authorId: string;
-  name: string;
-  phoneDigits: string;
-  profilePicUrl: string | null;
-  hasUnviewed: boolean;
-  latestTimestamp: number;
-  items: InboxStoryItem[];
-}
-
 type AttachmentKind = 'image' | 'video' | 'audio' | 'voice' | 'document';
 
 interface MessageAckMeta {
@@ -1423,7 +1399,7 @@ export default function App() {
     }
   }, [inboxError, pushToast]);
   const [inboxSearchQuery, setInboxSearchQuery] = useState('');
-  const [inboxFilter, setInboxFilter] = useState<'all' | 'unread' | 'groups' | 'calls' | 'stories'>('all');
+  const [inboxFilter, setInboxFilter] = useState<'all' | 'unread' | 'groups' | 'calls'>('all');
   const [inboxCalls, setInboxCalls] = useState<InboxCallLogEntry[]>([]);
   const [inboxLoadingCalls, setInboxLoadingCalls] = useState(false);
   const [inboxFabTab, setInboxFabTab] = useState<'contacts' | 'add' | 'group'>('contacts');
@@ -1441,53 +1417,8 @@ export default function App() {
   const [newGroupManualPhone, setNewGroupManualPhone] = useState('');
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [createGroupMsg, setCreateGroupMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [inboxStories, setInboxStories] = useState<InboxStoryGroup[]>([]);
-  const [inboxLoadingStories, setInboxLoadingStories] = useState(false);
-  const [inboxStoriesError, setInboxStoriesError] = useState('');
   const [inboxMaximized, setInboxMaximized] = useState(false);
-  const [activeStoryGroupIdx, setActiveStoryGroupIdx] = useState<number | null>(null);
-  const [activeStoryItemIdx, setActiveStoryItemIdx] = useState(0);
-  const [storyPaused, setStoryPaused] = useState(false);
-  const [storyViewedIds, setStoryViewedIds] = useState<Record<string, boolean>>(() => {
-    try {
-      const raw = localStorage.getItem('wantap_viewed_story_ids_session-1');
-      if (!raw) return {};
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return {};
-      const map: Record<string, boolean> = {};
-      for (const id of parsed.slice(-600)) {
-        if (typeof id === 'string' && id) map[id] = true;
-      }
-      return map;
-    } catch {
-      return {};
-    }
-  });
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(`wantap_viewed_story_ids_${activeSessionId}`);
-      if (!raw) {
-        setStoryViewedIds({});
-        return;
-      }
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) {
-        setStoryViewedIds({});
-        return;
-      }
-      const map: Record<string, boolean> = {};
-      for (const id of parsed.slice(-600)) {
-        if (typeof id === 'string' && id) map[id] = true;
-      }
-      setStoryViewedIds(map);
-    } catch {
-      setStoryViewedIds({});
-    }
-  }, [activeSessionId]);
   const [groupContactSearch, setGroupContactSearch] = useState('');
-  const [storyMediaCache, setStoryMediaCache] = useState<
-    Record<string, { loading: boolean; dataUrl?: string; mimetype?: string; error?: string }>
-  >({});
   const [inboxOpenPhone, setInboxOpenPhone] = useState('');
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [activeChatInfo, setActiveChatInfo] = useState<InboxChat | null>(null);
@@ -1611,9 +1542,8 @@ export default function App() {
       socketRef.current.emit('inbox_get_chats');
       setInboxLoadingCalls(true);
       socketRef.current.emit('inbox_get_calls');
-      // Preload kontak & story di background agar pencarian nama & story terasa instan
+      // Preload kontak di background agar pencarian nama terasa instan
       socketRef.current.emit('inbox_get_contacts');
-      socketRef.current.emit('inbox_get_stories', { force: true });
     } else if (activePage !== 'inbox') {
       clearInboxAutoRetry();
     }
@@ -1947,10 +1877,6 @@ export default function App() {
             setActiveChatId(null);
             setActiveChatInfo(null);
             setInboxCalls([]);
-            setInboxStories([]);
-            setInboxStoriesError('');
-            setStoryMediaCache({});
-            setActiveStoryGroupIdx(null);
             setInboxContacts([]);
             setInboxMediaMap({});
             setWizardGroups([]);
@@ -2161,7 +2087,6 @@ export default function App() {
           if (socket.connected) {
             setInboxLoadingChats(true);
             socket.emit('inbox_get_chats');
-            socket.emit('inbox_get_stories', { force: true });
           }
         }, 900);
       }
@@ -3078,81 +3003,6 @@ export default function App() {
       },
     );
 
-    socket.on('inbox_stories', (data: { sessionId?: string; stories?: InboxStoryGroup[]; error?: string; stale?: boolean; cached?: boolean }) => {
-      if (data?.sessionId && data.sessionId !== activeSessionIdRef.current) return;
-      setInboxLoadingStories(false);
-      if (data?.error) {
-        setInboxStoriesError(data.error);
-        return;
-      }
-      setInboxStoriesError('');
-      const list = Array.isArray(data?.stories)
-        ? data.stories.map((g) => ({
-            ...g,
-            profilePicUrl: getSafeExternalUrl(g.profilePicUrl),
-          }))
-        : [];
-      setInboxStories((prev) => {
-        if (data?.stale && prev.length > 0) return prev;
-        if (list.length === 0 && prev.length > 0 && data?.stale) return prev;
-        return list;
-      });
-    });
-
-    socket.on(
-      'inbox_stories_meta',
-      (data: { sessionId?: string; updates?: Array<{ authorId?: string; name?: string; phoneDigits?: string; profilePicUrl?: string | null }> }) => {
-        if (data?.sessionId && data.sessionId !== activeSessionIdRef.current) return;
-        const updates = Array.isArray(data?.updates) ? data.updates : [];
-        if (updates.length === 0) return;
-        const map = new Map<string, { name?: string; phoneDigits?: string; profilePicUrl?: string | null }>();
-        for (const u of updates) {
-          if (u?.authorId) map.set(u.authorId, u);
-        }
-        if (map.size === 0) return;
-        const isRealTextName = (v?: string) => {
-          const s = (v || '').trim();
-          return Boolean(s && s !== 'Kontak' && !/^[+0-9\s\-()]+$/.test(s));
-        };
-        setInboxStories((prev) =>
-          prev.map((g) => {
-            const u = map.get(g.authorId);
-            if (!u) return g;
-            const nextName = isRealTextName(u.name)
-              ? u.name!.trim()
-              : isRealTextName(g.name)
-                ? g.name
-                : u.name || g.name;
-            return {
-              ...g,
-              name: nextName,
-              phoneDigits: u.phoneDigits || g.phoneDigits,
-              profilePicUrl: u.profilePicUrl !== undefined ? getSafeExternalUrl(u.profilePicUrl) : g.profilePicUrl,
-            };
-          }),
-        );
-      },
-    );
-
-    socket.on('inbox_story_media', (data: { sessionId?: string; storyId?: string; dataUrl?: string; mimetype?: string; error?: string }) => {
-      if (data?.sessionId && data.sessionId !== activeSessionIdRef.current) return;
-      const sid = String(data?.storyId || '');
-      if (!sid) return;
-      const safeDataUrl = getSafeMediaDataUrl(data?.dataUrl);
-      const isAllowedStoryMedia = Boolean(safeDataUrl && /^data:(image|video)\//i.test(safeDataUrl));
-      if (data?.error || !safeDataUrl || !isAllowedStoryMedia) {
-        setStoryMediaCache((prev) => ({
-          ...prev,
-          [sid]: { loading: false, error: data?.error || 'Media status tidak tersedia.' },
-        }));
-        return;
-      }
-      setStoryMediaCache((prev) => ({
-        ...prev,
-        [sid]: { loading: false, dataUrl: safeDataUrl, mimetype: data.mimetype },
-      }));
-    });
-
     socket.on(
       'wizard_groups',
       (data: { sessionId?: string; groups?: Array<{ id: string; name: string; participantCount: number }>; error?: string }) => {
@@ -3657,10 +3507,6 @@ export default function App() {
     setActiveChatId(null);
     setActiveChatInfo(null);
     setInboxCalls([]);
-    setInboxStories([]);
-    setInboxStoriesError('');
-    setStoryMediaCache({});
-    setActiveStoryGroupIdx(null);
     setInboxContacts([]);
     setInboxMediaMap({});
     setWizardGroups([]);
@@ -4244,7 +4090,7 @@ export default function App() {
   // Kontak tersimpan yang cocok dengan kotak pencarian utama (muncul langsung di bawah daftar chat)
   const matchingContactsInMainSearch = useMemo(() => {
     const q = inboxSearchQuery.trim().toLowerCase();
-    if (!q || inboxFilter === 'calls' || inboxFilter === 'stories' || inboxFilter === 'groups') return [];
+    if (!q || inboxFilter === 'calls' || inboxFilter === 'groups') return [];
     const qDigits = q.replace(/[^0-9]/g, '');
     const chatPhones = new Set(
       filteredInboxChats
@@ -4298,126 +4144,6 @@ export default function App() {
       return nameMatch || digitMatch;
     });
   }, [inboxContacts, groupContactSearch]);
-
-  const getStoryDisplayName = useCallback(
-    (g: InboxStoryGroup): string => {
-      const isReadable = (v?: string | null) => {
-        const s = (v || '').trim();
-        return Boolean(s && s !== 'Kontak' && !/^[+0-9\s\-()]+$/.test(s));
-      };
-      if (isReadable(g.name)) return g.name.trim();
-      const digits = (g.phoneDigits || '').replace(/[^0-9]/g, '');
-      const contactMatch = inboxContacts.find(
-        (c) => (digits && c.phoneDigits === digits) || c.jid === g.authorId || c.id === g.authorId,
-      );
-      if (contactMatch && isReadable(contactMatch.name)) return contactMatch.name.trim();
-      const chatMatch = inboxChats.find(
-        (c) => c.id === g.authorId || (digits && getValidDisplayPhoneDigits(c.id, c.phoneDigits) === digits),
-      );
-      if (chatMatch && isReadable(chatMatch.name)) return chatMatch.name.trim();
-      if (digits) return `+${digits}`;
-      return g.name && g.name !== 'Kontak' ? g.name : 'Kontak';
-    },
-    [inboxContacts, inboxChats],
-  );
-
-  const hasUnviewedStories = useMemo(
-    () =>
-      inboxStories.some(
-        (g) => g.hasUnviewed && g.items.some((it) => !it.viewed && !it.isFromMe && !storyViewedIds[it.id]),
-      ),
-    [inboxStories, storyViewedIds],
-  );
-
-  // Auto-mark story viewed + prefetch next story media + keyboard/auto-advance timer
-  useEffect(() => {
-    if (activeStoryGroupIdx === null) return;
-    const group = inboxStories[activeStoryGroupIdx];
-    const item = group?.items?.[activeStoryItemIdx];
-    if (!group || !item) return;
-
-    setStoryViewedIds((prev) => {
-      if (prev[item.id]) return prev;
-      const next = { ...prev, [item.id]: true };
-      try {
-        const keys = Object.keys(next).slice(-600);
-        localStorage.setItem(`wantap_viewed_story_ids_${activeSessionIdRef.current}`, JSON.stringify(keys));
-      } catch {
-        // ignore quota errors
-      }
-      return next;
-    });
-
-    const curCache = storyMediaCache[item.id];
-    // Pastikan media item saat ini dimuat terlebih dahulu (jangan rebutan bandwidth dengan prefetch)
-    if (item.hasMedia && !curCache && socketRef.current && isSocketConnected && isWhatsAppReady) {
-      setStoryMediaCache((prev) => ({ ...prev, [item.id]: { loading: true } }));
-      socketRef.current.emit('inbox_get_story_media', { storyId: item.id });
-    }
-    // Prefetch 1 story berikutnya HANYA setelah media saat ini selesai dimuat (atau jika item saat ini teks)
-    const curReady = !item.hasMedia || Boolean(curCache && !curCache.loading);
-    const nextItem =
-      group.items[activeStoryItemIdx + 1] || inboxStories[activeStoryGroupIdx + 1]?.items?.[0];
-    if (
-      curReady &&
-      nextItem &&
-      nextItem.hasMedia &&
-      !storyMediaCache[nextItem.id] &&
-      socketRef.current &&
-      isSocketConnected &&
-      isWhatsAppReady
-    ) {
-      setStoryMediaCache((prev) => ({ ...prev, [nextItem.id]: { loading: true } }));
-      socketRef.current.emit('inbox_get_story_media', { storyId: nextItem.id });
-    }
-
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setActiveStoryGroupIdx(null);
-      } else if (e.key === 'ArrowRight') {
-        if (activeStoryItemIdx + 1 < group.items.length) setActiveStoryItemIdx((v) => v + 1);
-        else if (activeStoryGroupIdx + 1 < inboxStories.length) {
-          setActiveStoryGroupIdx((v) => (v === null ? null : v + 1));
-          setActiveStoryItemIdx(0);
-        } else {
-          setActiveStoryGroupIdx(null);
-        }
-      } else if (e.key === 'ArrowLeft') {
-        if (activeStoryItemIdx > 0) setActiveStoryItemIdx((v) => v - 1);
-        else if (activeStoryGroupIdx > 0) {
-          const prevG = inboxStories[activeStoryGroupIdx - 1];
-          setActiveStoryGroupIdx(activeStoryGroupIdx - 1);
-          setActiveStoryItemIdx(Math.max(0, (prevG?.items?.length || 1) - 1));
-        }
-      } else if (e.key === ' ') {
-        e.preventDefault();
-        setStoryPaused((p) => !p);
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-
-    // Auto-advance setiap 5.5 detik untuk story teks / foto (video memakai onEnded)
-    const isVideo = item.type === 'video' || Boolean(storyMediaCache[item.id]?.mimetype?.startsWith('video/'));
-    const waitingMedia = item.hasMedia && !storyMediaCache[item.id]?.dataUrl && !storyMediaCache[item.id]?.error;
-    let timerId: number | null = null;
-    if (!storyPaused && !isVideo && !waitingMedia) {
-      timerId = window.setTimeout(() => {
-        if (activeStoryItemIdx + 1 < group.items.length) {
-          setActiveStoryItemIdx((v) => v + 1);
-        } else if (activeStoryGroupIdx + 1 < inboxStories.length) {
-          setActiveStoryGroupIdx((v) => (v === null ? null : v + 1));
-          setActiveStoryItemIdx(0);
-        } else {
-          setActiveStoryGroupIdx(null);
-        }
-      }, 5500);
-    }
-
-    return () => {
-      window.removeEventListener('keydown', handleKey);
-      if (timerId !== null) window.clearTimeout(timerId);
-    };
-  }, [activeStoryGroupIdx, activeStoryItemIdx, inboxStories, storyMediaCache, storyPaused, isSocketConnected, isWhatsAppReady]);
 
   const filteredInboxCalls = useMemo(() => {
     const q = inboxSearchQuery.trim().toLowerCase();
@@ -5047,12 +4773,15 @@ export default function App() {
         {/* Top Bar (Desktop 3-zone + Mobile WANTAP Dropdown) */}
         {/* Top Header with Dedicated Centered Brand Bar */}
         <header className="sticky top-0 z-30 border-b border-[#184a27] bg-[#040c06]/95 backdrop-blur">
-          {/* Dedicated Centered App Name Header Bar */}
-          <div className="border-b border-[#143d20]/80 bg-[#020904] px-4 py-1.5 sm:py-2 text-center">
-            <div className="mx-auto flex items-center justify-center gap-2">
-              <h1 className="select-none font-mono text-base font-extrabold tracking-[0.25em] text-[#00ff66] sm:text-lg sm:tracking-[0.3em]">
-                {t.brand}
-              </h1>
+          {/* Dedicated Centered Brand Banner Header Bar */}
+          <div className="border-b border-[#143d20]/80 bg-[#051214] px-3 py-1.5 text-center">
+            <div className="mx-auto flex max-w-[1440px] items-center justify-center gap-2.5">
+              <img
+                src="/og-wantap.jpg"
+                alt="WANTAP — WhatsApp Web Tool by Donny"
+                referrerPolicy="no-referrer"
+                className="h-11 sm:h-14 w-auto max-w-[340px] sm:max-w-[420px] rounded-md object-contain shadow-[0_0_20px_rgba(16,185,129,0.22)] select-none"
+              />
               {activePage === 'inbox' && totalUnreadInbox > 0 && (
                 <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#00a884] px-1.5 text-[11px] font-bold text-[#111b21] tabular-nums">
                   {totalUnreadInbox}
@@ -7565,7 +7294,7 @@ export default function App() {
                         }}
                         title={t.inboxChatHeading}
                         className={`relative flex h-10 w-10 items-center justify-center rounded-full transition ${
-                          !showInboxFabPopover && inboxFilter !== 'stories' && inboxFilter !== 'calls'
+                          !showInboxFabPopover && inboxFilter !== 'calls'
                             ? 'bg-[#374248] text-[#e9edef]'
                             : 'text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]'
                         }`}
@@ -7575,35 +7304,6 @@ export default function App() {
                           <span className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#00a884] px-1 text-[10px] font-bold text-[#111b21] tabular-nums">
                             {totalUnreadInbox > 99 ? '99+' : totalUnreadInbox}
                           </span>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowInboxFabPopover(false);
-                          setInboxFilter('stories');
-                          if (isSocketConnected && isWhatsAppReady && socketRef.current) {
-                            if (inboxStories.length === 0) setInboxLoadingStories(true);
-                            socketRef.current.emit('inbox_get_stories', { force: inboxStories.length === 0 });
-                          }
-                        }}
-                        title={t.inboxStoriesTitle}
-                        className={`relative flex h-10 w-10 items-center justify-center rounded-full transition ${
-                          !showInboxFabPopover && inboxFilter === 'stories'
-                            ? 'bg-[#374248] text-[#00a884]'
-                            : 'text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]'
-                        }`}
-                      >
-                        <svg viewBox="0 0 24 24" className="h-[21px] w-[21px]" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M12 3a9 9 0 0 1 7.8 4.5" strokeLinecap="round" />
-                          <path d="M20.9 11a9 9 0 0 1-3.4 8" strokeLinecap="round" />
-                          <path d="M13 20.9a9 9 0 0 1-8.5-3.4" strokeLinecap="round" />
-                          <path d="M3.1 13A9 9 0 0 1 8.5 3.7" strokeLinecap="round" />
-                          <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
-                        </svg>
-                        {hasUnviewedStories && (
-                          <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border-2 border-[#202c33] bg-[#00a884]" />
                         )}
                       </button>
 
@@ -7670,11 +7370,7 @@ export default function App() {
                     {/* Header Sidebar (#111b21 modern WhatsApp Web) */}
                     <div className="flex h-[59px] shrink-0 items-center justify-between gap-2 bg-[#111b21] px-4">
                       <h2 className="truncate text-[22px] font-bold tracking-tight text-[#e9edef]">
-                        {inboxFilter === 'stories'
-                          ? 'Status'
-                          : inboxFilter === 'calls'
-                            ? t.inboxFilterCalls
-                            : t.inboxChatHeading}
+                        {inboxFilter === 'calls' ? t.inboxFilterCalls : t.inboxChatHeading}
                       </h2>
                       <div className="flex items-center gap-1">
                         <button
@@ -7694,21 +7390,12 @@ export default function App() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            if (inboxFilter === 'stories') {
-                              if (socketRef.current && isSocketConnected && isWhatsAppReady) {
-                                setInboxLoadingStories(true);
-                                socketRef.current.emit('inbox_get_stories', { force: true });
-                              }
-                            } else {
-                              handleRefreshInboxChats();
-                            }
-                          }}
+                          onClick={() => handleRefreshInboxChats()}
                           disabled={!isSocketConnected || !isWhatsAppReady || inboxLoadingChats}
                           title={t.inboxRefreshTitle}
                           className="flex h-9 w-9 items-center justify-center rounded-full text-[#aebac1] transition hover:bg-[#202c33] hover:text-[#e9edef] disabled:opacity-40"
                         >
-                          <RefreshCw className={`h-[18px] w-[18px] ${inboxLoadingChats || inboxLoadingStories ? 'animate-spin' : ''}`} />
+                          <RefreshCw className={`h-[18px] w-[18px] ${inboxLoadingChats ? 'animate-spin' : ''}`} />
                         </button>
                         <button
                           type="button"
@@ -7796,7 +7483,6 @@ export default function App() {
                             { id: 'unread', label: t.inboxFilterUnread },
                             { id: 'groups', label: t.inboxFilterGroups },
                             { id: 'calls', label: t.inboxFilterCalls },
-                            { id: 'stories', label: t.inboxFilterStories },
                           ] as const
                         ).map((tab) => {
                           const active = inboxFilter === tab.id;
@@ -7810,10 +7496,6 @@ export default function App() {
                                   setInboxLoadingCalls(true);
                                   socketRef.current.emit('inbox_get_calls');
                                 }
-                                if (tab.id === 'stories' && isSocketConnected && isWhatsAppReady && socketRef.current) {
-                                  setInboxLoadingStories(true);
-                                  socketRef.current.emit('inbox_get_stories', { force: inboxStories.length === 0 });
-                                }
                               }}
                               className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[12px] font-medium transition ${
                                 active
@@ -7822,7 +7504,6 @@ export default function App() {
                               }`}
                             >
                               {tab.id === 'calls' && <Phone className="h-3 w-3" />}
-                              {tab.id === 'stories' && <span className="h-2 w-2 rounded-full border-2 border-current" />}
                               {tab.label}
                             </button>
                           );
@@ -7840,148 +7521,6 @@ export default function App() {
                             <strong className="text-[#e9edef]">{t.navTools}</strong> {t.inboxNeedQrSuffix}
                           </p>
                         </div>
-                      ) : inboxFilter === 'stories' ? (
-                        <div className="divide-y divide-[#222e35]/70">
-                          <div className="flex items-center justify-between px-4 py-2.5">
-                            <span className="text-[11.5px] font-semibold uppercase tracking-wide text-[#00a884]">
-                              {t.inboxStoriesTitle}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (socketRef.current && isSocketConnected && isWhatsAppReady) {
-                                  setInboxLoadingStories(true);
-                                  socketRef.current.emit('inbox_get_stories', { force: true });
-                                }
-                              }}
-                              className="inline-flex items-center gap-1 rounded-full bg-[#202c33] px-2.5 py-1 text-[11px] text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]"
-                            >
-                              <RefreshCw className={`h-3 w-3 ${inboxLoadingStories ? 'animate-spin' : ''}`} />
-                              <span>{t.inboxRefreshTitle}</span>
-                            </button>
-                          </div>
-                          {inboxLoadingStories && inboxStories.length === 0 ? (
-                            <div className="flex flex-col items-center justify-center gap-2.5 p-8 text-center text-[13px] text-[#8696a0]">
-                              <Loader2 className="h-6 w-6 animate-spin text-[#00a884]" />
-                              <p>{t.inboxStoriesLoading}</p>
-                            </div>
-                          ) : inboxStoriesError && inboxStories.length === 0 ? (
-                            <div className="p-6 text-center text-[12.5px] text-amber-300">{inboxStoriesError}</div>
-                          ) : inboxStories.length === 0 ? (
-                            <div className="flex flex-col items-center justify-center gap-3 p-8 text-center text-[13px] text-[#8696a0]">
-                              <Clock className="h-7 w-7 text-[#8696a0]/60" />
-                              <p>{t.inboxStoriesEmpty}</p>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (socketRef.current && isSocketConnected && isWhatsAppReady) {
-                                    setInboxLoadingStories(true);
-                                    socketRef.current.emit('inbox_get_stories', { force: true });
-                                  }
-                                }}
-                                className="inline-flex items-center gap-1.5 rounded-full bg-[#00a884] px-4 py-1.5 text-[12px] font-semibold text-[#111b21] shadow transition hover:bg-[#06cf9c]"
-                              >
-                                <RefreshCw className={`h-3.5 w-3.5 ${inboxLoadingStories ? 'animate-spin' : ''}`} />
-                                <span>{lang === 'en' ? 'Reload Status' : 'Muat Ulang Status'}</span>
-                              </button>
-                            </div>
-                          ) : (
-                            <>
-                              {(['recent', 'viewed'] as const).map((bucket) => {
-                                const subset = inboxStories
-                                  .map((g, idx) => ({
-                                    g,
-                                    idx,
-                                    isUnseen:
-                                      g.hasUnviewed &&
-                                      g.items.some((it) => !it.viewed && !it.isFromMe && !storyViewedIds[it.id]),
-                                  }))
-                                  .filter(({ isUnseen }) => (bucket === 'recent' ? isUnseen : !isUnseen))
-                                  .sort((a, b) => (b.g.latestTimestamp || 0) - (a.g.latestTimestamp || 0));
-                                if (subset.length === 0) return null;
-                                return (
-                                  <div key={bucket}>
-                                    <div className="px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#8696a0]">
-                                      {bucket === 'recent' ? t.inboxStoryRecent : t.inboxStoryViewed}
-                                    </div>
-                                      {subset.map(({ g, idx }) => {
-                                        const latest = g.items[g.items.length - 1];
-                                        const isGroupUnseen =
-                                          g.hasUnviewed &&
-                                          g.items.some((it) => !it.viewed && !it.isFromMe && !storyViewedIds[it.id]);
-                                        const segCount = Math.max(1, Math.min(10, g.items.length));
-                                        const circ = 2 * Math.PI * 22;
-                                        const gap = segCount > 1 ? 4 : 0;
-                                        const dash = segCount > 1 ? Math.max(2, circ / segCount - gap) : circ;
-                                        return (
-                                          <button
-                                            key={g.authorId}
-                                            type="button"
-                                            onClick={() => {
-                                              setStoryPaused(false);
-                                              setActiveStoryGroupIdx(idx);
-                                              const firstUnseen = g.items.findIndex(
-                                                (it) => !it.viewed && !it.isFromMe && !storyViewedIds[it.id],
-                                              );
-                                              setActiveStoryItemIdx(firstUnseen >= 0 ? firstUnseen : 0);
-                                            }}
-                                            className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-[#202c33]"
-                                          >
-                                            <div className="relative flex h-[50px] w-[50px] shrink-0 items-center justify-center">
-                                              <svg viewBox="0 0 50 50" className="absolute inset-0 h-full w-full -rotate-90">
-                                                <circle
-                                                  cx="25"
-                                                  cy="25"
-                                                  r="22"
-                                                  fill="none"
-                                                  stroke={isGroupUnseen ? '#00a884' : '#667781'}
-                                                  strokeWidth="2.4"
-                                                  strokeLinecap="round"
-                                                  strokeDasharray={segCount > 1 ? `${dash} ${gap}` : undefined}
-                                                />
-                                              </svg>
-                                              <div className="flex h-[40px] w-[40px] items-center justify-center overflow-hidden rounded-full bg-[#2a3942] text-xs font-semibold text-[#e9edef]">
-                                                {g.profilePicUrl ? (
-                                                  <img
-                                                    src={g.profilePicUrl}
-                                                    alt={getStoryDisplayName(g)}
-                                                    referrerPolicy="no-referrer"
-                                                    className="h-full w-full object-cover"
-                                                  />
-                                                ) : (
-                                                  (getStoryDisplayName(g) || '?').slice(0, 2).toUpperCase()
-                                                )}
-                                              </div>
-                                            </div>
-                                            <div className="min-w-0 flex-1 border-b border-[#222e35]/70 pb-2">
-                                              <div className="flex items-center justify-between gap-2">
-                                                <p className="truncate text-[15px] font-normal text-[#e9edef]">{getStoryDisplayName(g)}</p>
-                                                <span className="shrink-0 text-[11px] text-[#8696a0] tabular-nums">
-                                                  {g.items.length} story
-                                                </span>
-                                              </div>
-                                              <p className="truncate text-[12.5px] text-[#8696a0]">
-                                                {latest?.timestamp
-                                                  ? formatChatTimestamp(latest.timestamp)
-                                                  : ''}{' '}
-                                                {latest?.hasMedia
-                                                  ? latest.type === 'video'
-                                                    ? '· Video'
-                                                    : '· Foto'
-                                                  : latest?.body
-                                                    ? `· ${latest.body.slice(0, 32)}`
-                                                    : ''}
-                                              </p>
-                                            </div>
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  );
-                                })}
-                              </>
-                            )}
-                          </div>
                       ) : inboxFilter === 'calls' ? (
                         inboxLoadingCalls && filteredInboxCalls.length === 0 ? (
                           <div className="flex flex-col items-center justify-center gap-2.5 p-8 text-center text-[13px] text-[#8696a0]">
@@ -8073,81 +7612,6 @@ export default function App() {
                         )
                       ) : (
                         <>
-                          {inboxFilter === 'all' && !inboxSearchQuery.trim() && inboxStories.length > 0 && (
-                            <div className="border-b border-[#222e35]/70 bg-[#111b21] px-3 py-2.5">
-                              <div className="mb-1.5 flex items-center justify-between px-0.5">
-                                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#8696a0]">
-                                  {t.inboxStoriesTitle}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setInboxFilter('stories');
-                                    if (isSocketConnected && isWhatsAppReady && socketRef.current) {
-                                      setInboxLoadingStories(true);
-                                      socketRef.current.emit('inbox_get_stories', { force: inboxStories.length === 0 });
-                                    }
-                                  }}
-                                  className="text-[10.5px] font-medium text-[#00a884] hover:underline"
-                                >
-                                  {lang === 'en' ? 'View all' : 'Lihat semua'}
-                                </button>
-                              </div>
-                              <div className="wa-story-strip flex gap-2.5 overflow-x-auto pb-0.5">
-                                {inboxStories
-                                  .map((g, idx) => ({
-                                    g,
-                                    idx,
-                                    isUnseen:
-                                      g.hasUnviewed &&
-                                      g.items.some((it) => !it.viewed && !it.isFromMe && !storyViewedIds[it.id]),
-                                  }))
-                                  .sort((a, b) => {
-                                    if (a.isUnseen !== b.isUnseen) return a.isUnseen ? -1 : 1;
-                                    return (b.g.latestTimestamp || 0) - (a.g.latestTimestamp || 0);
-                                  })
-                                  .map(({ g, idx, isUnseen }) => (
-                                    <button
-                                      key={g.authorId}
-                                      type="button"
-                                      onClick={() => {
-                                        setStoryPaused(false);
-                                        setActiveStoryGroupIdx(idx);
-                                        const firstUnseen = g.items.findIndex(
-                                          (it) => !it.viewed && !it.isFromMe && !storyViewedIds[it.id],
-                                        );
-                                        setActiveStoryItemIdx(firstUnseen >= 0 ? firstUnseen : 0);
-                                      }}
-                                      className="group flex w-[54px] shrink-0 flex-col items-center gap-1"
-                                    >
-                                      <div
-                                        className={`flex h-[44px] w-[44px] items-center justify-center rounded-full p-[2px] transition group-hover:scale-105 ${
-                                          isUnseen
-                                            ? 'bg-gradient-to-tr from-[#00a884] via-[#25d366] to-[#34b7f1]'
-                                            : 'bg-[#667781]/60'
-                                        }`}
-                                      >
-                                        <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[#2a3942] ring-2 ring-[#111b21] text-[11px] font-semibold text-[#e9edef]">
-                                          {g.profilePicUrl ? (
-                                            <img
-                                              src={g.profilePicUrl}
-                                              alt={getStoryDisplayName(g)}
-                                              referrerPolicy="no-referrer"
-                                              className="h-full w-full object-cover"
-                                            />
-                                          ) : (
-                                            (getStoryDisplayName(g) || '?').slice(0, 2).toUpperCase()
-                                          )}
-                                        </div>
-                                      </div>
-                                      <span className="w-full truncate text-center text-[10.5px] text-[#d1d7db]">
-                                        {(getStoryDisplayName(g) || '?').split(' ')[0]}
-                                      </span>
-                                    </button>
-                                  ))}
-                              </div>
-                            </div>
-                          )}
                           {filteredInboxChats.length === 0 && matchingContactsInMainSearch.length === 0 ? (
                             <div className="space-y-3 p-8 text-center text-[13px] text-[#8696a0]">
                               <p>{t.inboxNoChats}</p>
@@ -12141,182 +11605,6 @@ export default function App() {
           </div>
         </div>
       )}
-
-      {/* Story / Status Viewer Modal 100% Ala WhatsApp Web (Instant Thumbnail + Auto-Advance + Balas) */}
-      {activeStoryGroupIdx !== null && inboxStories[activeStoryGroupIdx] && (() => {
-        const group = inboxStories[activeStoryGroupIdx];
-        const item = group.items[activeStoryItemIdx] || group.items[0];
-        if (!item) return null;
-        const cached = storyMediaCache[item.id];
-        const safeThumb = getSafeMediaDataUrl(item.thumbnail);
-        const goNext = () => {
-          if (activeStoryItemIdx + 1 < group.items.length) {
-            setActiveStoryItemIdx(activeStoryItemIdx + 1);
-          } else if (activeStoryGroupIdx + 1 < inboxStories.length) {
-            setActiveStoryGroupIdx(activeStoryGroupIdx + 1);
-            setActiveStoryItemIdx(0);
-          } else {
-            setActiveStoryGroupIdx(null);
-          }
-        };
-        const goPrev = () => {
-          if (activeStoryItemIdx > 0) {
-            setActiveStoryItemIdx(activeStoryItemIdx - 1);
-          } else if (activeStoryGroupIdx > 0) {
-            const prevGroup = inboxStories[activeStoryGroupIdx - 1];
-            setActiveStoryGroupIdx(activeStoryGroupIdx - 1);
-            setActiveStoryItemIdx(Math.max(0, (prevGroup?.items?.length || 1) - 1));
-          }
-        };
-        const bgHex = /^#[0-9a-fA-F]{6}$/.test(item.backgroundColor) ? item.backgroundColor : '#075e54';
-        return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-3 sm:p-6">
-            <div className="relative flex h-full max-h-[820px] w-full max-w-[460px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0b141a] shadow-2xl">
-              {/* Segmented Progress Bar */}
-              <div className="flex gap-1 px-3 pt-3">
-                {group.items.map((st, sIdx) => (
-                  <div key={st.id} className="h-1 flex-1 overflow-hidden rounded-full bg-white/25">
-                    <div
-                      className={`h-full rounded-full bg-white transition-all duration-300 ${
-                        sIdx < activeStoryItemIdx ? 'w-full' : sIdx === activeStoryItemIdx ? 'w-full opacity-95' : 'w-0'
-                      }`}
-                    />
-                  </div>
-                ))}
-              </div>
-              {/* Story Header */}
-              <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2a3942] text-xs font-semibold text-white">
-                    {group.profilePicUrl ? (
-                      <img src={group.profilePicUrl} alt={getStoryDisplayName(group)} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-                    ) : (
-                      (getStoryDisplayName(group) || '?').slice(0, 2).toUpperCase()
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-[13.5px] font-semibold text-white">{getStoryDisplayName(group)}</p>
-                    <p className="text-[11px] text-white/65 tabular-nums">
-                      {item.timestamp
-                        ? new Date(item.timestamp * 1000).toLocaleString('id-ID', {
-                            day: '2-digit',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : ''}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setStoryPaused((p) => !p)}
-                    aria-label={storyPaused ? 'Lanjutkan story' : 'Jeda story'}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
-                  >
-                    {storyPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveStoryGroupIdx(null)}
-                    aria-label="Tutup Story"
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-              {/* Story Content */}
-              <div
-                className="relative flex flex-1 items-center justify-center overflow-hidden p-4"
-                style={!item.hasMedia ? { backgroundColor: bgHex } : undefined}
-              >
-                {item.hasMedia ? (
-                  cached?.dataUrl ? (
-                    item.type === 'video' || (cached.mimetype && cached.mimetype.startsWith('video/')) ? (
-                      <video
-                        src={cached.dataUrl}
-                        controls
-                        autoPlay
-                        onEnded={goNext}
-                        className="max-h-full max-w-full rounded-lg object-contain"
-                      />
-                    ) : (
-                      <img
-                        src={cached.dataUrl}
-                        alt={item.caption || 'Story'}
-                        className="max-h-full max-w-full rounded-lg object-contain"
-                      />
-                    )
-                  ) : cached?.error ? (
-                    <p className="px-6 text-center text-xs text-amber-300">{cached.error}</p>
-                  ) : (
-                    <div className="relative flex h-full w-full items-center justify-center">
-                      {safeThumb && (
-                        <img
-                          src={safeThumb}
-                          alt=""
-                          className="max-h-full max-w-full rounded-lg object-contain opacity-75 blur-[3px] scale-105"
-                        />
-                      )}
-                      <div className="absolute flex flex-col items-center gap-2 rounded-xl bg-black/45 px-4 py-3 text-white/90 backdrop-blur-sm">
-                        <Loader2 className="h-6 w-6 animate-spin text-[#00a884]" />
-                        <span className="text-xs">Memuat HD...</span>
-                      </div>
-                    </div>
-                  )
-                ) : (
-                  <p className="max-w-full break-words text-center text-xl font-medium leading-relaxed text-white whitespace-pre-wrap">
-                    {item.body || item.caption || '(Status teks kosong)'}
-                  </p>
-                )}
-
-                <button
-                  type="button"
-                  onClick={goPrev}
-                  aria-label="Sebelumnya"
-                  className="absolute left-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white hover:bg-black/65"
-                >
-                  <ChevronLeft className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={goNext}
-                  aria-label="Berikutnya"
-                  className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white hover:bg-black/65"
-                >
-                  <ChevronRight className="h-5 w-5" />
-                </button>
-              </div>
-              {item.hasMedia && (item.caption || item.body) && (
-                <div className="bg-black/75 px-4 py-2.5 text-center text-[13px] text-white/95">
-                  {item.caption || item.body}
-                </div>
-              )}
-              <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-[#111b21]/95 px-4 py-2.5">
-                <span className="text-[11px] text-white/60 tabular-nums">
-                  {activeStoryItemIdx + 1} / {group.items.length}
-                </span>
-                {(group.phoneDigits || group.authorId) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = group.phoneDigits || group.authorId;
-                      setActiveStoryGroupIdx(null);
-                      if (target) handleOpenChatByPhone(target);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#00a884] px-3.5 py-1.5 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c]"
-                  >
-                    <Reply className="h-3.5 w-3.5" />
-                    <span>Balas di Chat</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
 
       {/* Indikator Mode Offline */}
       {!isOnline && (
