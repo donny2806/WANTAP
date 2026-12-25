@@ -1207,6 +1207,7 @@ const storiesFetchInFlight = new Map();
 const storyMediaInFlight = new Map();
 const storyMediaMemoryCache = new Map();
 const STORY_LIST_CACHE_TTL_MS = 90 * 1000;
+const STORY_EMPTY_CACHE_TTL_MS = 5 * 1000;
 const STORY_MEDIA_CACHE_MAX = 45;
 function setStoryMediaCacheEntry(key, dataUrl, mimetype) {
   if (storyMediaMemoryCache.has(key)) storyMediaMemoryCache.delete(key);
@@ -8863,7 +8864,7 @@ io.on('connection', (socket) => {
         let evaluatedTimedOut = false;
         if (client && client.pupPage && !isPupPageDetached(client)) {
           const evaluated = await withTimeout(
-            client.pupPage.evaluate(() => {
+            client.pupPage.evaluate(async () => {
               const safeReq = (mod) => {
                 try {
                   return typeof window.require === 'function' ? window.require(mod) : null;
@@ -8871,78 +8872,201 @@ io.on('connection', (socket) => {
                   return null;
                 }
               };
-              const stMod = safeReq('WAWebStatusCollection');
-              const statusColl =
-                (window.Store && (window.Store.StatusV3 || window.Store.Status)) ||
-                (stMod && (stMod.StatusV3Collection || stMod.StatusCollection)) ||
+              const toArr = (col) => {
+                if (!col || typeof col !== 'object') return [];
+                if (typeof col.getModelsArray === 'function') {
+                  try {
+                    const r = col.getModelsArray();
+                    return Array.isArray(r) ? r : [];
+                  } catch {
+                    return [];
+                  }
+                }
+                if (Array.isArray(col.models)) return col.models;
+                if (Array.isArray(col._models)) return col._models;
+                return [];
+              };
+              const getIdStr = (val) => {
+                if (!val) return '';
+                if (typeof val === 'string') return val;
+                if (typeof val === 'object') {
+                  if (typeof val._serialized === 'string' && val._serialized) return val._serialized;
+                  if (typeof val.user === 'string' && typeof val.server === 'string') return `${val.user}@${val.server}`;
+                }
+                return '';
+              };
+              const waCollections = safeReq('WAWebCollections');
+              const waStatusMod = safeReq('WAWebStatusCollection');
+              const waContactMod = safeReq('WAWebContactCollection');
+              const waChatMod = safeReq('WAWebChatCollection');
+              const waMsgMod = safeReq('WAWebMsgCollection');
+              const contactColl =
+                (waContactMod && waContactMod.ContactCollection) ||
+                (waCollections && waCollections.Contact) ||
+                (window.Store && window.Store.Contact) ||
                 null;
-              const models = statusColl
-                ? typeof statusColl.getModelsArray === 'function'
-                  ? statusColl.getModelsArray()
-                  : Array.isArray(statusColl.models)
-                    ? statusColl.models
-                    : []
-                : [];
-              const out = [];
-              for (const entry of models) {
-                const authorRaw =
-                  typeof entry.id === 'string' ? entry.id : String((entry.id && entry.id._serialized) || '');
-                if (!authorRaw || authorRaw === 'status@broadcast') continue;
-                const c = entry.contact || {};
-                const name = String(c.name || c.shortName || c.pushname || c.formattedName || '').trim();
-                const msgsObj = entry.msgs;
-                const msgList = msgsObj
-                  ? typeof msgsObj.getModelsArray === 'function'
-                    ? msgsObj.getModelsArray()
-                    : Array.isArray(msgsObj.models)
-                      ? msgsObj.models
-                      : []
-                  : [];
-                if (!msgList.length) continue;
-                const items = [];
-                for (const m of msgList.slice(-15)) {
-                  const idRaw = typeof m.id === 'string' ? m.id : String((m.id && m.id._serialized) || '');
-                  if (!idRaw) continue;
-                  const type = String(m.type || 'chat');
-                  const bgHex =
-                    typeof m.backgroundColor === 'number'
-                      ? `#${(m.backgroundColor & 0xffffff).toString(16).padStart(6, '0')}`
-                      : typeof m.backgroundColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(m.backgroundColor)
-                        ? m.backgroundColor
-                        : '#075e54';
-                  const hasMedia = type === 'image' || type === 'video' || Boolean(m.isMedia);
-                  const rawBody = typeof m.body === 'string' ? m.body : '';
-                  const safeBody = hasMedia ? '' : rawBody.slice(0, 600);
-                  const safeCaption = typeof m.caption === 'string' ? m.caption.slice(0, 400) : '';
-                  items.push({
+              const resolveName = (authorId, fallbackObj) => {
+                const pick = (c) => (c ? String(c.name || c.shortName || c.pushname || c.formattedName || c.verifiedName || '').trim() : '');
+                const direct = pick(fallbackObj);
+                if (direct) return direct;
+                if (contactColl && typeof contactColl.get === 'function') {
+                  try {
+                    return pick(contactColl.get(authorId));
+                  } catch {
+                    return '';
+                  }
+                }
+                return '';
+              };
+              const grouped = new Map();
+              const upsertStoryMsg = (authorRaw, m, contactObj, parentUnread) => {
+                if (!authorRaw || authorRaw === 'status@broadcast' || authorRaw.endsWith('@newsletter')) return;
+                const idRaw = getIdStr(m.id || m.__x_id);
+                if (!idRaw) return;
+                const idObj = m.id && typeof m.id === 'object' ? m.id : {};
+                const type = String(m.type || m.__x_type || 'chat');
+                if (type === 'revoked' || type === 'gp2' || type === 'e2e_notification' || type === 'protocol') return;
+                const rawBg = m.backgroundColor !== undefined ? m.backgroundColor : m.__x_backgroundColor;
+                const bgHex =
+                  typeof rawBg === 'number'
+                    ? `#${(rawBg & 0xffffff).toString(16).padStart(6, '0')}`
+                    : typeof rawBg === 'string' && /^#[0-9a-fA-F]{6}$/.test(rawBg)
+                      ? rawBg
+                      : '#075e54';
+                const hasMedia = type === 'image' || type === 'video' || Boolean(m.isMedia || m.mediaData);
+                const rawBody = typeof m.body === 'string' ? m.body : '';
+                const safeBody = hasMedia ? '' : rawBody.slice(0, 600);
+                const safeCaption = typeof m.caption === 'string' ? m.caption.slice(0, 400) : '';
+                const isFromMe = Boolean(idObj.fromMe || m.fromMe);
+                const viewed = Boolean(m.viewed || m.isViewed || (parentUnread === false && !isFromMe));
+                const ts = Number(m.t || m.timestamp || m.__x_t || 0);
+                const mime = typeof m.mimetype === 'string' ? m.mimetype : '';
+
+                let g = grouped.get(authorRaw);
+                if (!g) {
+                  const phoneDigits = authorRaw.endsWith('@c.us') ? authorRaw.split('@')[0].replace(/[^0-9]/g, '') : '';
+                  const resolvedName = resolveName(authorRaw, contactObj);
+                  g = {
+                    authorId: authorRaw,
+                    name: resolvedName || (phoneDigits ? `+${phoneDigits}` : 'Kontak'),
+                    phoneDigits,
+                    unreadHint: Boolean(parentUnread),
+                    itemsMap: new Map(),
+                  };
+                  grouped.set(authorRaw, g);
+                } else if (g.name === 'Kontak' || g.name.startsWith('+')) {
+                  const better = resolveName(authorRaw, contactObj);
+                  if (better) g.name = better;
+                }
+                if (parentUnread) g.unreadHint = true;
+                if (!g.itemsMap.has(idRaw)) {
+                  g.itemsMap.set(idRaw, {
                     id: idRaw,
                     type,
                     body: safeBody,
                     caption: safeCaption,
                     backgroundColor: bgHex,
-                    timestamp: Number(m.t || m.timestamp || 0),
-                    isFromMe: Boolean(m.id && m.id.fromMe),
+                    timestamp: ts,
+                    isFromMe,
                     hasMedia,
-                    viewed: Boolean(m.viewed || m.isViewed),
-                    mimetype: typeof m.mimetype === 'string' ? m.mimetype : '',
+                    viewed,
+                    mimetype: mime,
                     thumbnail: null,
                   });
                 }
+              };
+
+              const statusCollections = [];
+              const maybePush = (c) => {
+                if (c && typeof c === 'object' && !statusCollections.includes(c)) statusCollections.push(c);
+              };
+              maybePush(window.Store && window.Store.StatusV3);
+              maybePush(window.Store && window.Store.Status);
+              maybePush(waStatusMod && waStatusMod.StatusV3Collection);
+              maybePush(waStatusMod && waStatusMod.StatusCollection);
+              maybePush(waCollections && waCollections.StatusV3);
+              maybePush(waCollections && waCollections.Status);
+
+              for (const sc of statusCollections) {
+                const entries = toArr(sc);
+                if (typeof sc.getMyStatus === 'function') {
+                  try {
+                    const mine = sc.getMyStatus();
+                    if (mine && !entries.includes(mine)) entries.unshift(mine);
+                  } catch {
+                    // ignore
+                  }
+                }
+                if (entries.length === 0 && typeof sc.sync === 'function') {
+                  try {
+                    await Promise.race([Promise.resolve(sc.sync()), new Promise((r) => setTimeout(r, 1800))]);
+                    entries.push(...toArr(sc));
+                  } catch {
+                    // ignore
+                  }
+                }
+                for (const entry of entries) {
+                  const authorRaw = getIdStr(entry.id || entry.__x_id || entry.author);
+                  if (!authorRaw || authorRaw === 'status@broadcast') continue;
+                  const parentUnread =
+                    typeof entry.unreadCount === 'number' ? entry.unreadCount > 0 : typeof entry.hasUnread === 'boolean' ? entry.hasUnread : undefined;
+                  const msgList = toArr(entry.msgs || entry.messages || entry.__x_msgs);
+                  for (const m of msgList.slice(-20)) {
+                    upsertStoryMsg(authorRaw, m, entry.contact || entry.senderObj || null, parentUnread);
+                  }
+                }
+              }
+
+              const chatColl =
+                (waChatMod && waChatMod.ChatCollection) ||
+                (waCollections && waCollections.Chat) ||
+                (window.Store && window.Store.Chat) ||
+                null;
+              if (chatColl && typeof chatColl.get === 'function') {
+                try {
+                  const statusChat = chatColl.get('status@broadcast');
+                  if (statusChat) {
+                    const msgList = toArr(statusChat.msgs || statusChat.messages);
+                    for (const m of msgList.slice(-120)) {
+                      const authorRaw = getIdStr(m.author || m.__x_author || m.from || (m.senderObj && m.senderObj.id));
+                      upsertStoryMsg(authorRaw, m, m.senderObj || null);
+                    }
+                  }
+                } catch {
+                  // ignore
+                }
+              }
+
+              if (grouped.size === 0) {
+                const msgColl =
+                  (waMsgMod && waMsgMod.MsgCollection) ||
+                  (waCollections && waCollections.Msg) ||
+                  (window.Store && window.Store.Msg) ||
+                  null;
+                for (const m of toArr(msgColl)) {
+                  const remoteStr = getIdStr((m.id && typeof m.id === 'object' ? m.id.remote : null) || m.to);
+                  if (!m.isStatus && !m.isStatusV3 && remoteStr !== 'status@broadcast') continue;
+                  const authorRaw = getIdStr(m.author || m.__x_author || (m.senderObj && m.senderObj.id) || m.from);
+                  upsertStoryMsg(authorRaw, m, m.senderObj || null);
+                }
+              }
+
+              const out = [];
+              for (const g of grouped.values()) {
+                const items = Array.from(g.itemsMap.values()).sort((a, b) => a.timestamp - b.timestamp).slice(-15);
                 if (!items.length) continue;
-                items.sort((a, b) => a.timestamp - b.timestamp);
-                const phoneDigits = authorRaw.endsWith('@c.us') ? authorRaw.split('@')[0].replace(/[^0-9]/g, '') : '';
                 out.push({
-                  authorId: authorRaw,
-                  name: name || (phoneDigits ? `+${phoneDigits}` : 'Kontak'),
-                  phoneDigits,
-                  hasUnviewed: items.some((it) => !it.viewed && !it.isFromMe),
+                  authorId: g.authorId,
+                  name: g.name,
+                  phoneDigits: g.phoneDigits,
+                  hasUnviewed: items.some((it) => !it.viewed && !it.isFromMe) || g.unreadHint,
                   latestTimestamp: items[items.length - 1].timestamp || 0,
                   items,
                 });
               }
               return out;
             }),
-            6000,
+            8000,
             'getStories',
           ).catch(() => null);
           if (evaluated === null) {
@@ -8964,11 +9088,11 @@ io.on('connection', (socket) => {
         if (evaluatedTimedOut && cached && cached.list.length > 0) {
           return { stories: cached.list, stale: true };
         }
-        if (!evaluatedTimedOut && rawGroups.length === 0 && client && typeof client.getChatById === 'function') {
+        if (rawGroups.length === 0 && client && typeof client.getChatById === 'function') {
           try {
-            const statusChat = await withTimeout(client.getChatById('status@broadcast'), 4500, 'statusChat');
+            const statusChat = await withTimeout(client.getChatById('status@broadcast'), 5000, 'statusChat');
             if (statusChat && typeof statusChat.fetchMessages === 'function') {
-              const msgs = await withTimeout(statusChat.fetchMessages({ limit: 25 }), 4500, 'statusMessages');
+              const msgs = await withTimeout(statusChat.fetchMessages({ limit: 50 }), 6000, 'statusMessages');
               const map = new Map();
               for (const m of msgs) {
                 const authorId = String(m.author || m.from || '');
@@ -9015,8 +9139,10 @@ io.on('connection', (socket) => {
           if (a.hasUnviewed !== b.hasUnviewed) return a.hasUnviewed ? -1 : 1;
           return b.latestTimestamp - a.latestTimestamp;
         });
-        if (rawGroups.length > 0 || !cached || cached.list.length === 0) {
+        if (rawGroups.length > 0) {
           sessionStoriesCache.set(targetSid, { list: rawGroups, expiresAt: Date.now() + STORY_LIST_CACHE_TTL_MS });
+        } else if (!cached || cached.list.length === 0) {
+          sessionStoriesCache.set(targetSid, { list: [], expiresAt: Date.now() + STORY_EMPTY_CACHE_TTL_MS });
         }
         if (rawGroups.length > 0) {
           (async () => {
@@ -9100,25 +9226,92 @@ io.on('connection', (socket) => {
       try {
         let targetMsg = null;
         if (client && typeof client.getMessageById === 'function') {
-          targetMsg = (await withTimeout(client.getMessageById(storyId), 4000, 'story.getMessageById').catch(() => null)) || null;
+          targetMsg = (await withTimeout(client.getMessageById(storyId), 4500, 'story.getMessageById').catch(() => null)) || null;
         }
         if (!targetMsg && client && typeof client.getChatById === 'function') {
-          const statusChat = await withTimeout(client.getChatById('status@broadcast'), 4500, 'story.statusChat').catch(() => null);
+          const statusChat = await withTimeout(client.getChatById('status@broadcast'), 5000, 'story.statusChat').catch(() => null);
           if (statusChat && typeof statusChat.fetchMessages === 'function') {
-            const list = await withTimeout(statusChat.fetchMessages({ limit: 40 }), 5000, 'story.fetchMessages').catch(() => []);
+            const list = await withTimeout(statusChat.fetchMessages({ limit: 60 }), 6000, 'story.fetchMessages').catch(() => []);
             targetMsg = list.find((m) => m.id && m.id._serialized === storyId) || null;
           }
         }
-        if (!targetMsg || typeof targetMsg.downloadMedia !== 'function') {
-          return { storyId, error: 'Media status tidak tersedia atau sudah kedaluwarsa.' };
+        if (targetMsg && typeof targetMsg.downloadMedia === 'function') {
+          const media = await withTimeout(targetMsg.downloadMedia(), 18000, 'story.downloadMedia').catch(() => null);
+          if (media && media.data) {
+            const mime = String(media.mimetype || 'image/jpeg').split(';')[0].trim().toLowerCase();
+            if (mime.startsWith('image/') || mime.startsWith('video/')) {
+              const dataUrl = `data:${mime};base64,${media.data}`;
+              setStoryMediaCacheEntry(cacheKey, dataUrl, mime);
+              return { storyId, mimetype: mime, dataUrl };
+            }
+          }
         }
-        const media = await withTimeout(targetMsg.downloadMedia(), 18000, 'story.downloadMedia');
-        if (!media || !media.data) return { storyId, error: 'Media status kosong.' };
-        const mime = String(media.mimetype || 'image/jpeg').split(';')[0].trim().toLowerCase();
-        if (!mime.startsWith('image/') && !mime.startsWith('video/')) return { storyId, error: 'Format media status tidak didukung.' };
-        const dataUrl = `data:${mime};base64,${media.data}`;
-        setStoryMediaCacheEntry(cacheKey, dataUrl, mime);
-        return { storyId, mimetype: mime, dataUrl };
+        if (client && client.pupPage && !isPupPageDetached(client)) {
+          const evalMedia = await withTimeout(
+            client.pupPage.evaluate(async (idStr) => {
+              const safeReq = (mod) => {
+                try {
+                  return typeof window.require === 'function' ? window.require(mod) : null;
+                } catch {
+                  return null;
+                }
+              };
+              const waCollections = safeReq('WAWebCollections');
+              const waMsgMod = safeReq('WAWebMsgCollection');
+              const waStatusMod = safeReq('WAWebStatusCollection');
+              const msgColl =
+                (waMsgMod && waMsgMod.MsgCollection) ||
+                (waCollections && waCollections.Msg) ||
+                (window.Store && window.Store.Msg) ||
+                null;
+              let msg = null;
+              if (msgColl && typeof msgColl.get === 'function') {
+                try {
+                  msg = msgColl.get(idStr) || null;
+                } catch {
+                  msg = null;
+                }
+              }
+              if (!msg) {
+                const sc =
+                  (window.Store && (window.Store.StatusV3 || window.Store.Status)) ||
+                  (waStatusMod && (waStatusMod.StatusV3Collection || waStatusMod.StatusCollection)) ||
+                  null;
+                const models = sc && typeof sc.getModelsArray === 'function' ? sc.getModelsArray() : [];
+                for (const entry of models) {
+                  const arr = entry.msgs && typeof entry.msgs.getModelsArray === 'function' ? entry.msgs.getModelsArray() : [];
+                  const found = arr.find((m) => String((m.id && m.id._serialized) || m.id || '') === idStr);
+                  if (found) {
+                    msg = found;
+                    break;
+                  }
+                }
+              }
+              if (!msg) return null;
+              if (typeof msg.downloadMedia === 'function') {
+                try {
+                  await msg.downloadMedia({ rmrReason: 1 });
+                } catch {
+                  // ignore
+                }
+              }
+              const mediaData = msg.mediaData || {};
+              const thumb = typeof msg.body === 'string' && msg.body.length > 64 && !msg.body.includes(' ') ? msg.body : '';
+              const b64 = (mediaData.preview && mediaData.preview._b64) || thumb;
+              if (!b64) return null;
+              const rawMime = String(msg.mimetype || mediaData.mimetype || 'image/jpeg').split(';')[0].trim().toLowerCase();
+              const mime = rawMime.startsWith('image/') || rawMime.startsWith('video/') ? rawMime : 'image/jpeg';
+              return { mimetype: mime, dataUrl: `data:${mime};base64,${b64}` };
+            }, storyId),
+            9000,
+            'story.evalMedia',
+          ).catch(() => null);
+          if (evalMedia && evalMedia.dataUrl) {
+            setStoryMediaCacheEntry(cacheKey, evalMedia.dataUrl, evalMedia.mimetype);
+            return { storyId, mimetype: evalMedia.mimetype, dataUrl: evalMedia.dataUrl };
+          }
+        }
+        return { storyId, error: 'Media status tidak tersedia atau sudah kedaluwarsa.' };
       } catch (err) {
         return { storyId, error: `Gagal mengunduh media status: ${err && err.message ? err.message : err}` };
       }

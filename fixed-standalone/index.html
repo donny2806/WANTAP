@@ -21,41 +21,53 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     body {
-      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-      background-color: #18181b;
-      color: #d1fae5;
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Inter', 'Segoe UI', system-ui, sans-serif;
+      background-color: #121214;
+      background-image:
+        radial-gradient(ellipse 80% 50% at 15% -10%, rgba(16, 185, 129, 0.10), transparent 55%),
+        radial-gradient(ellipse 60% 45% at 90% 0%, rgba(59, 130, 246, 0.08), transparent 50%);
+      color: #f5f5f7;
+      -webkit-font-smoothing: antialiased;
     }
     .tabular-nums { font-variant-numeric: tabular-nums; }
     .matrix-panel {
-      background-color: rgba(7, 18, 9, 0.9);
-      border: 1px solid #184a27;
-      box-shadow: 0 0 0 1px rgba(0, 255, 102, 0.04) inset;
+      background-color: rgba(28, 28, 32, 0.78);
+      backdrop-filter: blur(28px) saturate(180%);
+      -webkit-backdrop-filter: blur(28px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      border-radius: 16px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     }
     .matrix-input {
-      background-color: #040b06;
-      border: 1px solid #1b522c;
-      color: #ecfdf5;
+      background-color: rgba(18, 18, 22, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 10px;
+      color: #f5f5f7;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
     }
-    .matrix-input::placeholder { color: #4f7f5f; }
+    .matrix-input::placeholder { color: #8e8e93; }
     .matrix-input:focus {
       outline: none;
-      border-color: #00ff66;
-      box-shadow: 0 0 0 2px rgba(0, 255, 102, 0.18);
+      border-color: #10b981;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
     }
     .msg-info {
-      background-color: rgba(6, 28, 15, 0.85);
-      color: #a7f3d0;
-      border: 1px solid rgba(16, 185, 129, 0.45);
+      background-color: rgba(16, 185, 129, 0.14);
+      color: #d1fae5;
+      border: 1px solid rgba(16, 185, 129, 0.32);
+      border-radius: 12px;
     }
     .msg-success {
-      background-color: rgba(5, 38, 17, 0.85);
+      background-color: rgba(16, 185, 129, 0.16);
       color: #86efac;
-      border: 1px solid rgba(0, 255, 102, 0.5);
+      border: 1px solid rgba(52, 211, 153, 0.36);
+      border-radius: 12px;
     }
     .msg-error {
-      background-color: rgba(69, 10, 10, 0.65);
+      background-color: rgba(239, 68, 68, 0.16);
       color: #fecaca;
-      border: 1px solid rgba(239, 68, 68, 0.5);
+      border: 1px solid rgba(248, 113, 113, 0.38);
+      border-radius: 12px;
     }
     .bar-item.highlighted {
       background-color: #00ff66;
@@ -64,9 +76,40 @@
       font-weight: 700;
     }
     .wa-web-shell {
-      font-family: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
-      background-color: #111b21;
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+      background-color: rgba(22, 27, 32, 0.94);
+      backdrop-filter: blur(28px) saturate(180%);
+      -webkit-backdrop-filter: blur(28px) saturate(180%);
       color: #e9edef;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 28px 72px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    .macos-titlebar {
+      background: linear-gradient(180deg, rgba(44, 48, 56, 0.90) 0%, rgba(30, 34, 40, 0.88) 100%);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+    }
+    .macos-traffic-btn {
+      box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.35);
+    }
+    .macos-window-maximized {
+      position: fixed !important;
+      inset: 10px !important;
+      z-index: 60 !important;
+      height: calc(100vh - 20px) !important;
+      max-height: calc(100vh - 20px) !important;
+      min-height: 0 !important;
+      border-radius: 18px !important;
+      box-shadow: 0 36px 96px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.14) !important;
+    }
+    .wa-story-strip {
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+    .wa-story-strip::-webkit-scrollbar {
+      display: none;
     }
     .wa-chat-wallpaper {
       background-color: #0b141a;
@@ -100,31 +143,44 @@
       aspect-ratio: 1 / 1;
     }
 
-    /* WANTAP Light Theme ("Mode Terang") */
+    /* macOS Light Mode ("Mode Terang") */
     html.theme-light,
     html.theme-light body {
-      background-color: #f3f7f4 !important;
-      color: #0b2416 !important;
+      background-color: #f2f2f7 !important;
+      background-image:
+        radial-gradient(ellipse 80% 50% at 15% -10%, rgba(16, 185, 129, 0.10), transparent 55%),
+        radial-gradient(ellipse 60% 45% at 90% 0%, rgba(59, 130, 246, 0.08), transparent 50%) !important;
+      color: #1d1d1f !important;
     }
     html.theme-light .matrix-panel {
-      background-color: rgba(255, 255, 255, 0.96) !important;
-      border-color: #c5e0ce !important;
-      box-shadow: 0 2px 10px rgba(6, 78, 59, 0.06) !important;
+      background-color: rgba(255, 255, 255, 0.78) !important;
+      backdrop-filter: blur(28px) saturate(180%) !important;
+      -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+      border-color: rgba(0, 0, 0, 0.09) !important;
+      border-radius: 16px !important;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
     }
     html.theme-light .matrix-input {
-      background-color: #ffffff !important;
-      border-color: #b4d7bf !important;
-      color: #0b2416 !important;
+      background-color: rgba(255, 255, 255, 0.92) !important;
+      border-color: rgba(0, 0, 0, 0.14) !important;
+      color: #1d1d1f !important;
     }
-    html.theme-light .matrix-input::placeholder { color: #6b8f78 !important; }
+    html.theme-light .matrix-input::placeholder { color: #86868b !important; }
     html.theme-light .matrix-input:focus {
       border-color: #059669 !important;
-      box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.18) !important;
+      box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.18) !important;
     }
-    html.theme-light .msg-info { background-color: #e6f5ec !important; color: #0b2416 !important; border-color: #059669 !important; }
-    html.theme-light .msg-success { background-color: #dcfce7 !important; color: #14532d !important; border-color: #059669 !important; }
-    html.theme-light .msg-error { background-color: #fee2e2 !important; color: #991b1b !important; border-color: #ef4444 !important; }
+    html.theme-light .msg-info { background-color: rgba(230, 245, 236, 0.9) !important; color: #0b2416 !important; border-color: rgba(5, 150, 105, 0.35) !important; }
+    html.theme-light .msg-success { background-color: rgba(220, 252, 231, 0.92) !important; color: #14532d !important; border-color: rgba(5, 150, 105, 0.38) !important; }
+    html.theme-light .msg-error { background-color: rgba(254, 226, 226, 0.92) !important; color: #991b1b !important; border-color: rgba(239, 68, 68, 0.38) !important; }
     html.theme-light .bar-item.highlighted { background-color: #059669 !important; color: #ffffff !important; border-color: #059669 !important; }
+    html.theme-light .macos-titlebar {
+      background: linear-gradient(180deg, rgba(246, 246, 249, 0.92) 0%, rgba(236, 236, 240, 0.90) 100%) !important;
+      border-bottom: 1px solid rgba(0, 0, 0, 0.09) !important;
+    }
+    html.theme-light .macos-titlebar span { color: #1d1d1f !important; }
+    html.theme-light .macos-titlebar button:last-child { color: #6e6e73 !important; }
+    html.theme-light .macos-titlebar button:last-child:hover { background-color: rgba(0, 0, 0, 0.06) !important; color: #1d1d1f !important; }
 
     html.theme-light .bg-\[\#18181b\] { background-color: #f3f7f4 !important; }
     html.theme-light .bg-\[\#020904\] { background-color: #ffffff !important; }
@@ -215,8 +271,13 @@
     html.theme-light .text-zinc-500 { color: #526158 !important; }
     html.theme-light .text-emerald-400 { color: #047857 !important; }
 
-    /* Authentic WhatsApp Web Light Mode (Pesan Masuk) */
-    html.theme-light .wa-web-shell { background-color: #ffffff !important; color: #111b21 !important; }
+    /* Authentic WhatsApp Web macOS Light Mode (Pesan Masuk) */
+    html.theme-light .wa-web-shell {
+      background-color: rgba(255, 255, 255, 0.92) !important;
+      color: #1d1d1f !important;
+      border-color: rgba(0, 0, 0, 0.10) !important;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+    }
     html.theme-light .wa-chat-wallpaper {
       background-color: #efeae2 !important;
       background-image:
@@ -228,10 +289,11 @@
     html.theme-light .wa-web-shell .bg-\[\#0b141a\]\/92 { background-color: #ffffff !important; }
     html.theme-light .wa-web-shell .bg-\[\#202c33\],
     html.theme-light .wa-web-shell .bg-\[\#202c33\]\/90,
-    html.theme-light .wa-web-shell .bg-\[\#182229\] { background-color: #f0f2f5 !important; }
+    html.theme-light .wa-web-shell .bg-\[\#182229\] { background-color: #f4f4f7 !important; }
     html.theme-light .wa-web-shell .bg-\[\#222e35\],
     html.theme-light .wa-web-shell .bg-\[\#233138\],
     html.theme-light .wa-web-shell .bg-\[\#2a3942\] { background-color: #ffffff !important; }
+    html.theme-light .wa-web-shell .bg-\[\#374248\] { background-color: rgba(0, 0, 0, 0.09) !important; color: #1d1d1f !important; }
     html.theme-light .wa-web-shell .bg-\[\#005c4b\] { background-color: #d9fdd3 !important; color: #111b21 !important; }
     html.theme-light .wa-web-shell .bg-\[\#0a332c\] { background-color: #e7fce3 !important; }
     html.theme-light .wa-web-shell .hover\:bg-\[\#111b21\]:hover { background-color: #f5f6f6 !important; }
@@ -241,18 +303,18 @@
     html.theme-light .wa-web-shell .border-\[\#222d34\],
     html.theme-light .wa-web-shell .border-\[\#222e35\],
     html.theme-light .wa-web-shell .border-\[\#2a3942\],
-    html.theme-light .wa-web-shell .border-\[\#2f3d45\] { border-color: #d1d7db !important; }
+    html.theme-light .wa-web-shell .border-\[\#2f3d45\] { border-color: rgba(0, 0, 0, 0.09) !important; }
     html.theme-light .wa-web-shell .text-\[\#e9edef\],
-    html.theme-light .wa-web-shell .text-\[\#d1d7db\] { color: #111b21 !important; }
+    html.theme-light .wa-web-shell .text-\[\#d1d7db\] { color: #1d1d1f !important; }
     html.theme-light .wa-web-shell .text-\[\#aebac1\],
     html.theme-light .wa-web-shell .text-\[\#8696a0\],
     html.theme-light .wa-web-shell .text-\[\#8696a0\]\/70,
-    html.theme-light .wa-web-shell .text-\[\#8696a0\]\/90 { color: #54656f !important; }
-    html.theme-light .wa-web-shell .hover\:text-\[\#e9edef\]:hover { color: #111b21 !important; }
-    html.theme-light .wa-web-shell .placeholder-\[\#8696a0\]::placeholder { color: #667781 !important; }
+    html.theme-light .wa-web-shell .text-\[\#8696a0\]\/90 { color: #6e6e73 !important; }
+    html.theme-light .wa-web-shell .hover\:text-\[\#e9edef\]:hover { color: #1d1d1f !important; }
+    html.theme-light .wa-web-shell .placeholder-\[\#8696a0\]::placeholder { color: #86868b !important; }
     html.theme-light .wa-web-shell .text-\[\#53bdeb\] { color: #0284c7 !important; }
     html.theme-light .wa-web-shell .text-\[\#005c4b\] { color: #d9fdd3 !important; }
-    html.theme-light .wa-web-shell .text-\[\#202c33\] { color: #f0f2f5 !important; }
+    html.theme-light .wa-web-shell .text-\[\#202c33\] { color: #f4f4f7 !important; }
     html.theme-light .wa-web-shell .bg-white\/35 { background-color: rgba(17, 27, 33, 0.25) !important; }
     @keyframes wantapToastIn {
       from { opacity: 0; transform: translateY(14px) scale(0.96); }
@@ -290,9 +352,13 @@
       border-color: var(--ui-panel-border) !important;
       box-shadow: 0 2px 14px rgba(0, 0, 0, 0.14), 0 0 0 1px var(--ui-panel-border) inset !important;
     }
+    html.ui-custom-panel .macos-titlebar,
     html.ui-custom-panel .ui-custom-box-surface {
       background-color: var(--ui-panel) !important;
       border-color: var(--ui-panel-border) !important;
+    }
+    html.ui-custom-panel .macos-titlebar {
+      background-image: none !important;
     }
     html.ui-custom-btn .bg-\[\#00ff66\] {
       background-color: var(--ui-accent) !important;
@@ -905,7 +971,26 @@
       <!-- Tab: Pesan Masuk (Autentik WhatsApp Web Dark Mode) -->
       <section id="inboxSection" class="hidden space-y-2.5">
         <div id="inboxErrorBox" class="hidden" aria-hidden="true"></div>
-        <div class="wa-web-shell relative rounded-xl overflow-hidden border border-[#222e35] shadow-2xl h-[calc(100vh-10.5rem)] min-h-[520px] max-h-[780px] lg:h-[calc(100vh-9.5rem)] lg:min-h-[560px]">
+        <div id="inboxMacShell" class="wa-web-shell relative flex flex-col overflow-hidden rounded-[18px] border border-white/10 shadow-2xl h-[calc(100vh-8.4rem)] min-h-[540px] lg:h-[calc(100vh-7.9rem)] lg:min-h-[600px]">
+          <div class="macos-titlebar flex h-[34px] shrink-0 items-center justify-between px-3.5 select-none">
+            <div class="flex items-center gap-2">
+              <button id="inboxMacRestoreDot" type="button" title="Ukuran normal" aria-label="Ukuran normal" class="macos-traffic-btn h-3 w-3 rounded-full bg-[#ff5f57] transition hover:brightness-110"></button>
+              <button id="inboxMacMinDot" type="button" title="Ukuran normal" aria-label="Perkecil" class="macos-traffic-btn h-3 w-3 rounded-full bg-[#febc2e] transition hover:brightness-110"></button>
+              <button id="inboxMacMaxDot" type="button" title="Maksimalkan WhatsApp Web" aria-label="Maksimalkan" class="macos-traffic-btn h-3 w-3 rounded-full bg-[#28c840] transition hover:brightness-110"></button>
+            </div>
+            <div class="flex items-center gap-1.5 text-[12px] font-medium tracking-tight text-[#d1d7db]">
+              <span class="h-2 w-2 rounded-full bg-[#25d366]/90"></span>
+              <span>WhatsApp</span>
+            </div>
+            <button id="inboxMacExpandBtn" type="button" title="Maksimalkan / Kembalikan (Esc)" aria-label="Maksimalkan atau kembalikan" class="flex h-6 w-6 items-center justify-center rounded-md text-[#8696a0] transition hover:bg-white/10 hover:text-[#e9edef]">
+              <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 3 21 3 21 9"></polyline>
+                <polyline points="9 21 3 21 3 15"></polyline>
+                <line x1="21" y1="3" x2="14" y2="10"></line>
+                <line x1="3" y1="21" x2="10" y2="14"></line>
+              </svg>
+            </button>
+          </div>
           <div id="inboxLoadingOverlay" class="hidden absolute inset-0 z-30 flex flex-col items-center justify-center border-b-[6px] border-[#00a884] bg-[#111b21] px-6 text-center">
             <div class="relative mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-[#202c33] text-[#00a884] text-2xl font-bold shadow-lg">
               <span>WA</span>
@@ -923,7 +1008,7 @@
             <button id="inboxRetryNowBtn" type="button" class="hidden mt-5 inline-flex items-center gap-1.5 rounded-full bg-[#00a884] px-4 py-1.5 text-[12px] font-semibold text-[#111b21] shadow hover:bg-[#06cf9c]">↻ Coba Ulang Sekarang</button>
             <p class="mt-8 text-[11px] text-[#8696a0]/80">🔒 Terenkripsi end-to-end melalui sesi WhatsApp Anda</p>
           </div>
-          <div class="grid h-full min-h-0 overflow-hidden grid-cols-1 lg:grid-cols-[64px_380px_1fr]">
+          <div class="grid flex-1 min-h-0 overflow-hidden grid-cols-1 lg:grid-cols-[64px_380px_1fr]">
             <nav aria-label="Navigasi WhatsApp Web" class="hidden lg:flex h-full flex-col items-center justify-between border-r border-[#222e35] bg-[#202c33] py-3">
               <div class="flex flex-col items-center gap-2">
                 <button id="inboxRailChatsBtn" type="button" title="Chat" aria-label="Chat" class="relative flex h-10 w-10 items-center justify-center rounded-full bg-[#374248] text-[#e9edef] transition-colors">
@@ -4560,6 +4645,9 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         closeMobileMenu();
+        if (byId('inboxMacShell') && byId('inboxMacShell').classList.contains('macos-window-maximized')) {
+          byId('inboxMacShell').classList.remove('macos-window-maximized');
+        }
         if (!byId('msgInfoModal').classList.contains('hidden')) {
           closeMessageInfoModal();
           return;
@@ -5051,6 +5139,56 @@
       if (inboxFilter === 'stories') {
         renderInboxStoriesSidebar(listEl, q);
         return;
+      }
+
+      if (inboxFilter === 'all' && !q && isWhatsAppReady && inboxStories.length > 0) {
+        const stripWrap = document.createElement('div');
+        stripWrap.className = 'border-b border-[#222e35]/70 bg-[#111b21] px-3 py-2.5';
+        const stripHeader = document.createElement('div');
+        stripHeader.className = 'mb-1.5 flex items-center justify-between px-0.5';
+        const stripTitle = document.createElement('span');
+        stripTitle.className = 'text-[10.5px] font-semibold uppercase tracking-wider text-[#8696a0]';
+        stripTitle.textContent = isEn() ? 'Status / Stories' : 'Status / Story';
+        const stripMore = document.createElement('button');
+        stripMore.type = 'button';
+        stripMore.className = 'text-[10.5px] font-medium text-[#00a884] hover:underline';
+        stripMore.textContent = isEn() ? 'View all' : 'Lihat semua';
+        stripMore.addEventListener('click', () => {
+          const btn = byId('inboxFilterStoriesBtn');
+          if (btn) btn.click();
+        });
+        stripHeader.appendChild(stripTitle);
+        stripHeader.appendChild(stripMore);
+        stripWrap.appendChild(stripHeader);
+
+        const stripScroll = document.createElement('div');
+        stripScroll.className = 'wa-story-strip flex gap-2.5 overflow-x-auto pb-0.5';
+        const sortedStories = inboxStories
+          .map((g) => {
+            const items = Array.isArray(g.items) ? g.items : [];
+            const isUnseen = Boolean(g.hasUnviewed) && items.some((it) => !inboxViewedStoryIds.has(it.id) && !it.viewed && !it.isFromMe);
+            return { g, isUnseen };
+          })
+          .sort((a, b) => {
+            if (a.isUnseen !== b.isUnseen) return a.isUnseen ? -1 : 1;
+            return (b.g.latestTimestamp || 0) - (a.g.latestTimestamp || 0);
+          });
+        sortedStories.forEach(({ g, isUnseen }) => {
+          const itemBtn = document.createElement('button');
+          itemBtn.type = 'button';
+          itemBtn.className = 'group flex w-[54px] shrink-0 flex-col items-center gap-1';
+          const safeName = String(g.name || (g.phoneDigits ? `+${g.phoneDigits}` : 'Kontak'));
+          const count = Array.isArray(g.items) ? g.items.length : 0;
+          itemBtn.appendChild(createStoryRingElement(count, isUnseen, safeName, g.profilePicUrl));
+          const lbl = document.createElement('span');
+          lbl.className = 'w-full truncate text-center text-[10.5px] text-[#d1d7db]';
+          lbl.textContent = safeName.split(' ')[0];
+          itemBtn.appendChild(lbl);
+          itemBtn.addEventListener('click', () => openInboxStoryViewer(g));
+          stripScroll.appendChild(itemBtn);
+        });
+        stripWrap.appendChild(stripScroll);
+        listEl.appendChild(stripWrap);
       }
 
       const visible = inboxChats.filter((c) => {
@@ -6356,7 +6494,7 @@
       }
       const totalUnread = inboxChats.reduce((s, c) => s + (c.unreadCount > 0 ? c.unreadCount : 0), 0);
       updateInboxRailState(totalUnread);
-      if (inboxFilter === 'stories') renderInboxChatList();
+      if (inboxFilter === 'stories' || inboxFilter === 'all') renderInboxChatList();
       if (inboxStoryViewerState) {
         const updatedGroup = inboxStories.find((g) => g.authorId === inboxStoryViewerState.group.authorId);
         if (updatedGroup) {
@@ -6381,7 +6519,7 @@
           profilePicUrl: u.profilePicUrl !== undefined ? u.profilePicUrl : g.profilePicUrl,
         };
       });
-      if (inboxFilter === 'stories') renderInboxChatList();
+      if (inboxFilter === 'stories' || inboxFilter === 'all') renderInboxChatList();
       if (inboxStoryViewerState) {
         const updatedGroup = inboxStories.find((g) => g.authorId === inboxStoryViewerState.group.authorId);
         if (updatedGroup) {
@@ -7172,11 +7310,24 @@
         }
         if (inboxFilter === 'stories' && isSocketConnected && isWhatsAppReady) {
           if (inboxStories.length === 0) inboxLoadingStories = true;
-          socket.emit('inbox_get_stories', { force: false });
+          socket.emit('inbox_get_stories', { force: inboxStories.length === 0 });
         }
         renderInboxChatList();
       });
     });
+    const toggleInboxMacMaximize = (forceState) => {
+      const shell = byId('inboxMacShell');
+      if (!shell) return;
+      if (typeof forceState === 'boolean') {
+        shell.classList.toggle('macos-window-maximized', forceState);
+      } else {
+        shell.classList.toggle('macos-window-maximized');
+      }
+    };
+    if (byId('inboxMacMaxDot')) byId('inboxMacMaxDot').addEventListener('click', () => toggleInboxMacMaximize());
+    if (byId('inboxMacExpandBtn')) byId('inboxMacExpandBtn').addEventListener('click', () => toggleInboxMacMaximize());
+    if (byId('inboxMacRestoreDot')) byId('inboxMacRestoreDot').addEventListener('click', () => toggleInboxMacMaximize(false));
+    if (byId('inboxMacMinDot')) byId('inboxMacMinDot').addEventListener('click', () => toggleInboxMacMaximize(false));
     byId('inboxOpenPhoneForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const raw = byId('inboxOpenPhoneInput').value.trim();

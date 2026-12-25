@@ -1424,6 +1424,7 @@ export default function App() {
   const [inboxStories, setInboxStories] = useState<InboxStoryGroup[]>([]);
   const [inboxLoadingStories, setInboxLoadingStories] = useState(false);
   const [inboxStoriesError, setInboxStoriesError] = useState('');
+  const [inboxMaximized, setInboxMaximized] = useState(false);
   const [activeStoryGroupIdx, setActiveStoryGroupIdx] = useState<number | null>(null);
   const [activeStoryItemIdx, setActiveStoryItemIdx] = useState(0);
   const [storyPaused, setStoryPaused] = useState(false);
@@ -1599,6 +1600,7 @@ export default function App() {
         setMessageInfoModal(null);
         setShowEmojiPicker(false);
         setShowAttachMenu(false);
+        setInboxMaximized(false);
       }
     };
     document.addEventListener('mousedown', handlePointerDown);
@@ -6934,7 +6936,86 @@ export default function App() {
               {/* Bar Pilih Sesi WhatsApp (Pesan Masuk) */}
               {renderSessionSelectorBar('inbox-session-select')}
 
-              <div className="wa-web-shell relative h-[calc(100vh-10.5rem)] min-h-[500px] max-h-[calc(100vh-9.5rem)] overflow-hidden rounded-xl border border-[#222e35] shadow-2xl lg:h-[calc(100vh-9.5rem)] lg:min-h-[560px] lg:max-h-[calc(100vh-9.5rem)]">
+              <div
+                className={`wa-web-shell relative flex flex-col overflow-hidden rounded-[18px] border border-white/10 shadow-2xl ${
+                  inboxMaximized
+                    ? 'macos-window-maximized'
+                    : 'h-[calc(100vh-8.4rem)] min-h-[540px] lg:h-[calc(100vh-7.9rem)] lg:min-h-[600px]'
+                }`}
+              >
+                {/* macOS Window Titlebar */}
+                <div className="macos-titlebar flex h-[34px] shrink-0 items-center justify-between px-3.5 select-none">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setInboxMaximized(false)}
+                      title={lang === 'en' ? 'Restore window size' : 'Kembalikan ukuran jendela'}
+                      aria-label="Close maximize"
+                      className="macos-traffic-btn h-3 w-3 rounded-full bg-[#ff5f57] shadow-inner transition hover:brightness-110"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setInboxMaximized(false)}
+                      title={lang === 'en' ? 'Default size' : 'Ukuran normal'}
+                      aria-label="Minimize window"
+                      className="macos-traffic-btn h-3 w-3 rounded-full bg-[#febc2e] shadow-inner transition hover:brightness-110"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setInboxMaximized((prev) => !prev)}
+                      title={
+                        inboxMaximized
+                          ? lang === 'en'
+                            ? 'Exit fullscreen (Esc)'
+                            : 'Keluar layar penuh (Esc)'
+                          : lang === 'en'
+                            ? 'Maximize WhatsApp client'
+                            : 'Maksimalkan WhatsApp Web'
+                      }
+                      aria-label="Maximize window"
+                      className="macos-traffic-btn h-3 w-3 rounded-full bg-[#28c840] shadow-inner transition hover:brightness-110"
+                    />
+                  </div>
+                  <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-medium tracking-tight text-[#d1d7db]">
+                    <span className="h-2 w-2 rounded-full bg-[#25d366]/90" />
+                    <span className="truncate">
+                      WhatsApp
+                      {isWhatsAppReady && sessions.find((s) => s.id === activeSessionId)?.label
+                        ? ` · ${sessions.find((s) => s.id === activeSessionId)?.label}`
+                        : ''}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setInboxMaximized((prev) => !prev)}
+                    title={
+                      inboxMaximized
+                        ? lang === 'en'
+                          ? 'Exit fullscreen (Esc)'
+                          : 'Keluar layar penuh (Esc)'
+                        : lang === 'en'
+                          ? 'Maximize'
+                          : 'Maksimalkan'
+                    }
+                    className="flex h-6 w-6 items-center justify-center rounded-md text-[#8696a0] transition hover:bg-white/10 hover:text-[#e9edef]"
+                  >
+                    {inboxMaximized ? (
+                      <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="4 14 10 14 10 20" />
+                        <polyline points="20 10 14 10 14 4" />
+                        <line x1="14" y1="10" x2="21" y2="3" />
+                        <line x1="3" y1="21" x2="10" y2="14" />
+                      </svg>
+                    ) : (
+                      <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="15 3 21 3 21 9" />
+                        <polyline points="9 21 3 21 3 15" />
+                        <line x1="21" y1="3" x2="14" y2="10" />
+                        <line x1="3" y1="21" x2="10" y2="14" />
+                      </svg>
+                    )}
+                  </button>
+                </div>
                 {/* Full WhatsApp Web Loading / Auto-Repair Screen sampai daftar chat terbuka */}
                 {isWhatsAppReady && (inboxLoadingChats || inboxRecovering) && (
                   <div className="absolute inset-0 z-30 flex flex-col items-center justify-center border-b-[6px] border-[#00a884] bg-[#111b21] px-6 text-center">
@@ -6993,7 +7074,7 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="grid h-full min-h-0 grid-cols-1 overflow-hidden lg:grid-cols-[64px_380px_1fr]">
+                <div className="grid flex-1 min-h-0 grid-cols-1 overflow-hidden lg:grid-cols-[64px_380px_1fr]">
                   {/* Navigation Rail Vertikal Kiri 100% Ala WhatsApp Web Desktop */}
                   <nav
                     aria-label="Navigasi WhatsApp Web"
@@ -7028,7 +7109,7 @@ export default function App() {
                           setInboxFilter('stories');
                           if (isSocketConnected && isWhatsAppReady && socketRef.current) {
                             if (inboxStories.length === 0) setInboxLoadingStories(true);
-                            socketRef.current.emit('inbox_get_stories');
+                            socketRef.current.emit('inbox_get_stories', { force: inboxStories.length === 0 });
                           }
                         }}
                         title={t.inboxStoriesTitle}
@@ -7255,7 +7336,7 @@ export default function App() {
                                 }
                                 if (tab.id === 'stories' && isSocketConnected && isWhatsAppReady && socketRef.current) {
                                   setInboxLoadingStories(true);
-                                  socketRef.current.emit('inbox_get_stories');
+                                  socketRef.current.emit('inbox_get_stories', { force: inboxStories.length === 0 });
                                 }
                               }}
                               className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[12px] font-medium transition ${
@@ -7311,9 +7392,22 @@ export default function App() {
                           ) : inboxStoriesError && inboxStories.length === 0 ? (
                             <div className="p-6 text-center text-[12.5px] text-amber-300">{inboxStoriesError}</div>
                           ) : inboxStories.length === 0 ? (
-                            <div className="flex flex-col items-center justify-center gap-2 p-8 text-center text-[13px] text-[#8696a0]">
+                            <div className="flex flex-col items-center justify-center gap-3 p-8 text-center text-[13px] text-[#8696a0]">
                               <Clock className="h-7 w-7 text-[#8696a0]/60" />
                               <p>{t.inboxStoriesEmpty}</p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (socketRef.current && isSocketConnected && isWhatsAppReady) {
+                                    setInboxLoadingStories(true);
+                                    socketRef.current.emit('inbox_get_stories', { force: true });
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-full bg-[#00a884] px-4 py-1.5 text-[12px] font-semibold text-[#111b21] shadow transition hover:bg-[#06cf9c]"
+                              >
+                                <RefreshCw className={`h-3.5 w-3.5 ${inboxLoadingStories ? 'animate-spin' : ''}`} />
+                                <span>{lang === 'en' ? 'Reload Status' : 'Muat Ulang Status'}</span>
+                              </button>
                             </div>
                           ) : (
                             <>
@@ -7501,25 +7595,101 @@ export default function App() {
                             );
                           })
                         )
-                      ) : filteredInboxChats.length === 0 && matchingContactsInMainSearch.length === 0 ? (
-                        <div className="space-y-3 p-8 text-center text-[13px] text-[#8696a0]">
-                          <p>{t.inboxNoChats}</p>
-                          {inboxSearchQuery.replace(/[^0-9]/g, '').length >= 8 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                handleOpenChatByPhone(inboxSearchQuery.replace(/[^0-9]/g, ''));
-                                setInboxSearchQuery('');
-                              }}
-                              className="inline-flex items-center gap-2 rounded-full bg-[#00a884] px-4 py-2 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c]"
-                            >
-                              <MessageSquarePlus className="h-4 w-4" />
-                              <span>Chat +{inboxSearchQuery.replace(/[^0-9]/g, '')}</span>
-                            </button>
-                          )}
-                        </div>
                       ) : (
                         <>
+                          {inboxFilter === 'all' && !inboxSearchQuery.trim() && inboxStories.length > 0 && (
+                            <div className="border-b border-[#222e35]/70 bg-[#111b21] px-3 py-2.5">
+                              <div className="mb-1.5 flex items-center justify-between px-0.5">
+                                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#8696a0]">
+                                  {t.inboxStoriesTitle}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setInboxFilter('stories');
+                                    if (isSocketConnected && isWhatsAppReady && socketRef.current) {
+                                      setInboxLoadingStories(true);
+                                      socketRef.current.emit('inbox_get_stories', { force: inboxStories.length === 0 });
+                                    }
+                                  }}
+                                  className="text-[10.5px] font-medium text-[#00a884] hover:underline"
+                                >
+                                  {lang === 'en' ? 'View all' : 'Lihat semua'}
+                                </button>
+                              </div>
+                              <div className="wa-story-strip flex gap-2.5 overflow-x-auto pb-0.5">
+                                {inboxStories
+                                  .map((g, idx) => ({
+                                    g,
+                                    idx,
+                                    isUnseen:
+                                      g.hasUnviewed &&
+                                      g.items.some((it) => !it.viewed && !it.isFromMe && !storyViewedIds[it.id]),
+                                  }))
+                                  .sort((a, b) => {
+                                    if (a.isUnseen !== b.isUnseen) return a.isUnseen ? -1 : 1;
+                                    return (b.g.latestTimestamp || 0) - (a.g.latestTimestamp || 0);
+                                  })
+                                  .map(({ g, idx, isUnseen }) => (
+                                    <button
+                                      key={g.authorId}
+                                      type="button"
+                                      onClick={() => {
+                                        setStoryPaused(false);
+                                        setActiveStoryGroupIdx(idx);
+                                        const firstUnseen = g.items.findIndex(
+                                          (it) => !it.viewed && !it.isFromMe && !storyViewedIds[it.id],
+                                        );
+                                        setActiveStoryItemIdx(firstUnseen >= 0 ? firstUnseen : 0);
+                                      }}
+                                      className="group flex w-[54px] shrink-0 flex-col items-center gap-1"
+                                    >
+                                      <div
+                                        className={`flex h-[44px] w-[44px] items-center justify-center rounded-full p-[2px] transition group-hover:scale-105 ${
+                                          isUnseen
+                                            ? 'bg-gradient-to-tr from-[#00a884] via-[#25d366] to-[#34b7f1]'
+                                            : 'bg-[#667781]/60'
+                                        }`}
+                                      >
+                                        <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[#2a3942] ring-2 ring-[#111b21] text-[11px] font-semibold text-[#e9edef]">
+                                          {g.profilePicUrl ? (
+                                            <img
+                                              src={g.profilePicUrl}
+                                              alt={g.name}
+                                              referrerPolicy="no-referrer"
+                                              className="h-full w-full object-cover"
+                                            />
+                                          ) : (
+                                            (g.name || '?').slice(0, 2).toUpperCase()
+                                          )}
+                                        </div>
+                                      </div>
+                                      <span className="w-full truncate text-center text-[10.5px] text-[#d1d7db]">
+                                        {(g.name || '?').split(' ')[0]}
+                                      </span>
+                                    </button>
+                                  ))}
+                              </div>
+                            </div>
+                          )}
+                          {filteredInboxChats.length === 0 && matchingContactsInMainSearch.length === 0 ? (
+                            <div className="space-y-3 p-8 text-center text-[13px] text-[#8696a0]">
+                              <p>{t.inboxNoChats}</p>
+                              {inboxSearchQuery.replace(/[^0-9]/g, '').length >= 8 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleOpenChatByPhone(inboxSearchQuery.replace(/[^0-9]/g, ''));
+                                    setInboxSearchQuery('');
+                                  }}
+                                  className="inline-flex items-center gap-2 rounded-full bg-[#00a884] px-4 py-2 text-xs font-semibold text-[#111b21] hover:bg-[#06cf9c]"
+                                >
+                                  <MessageSquarePlus className="h-4 w-4" />
+                                  <span>Chat +{inboxSearchQuery.replace(/[^0-9]/g, '')}</span>
+                                </button>
+                              )}
+                            </div>
+                          ) : null}
                           {filteredInboxChats.map((chat) => {
                             const isActive = chat.id === activeChatId;
                             const avatarBroken = brokenAvatarMap[chat.id];
