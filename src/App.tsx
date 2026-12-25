@@ -1299,7 +1299,7 @@ export default function App() {
     mode: 'add' | 'create';
     groupName?: string;
     error?: string;
-    results: Array<{ number: string; status: 'success' | 'error'; message: string }>;
+    results: Array<{ number: string; status: 'success' | 'exists' | 'error'; message: string }>;
   } | null>(null);
   const [sessionLinkTab, setSessionLinkTab] = useState<Record<string, 'qr' | 'phone'>>({});
   const [sessionPairPhones, setSessionPairPhones] = useState<Record<string, string>>({});
@@ -3169,7 +3169,7 @@ export default function App() {
 
     socket.on(
       'wizard_group_progress',
-      (data: { sessionId?: string; current?: number; total?: number; entry?: { number: string; status: 'success' | 'error'; message: string } }) => {
+      (data: { sessionId?: string; current?: number; total?: number; entry?: { number: string; status: 'success' | 'exists' | 'error'; message: string } }) => {
         if (data?.sessionId && data.sessionId !== activeSessionIdRef.current) return;
         if (typeof data?.current === 'number' && typeof data?.total === 'number') {
           setWizardGroupProgress({ current: data.current, total: data.total });
@@ -3193,7 +3193,7 @@ export default function App() {
         mode?: 'add' | 'create';
         groupName?: string;
         error?: string;
-        results?: Array<{ number: string; status: 'success' | 'error'; message: string }>;
+        results?: Array<{ number: string; status: 'success' | 'exists' | 'error'; message: string }>;
       }) => {
         if (data?.sessionId && data.sessionId !== activeSessionIdRef.current) return;
         setWizardGroupBusy(false);
@@ -7373,8 +7373,26 @@ export default function App() {
                               {wizardGroupResult.results.map((r, rIdx) => (
                                 <tr key={`${r.number}-${rIdx}`}>
                                   <td className="px-3 py-2 text-[#ecfdf5] tabular-nums">{r.number}</td>
-                                  <td className={`px-3 py-2 font-semibold ${r.status === 'success' ? 'text-[#00ff66]' : 'text-red-400'}`}>
-                                    {r.status === 'success' ? (lang === 'en' ? 'Success' : 'Berhasil') : (lang === 'en' ? 'Failed' : 'Gagal')}
+                                  <td
+                                    className={`px-3 py-2 font-semibold ${
+                                      r.status === 'success'
+                                        ? 'text-[#00ff66]'
+                                        : r.status === 'exists'
+                                          ? 'text-amber-300'
+                                          : 'text-red-400'
+                                    }`}
+                                  >
+                                    {r.status === 'success'
+                                      ? lang === 'en'
+                                        ? 'Success'
+                                        : 'Berhasil'
+                                      : r.status === 'exists'
+                                        ? lang === 'en'
+                                          ? 'Already in Group'
+                                          : 'Sudah di Grup'
+                                        : lang === 'en'
+                                          ? 'Failed'
+                                          : 'Gagal'}
                                   </td>
                                   <td className="px-3 py-2 text-[#a7f3d0]/80">{r.message}</td>
                                 </tr>

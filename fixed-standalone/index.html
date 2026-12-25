@@ -6763,8 +6763,19 @@
         tdNum.className = 'px-3 py-2 text-[#ecfdf5] tabular-nums';
         tdNum.textContent = r.number || '';
         const tdSt = document.createElement('td');
-        tdSt.className = `px-3 py-2 font-semibold ${r.status === 'success' ? 'text-[#00ff66]' : 'text-red-400'}`;
-        tdSt.textContent = r.status === 'success' ? (isEn() ? 'Success' : 'Berhasil') : (isEn() ? 'Failed' : 'Gagal');
+        tdSt.className = `px-3 py-2 font-semibold ${
+          r.status === 'success'
+            ? 'text-[#00ff66]'
+            : r.status === 'exists'
+              ? 'text-amber-300'
+              : 'text-red-400'
+        }`;
+        tdSt.textContent =
+          r.status === 'success'
+            ? (isEn() ? 'Success' : 'Berhasil')
+            : r.status === 'exists'
+              ? (isEn() ? 'Already in Group' : 'Sudah di Grup')
+              : (isEn() ? 'Failed' : 'Gagal');
         const tdMsg = document.createElement('td');
         tdMsg.className = 'px-3 py-2 text-[#a7f3d0]/80';
         tdMsg.textContent = r.message || '';

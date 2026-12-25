@@ -1325,24 +1325,36 @@ function scheduleReconnect(delayMs = 5000) {
 }
 
 let isRecoveringFromCrash = false;
-function handleTransientPuppeteerCrash(source, err) {
+const recoveringSessions = new Map();
+const RECOVER_LOCK_TTL_MS = 18000;
+function refreshRecoveringFlag() {
+  const now = Date.now();
+  for (const [sid, ts] of recoveringSessions.entries()) {
+    if (now - ts > RECOVER_LOCK_TTL_MS) recoveringSessions.delete(sid);
+  }
+  isRecoveringFromCrash = recoveringSessions.size > 0;
+}
+function handleTransientPuppeteerCrash(source, err, targetSessionId) {
   const msg = err && err.message ? err.message : String(err || '');
   serverStats.recoveredErrors += 1;
   serverStats.lastRecoveryAt = Date.now();
   serverStats.lastRecoveryMessage = `[${source}] ${msg.slice(0, 120)}`;
   console.warn(`[WARN] Gangguan frame Puppeteer (${source}) ditangani tanpa mematikan server: ${msg}`);
-  if (isRecoveringFromCrash) return;
-  isRecoveringFromCrash = true;
-  const sid = activeSessionId;
+  const sid = targetSessionId && sessionRuntimes.has(targetSessionId) ? targetSessionId : activeSessionId;
+  refreshRecoveringFlag();
+  if (recoveringSessions.has(sid)) return;
+  recoveringSessions.set(sid, Date.now());
+  refreshRecoveringFlag();
   const rt = sessionRuntimes.get(sid);
   const meta = sessionMetaMap.get(sid);
+  const wasActive = sid === activeSessionId;
   const crashedBeforeReady = rt ? !rt.isReady : !isClientReady;
-  if (currentScan.isActive && !currentScan.cancelRequested) {
+  if (wasActive && currentScan.isActive && !currentScan.cancelRequested) {
     pauseScanForFailover(
       `Koneksi ${meta ? meta.label : sid} terputus sementara — memulihkan & melanjutkan pemindaian...`,
     );
   }
-  cancelActiveSend('Koneksi browser WhatsApp terputus sementara.');
+  if (wasActive) cancelActiveSend('Koneksi browser WhatsApp terputus sementara.');
   if (rt) {
     rt.profilePicCache.clear();
     rt.lidPhoneCache.clear();
@@ -1362,39 +1374,47 @@ function handleTransientPuppeteerCrash(source, err) {
     meta.lastDisconnectReason = msg.slice(0, 140);
     saveSessionsMetadata();
   }
-  syncActiveSessionPointers();
-  const shouldResetSession = crashedBeforeReady && rt && rt.consecutiveInitFailures >= 3;
-  io.emit('whatsapp_disconnected', {
-    reason: shouldResetSession
-      ? 'Sesi browser bermasalah berulang kali. Membersihkan sesi lama & mencoba pemulihan...'
-      : 'Sesi browser WhatsApp terputus. Memeriksa sesi cadangan & memulihkan...',
+  if (wasActive) syncActiveSessionPointers();
+  io.emit('self_heal_notice', {
+    type: 'warning',
+    title: 'Auto-Heal Aktif',
+    message: `Koneksi ${meta ? meta.label : sid} mengalami gangguan frame browser. Sistem sedang memperbaiki & menyambungkan ulang otomatis tanpa menghapus sesi.`,
   });
+  if (wasActive) {
+    io.emit('whatsapp_disconnected', {
+      sessionId: sid,
+      reason: `Sesi ${meta ? meta.label : sid} terputus sementara. Memulihkan otomatis (Auto-Heal)...`,
+    });
+  }
   broadcastSessionsUpdate();
   const prevInstance = rt ? rt.instance : client;
   if (rt) rt.instance = null;
-  syncActiveSessionPointers();
+  if (wasActive) syncActiveSessionPointers();
   safeDestroyInstance(prevInstance)
     .then(async () => {
-      if (crashedBeforeReady) {
-        cleanStaleBrowserLocks(sid);
-        if (shouldResetSession) {
-          console.log(`[INFO][${sid}] Membersihkan sesi setelah gangguan berulang...`);
-          await new Promise((r) => setTimeout(r, 700));
-          await removeDirSafely(getSessionAuthDir(sid));
-          if (rt) rt.consecutiveInitFailures = 0;
-        }
-      }
+      await withTimeout(releaseBrowserProfileLock(sid, true), 6000, 'releaseLock').catch(() => {});
+      cleanStaleBrowserLocks(sid);
     })
     .catch(() => {})
-    .finally(() => {
-      isRecoveringFromCrash = false;
-      const didFailover = attemptAutoFailover(sid, 'Gangguan browser mendadak');
-      if (!didFailover) {
-        const delayMs = getReconnectDelayMs(
-          rt ? rt.consecutiveInitFailures : 0,
-          shouldResetSession ? 2000 : 3000,
-        );
-        scheduleSessionReconnect(sid, delayMs);
+    .finally(async () => {
+      try {
+        if (wasActive) {
+          const didFailover = await withTimeout(
+            Promise.resolve(attemptAutoFailover(sid, 'Gangguan browser mendadak')),
+            12000,
+            'autoFailover',
+          ).catch(() => false);
+          if (!didFailover) {
+            const delayMs = getReconnectDelayMs(Math.min(rt ? rt.consecutiveInitFailures : 0, 3), 2500);
+            scheduleSessionReconnect(sid, delayMs);
+          }
+        } else {
+          const delayMs = getReconnectDelayMs(Math.min(rt ? rt.consecutiveInitFailures : 0, 3), 3500);
+          scheduleSessionReconnect(sid, delayMs);
+        }
+      } finally {
+        recoveringSessions.delete(sid);
+        refreshRecoveringFlag();
       }
     });
 }
@@ -3487,10 +3507,12 @@ async function initializeSessionClient(sessionId, { forceRestart = false, priori
 
   if (rt.isInitializing && !forceRestart) {
     const elapsed = rt.initStartedAt > 0 ? Date.now() - rt.initStartedAt : 0;
-    if (elapsed < 300000) {
-      console.log(`[${sessionId}] Inisialisasi klien sudah berjalan, mengabaikan duplikat.`);
+    const maxInitWaitMs = rt.hasAuthenticated || hasSavedAuthDir(sessionId) ? 95000 : 120000;
+    if (elapsed < maxInitWaitMs) {
+      console.log(`[${sessionId}] Inisialisasi klien sudah berjalan (${Math.round(elapsed / 1000)}d), mengabaikan duplikat.`);
       return;
     }
+    console.warn(`[AUTO-HEAL][${sessionId}] Inisialisasi melewati ${Math.round(maxInitWaitMs / 1000)}d — memulai ulang otomatis...`);
     forceRestart = true;
   }
 
@@ -9183,7 +9205,18 @@ io.on('connection', (socket) => {
   socket.on('wizard_add_to_group', async (payload = {}) => {
     const targetSid = activeSessionId;
     if (!client || !isClientReady || typeof client.getChatById !== 'function') {
-      socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'add', error: 'Klien WhatsApp belum siap.', results: [] });
+      socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'add', error: 'Klien WhatsApp belum siap. Tunggu beberapa detik hingga terhubung.', results: [] });
+      return;
+    }
+    if (isPupPageDetached(client)) {
+      handleTransientPuppeteerCrash('wizard_add_to_group.precheck', new Error('Attempted to use detached Frame (wizard_add_to_group)'), targetSid);
+      socket.emit('wizard_group_result', {
+        sessionId: targetSid,
+        ok: false,
+        mode: 'add',
+        error: 'Koneksi browser WhatsApp terputus sementara. Auto-Heal sedang memulihkan sesi — silakan coba lagi dalam beberapa detik.',
+        results: [],
+      });
       return;
     }
     const groupId = typeof payload.groupId === 'string' ? payload.groupId.trim() : '';
@@ -9201,12 +9234,76 @@ io.on('connection', (socket) => {
       return;
     }
     try {
-      const groupChat = await withTimeout(client.getChatById(groupId), 10000, 'wizard.getGroup');
+      const groupChat = await withTimeout(client.getChatById(groupId), 12000, 'wizard.getGroup');
       if (!groupChat || typeof groupChat.addParticipants !== 'function') {
         socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'add', groupId, error: 'Grup tidak ditemukan atau fitur tambah anggota tidak didukung.', results: [] });
         return;
       }
       const groupName = String(groupChat.name || groupId);
+      const existingMemberJids = new Set();
+      const existingMemberDigits = new Set();
+      const registerExisting = (idVal) => {
+        const s = typeof idVal === 'string' ? idVal : (idVal && idVal._serialized) || '';
+        if (!s) return;
+        existingMemberJids.add(s);
+        if (s.endsWith('@c.us') || s.endsWith('@s.whatsapp.net')) {
+          const d = s.split('@')[0].replace(/[^0-9]/g, '');
+          if (d.length >= 7) existingMemberDigits.add(d);
+        } else if (s.endsWith('@lid')) {
+          const lidHit = lidPhoneCache.get(s) && lidPhoneCache.get(s).digits;
+          if (lidHit && lidHit.length >= 7) existingMemberDigits.add(lidHit);
+        }
+      };
+      const rawParts = Array.isArray(groupChat.participants)
+        ? groupChat.participants
+        : (groupChat.groupMetadata && Array.isArray(groupChat.groupMetadata.participants) ? groupChat.groupMetadata.participants : []);
+      for (const p of rawParts) {
+        if (p) {
+          registerExisting(p.id);
+          registerExisting(p.phoneNumber);
+        }
+      }
+      if (client.pupPage && !isPupPageDetached(client)) {
+        const domParts = await withTimeout(
+          client.pupPage.evaluate((gid) => {
+            const safeReq = (m) => { try { return typeof window.require === 'function' ? (window.require(m) || null) : null; } catch { return null; } };
+            const getId = (v) => {
+              if (!v) return '';
+              if (typeof v === 'string') return v;
+              if (typeof v._serialized === 'string' && v._serialized) return v._serialized;
+              if (typeof v.user === 'string' && typeof v.server === 'string') return `${v.user}@${v.server}`;
+              return '';
+            };
+            const chatColl = (safeReq('WAWebChatCollection') && safeReq('WAWebChatCollection').ChatCollection) || (safeReq('WAWebCollections') && safeReq('WAWebCollections').Chat) || (window.Store && window.Store.Chat) || null;
+            const contactColl = (safeReq('WAWebContactCollection') && safeReq('WAWebContactCollection').ContactCollection) || (safeReq('WAWebCollections') && safeReq('WAWebCollections').Contact) || (window.Store && window.Store.Contact) || null;
+            if (!chatColl || typeof chatColl.get !== 'function') return [];
+            const ch = chatColl.get(gid);
+            const gm = ch && ch.groupMetadata;
+            const pCol = gm && gm.participants;
+            const arr = Array.isArray(pCol) ? pCol : (pCol && typeof pCol.getModelsArray === 'function' ? pCol.getModelsArray() : []);
+            const ids = [];
+            for (const item of arr) {
+              if (!item || typeof item !== 'object') continue;
+              const idStr = getId(item.id);
+              if (idStr) ids.push(idStr);
+              const pnStr = getId(item.phoneNumber || item.__x_phoneNumber);
+              if (pnStr) ids.push(pnStr);
+              if (idStr.endsWith('@lid') && contactColl && typeof contactColl.get === 'function') {
+                try {
+                  const c = contactColl.get(idStr);
+                  const cPn = getId(c && (c.phoneNumber || c.__x_phoneNumber));
+                  if (cPn) ids.push(cPn);
+                } catch {}
+              }
+            }
+            return ids;
+          }, groupId),
+          4000,
+          'wizard.groupMembers',
+        ).catch(() => []);
+        for (const idStr of domParts) registerExisting(idStr);
+      }
+
       const results = [];
       for (let i = 0; i < rawNumbers.length; i += 1) {
         const raw = rawNumbers[i];
@@ -9216,6 +9313,19 @@ io.on('connection', (socket) => {
           results.push(entry);
           socket.emit('wizard_group_progress', { sessionId: targetSid, mode: 'add', current: i + 1, total: rawNumbers.length, entry });
           continue;
+        }
+        if (isPupPageDetached(client)) {
+          handleTransientPuppeteerCrash('wizard_add_to_group.loop', new Error('Attempted to use detached Frame (wizard loop)'), targetSid);
+          socket.emit('wizard_group_result', {
+            sessionId: targetSid,
+            ok: results.some((r) => r.status === 'success'),
+            mode: 'add',
+            groupId,
+            groupName,
+            error: 'Koneksi browser terputus di tengah proses. Auto-Heal sedang memulihkan sesi — silakan coba lagi beberapa detik lagi.',
+            results,
+          });
+          return;
         }
         let jid = `${digits}@c.us`;
         if (typeof client.getNumberId === 'function') {
@@ -9229,44 +9339,108 @@ io.on('connection', (socket) => {
               socket.emit('wizard_group_progress', { sessionId: targetSid, mode: 'add', current: i + 1, total: rawNumbers.length, entry });
               continue;
             }
-          } catch {
-            // fallback @c.us
+          } catch (numErr) {
+            if (isTransientPuppeteerError(numErr)) {
+              handleTransientPuppeteerCrash('wizard_add_to_group.getNumberId', numErr, targetSid);
+              socket.emit('wizard_group_result', {
+                sessionId: targetSid,
+                ok: results.some((r) => r.status === 'success'),
+                mode: 'add',
+                groupId,
+                groupName,
+                error: 'Koneksi browser terputus sementara. Auto-Heal sedang memulihkan sesi — silakan coba lagi beberapa detik lagi.',
+                results,
+              });
+              return;
+            }
           }
+        }
+        if (existingMemberJids.has(jid) || existingMemberJids.has(`${digits}@c.us`) || existingMemberDigits.has(digits)) {
+          const entry = { number: `+${digits}`, status: 'exists', message: 'Nomor ini sudah ada di grup.' };
+          results.push(entry);
+          socket.emit('wizard_group_progress', { sessionId: targetSid, mode: 'add', current: i + 1, total: rawNumbers.length, entry });
+          continue;
         }
         try {
           const addRes = await withTimeout(groupChat.addParticipants([jid]), 15000, 'wizard.addParticipant');
-          if (addRes && typeof addRes === 'object' && addRes[jid] && typeof addRes[jid].code === 'number' && addRes[jid].code !== 200) {
-            const code = addRes[jid].code;
+          const resObj = addRes && typeof addRes === 'object' ? (addRes[jid] || addRes[`${digits}@c.us`] || Object.values(addRes)[0]) : null;
+          const codeNum = resObj && resObj.code !== undefined ? Number(resObj.code) : NaN;
+          const resMsg = (resObj && typeof resObj.message === 'string') ? resObj.message : (typeof addRes === 'string' ? addRes : '');
+          const isAlready = codeNum === 409 || /already|sudah|exist|participant.*present/i.test(resMsg);
+          if (isAlready) {
+            existingMemberJids.add(jid);
+            existingMemberDigits.add(digits);
+            const entry = { number: `+${digits}`, status: 'exists', message: 'Nomor ini sudah ada di grup.' };
+            results.push(entry);
+            socket.emit('wizard_group_progress', { sessionId: targetSid, mode: 'add', current: i + 1, total: rawNumbers.length, entry });
+          } else if (Number.isFinite(codeNum) && codeNum !== 200) {
             const reason =
-              code === 403
+              codeNum === 403
                 ? 'Privasi nomor menolak undangan grup.'
-                : code === 409
-                  ? 'Nomor sudah ada di dalam grup.'
-                  : addRes[jid].message || `Gagal (kode ${code}).`;
+                : codeNum === 404
+                  ? 'Nomor tidak ditemukan.'
+                  : (codeNum === 408 || /invite/i.test(resMsg))
+                    ? 'Nomor memerlukan tautan undangan grup.'
+                    : resMsg || `Gagal (kode ${codeNum}).`;
             const entry = { number: `+${digits}`, status: 'error', message: reason };
             results.push(entry);
             socket.emit('wizard_group_progress', { sessionId: targetSid, mode: 'add', current: i + 1, total: rawNumbers.length, entry });
           } else {
+            existingMemberJids.add(jid);
+            existingMemberDigits.add(digits);
             const entry = { number: `+${digits}`, status: 'success', message: 'Berhasil ditambahkan ke grup.' };
             results.push(entry);
             socket.emit('wizard_group_progress', { sessionId: targetSid, mode: 'add', current: i + 1, total: rawNumbers.length, entry });
           }
         } catch (err) {
-          const entry = { number: `+${digits}`, status: 'error', message: `Gagal: ${String(err && err.message ? err.message : err).slice(0, 120)}` };
-          results.push(entry);
-          socket.emit('wizard_group_progress', { sessionId: targetSid, mode: 'add', current: i + 1, total: rawNumbers.length, entry });
+          const msg = String((err && err.message) || err || '');
+          if (isTransientPuppeteerError(err) || isWhatsAppInjectionError(err)) {
+            handleTransientPuppeteerCrash('wizard_add_to_group.addParticipant', err, targetSid);
+            socket.emit('wizard_group_result', {
+              sessionId: targetSid,
+              ok: results.some((r) => r.status === 'success'),
+              mode: 'add',
+              groupId,
+              groupName,
+              error: 'Koneksi browser WhatsApp terputus sementara. Auto-Heal sedang memperbaiki sesi — silakan coba lagi beberapa detik lagi.',
+              results,
+            });
+            return;
+          }
+          if (/already|sudah|409/i.test(msg)) {
+            const entry = { number: `+${digits}`, status: 'exists', message: 'Nomor ini sudah ada di grup.' };
+            results.push(entry);
+            socket.emit('wizard_group_progress', { sessionId: targetSid, mode: 'add', current: i + 1, total: rawNumbers.length, entry });
+          } else {
+            const entry = { number: `+${digits}`, status: 'error', message: `Gagal: ${msg.slice(0, 120)}` };
+            results.push(entry);
+            socket.emit('wizard_group_progress', { sessionId: targetSid, mode: 'add', current: i + 1, total: rawNumbers.length, entry });
+          }
         }
         if (i < rawNumbers.length - 1) await new Promise((r) => setTimeout(r, 1200));
       }
+      sessionGroupsCache.delete(targetSid);
       socket.emit('wizard_group_result', {
         sessionId: targetSid,
-        ok: results.some((r) => r.status === 'success'),
+        ok: results.some((r) => r.status === 'success' || r.status === 'exists'),
         mode: 'add',
         groupId,
         groupName,
         results,
       });
     } catch (err) {
+      if (isTransientPuppeteerError(err) || isWhatsAppInjectionError(err)) {
+        handleTransientPuppeteerCrash('wizard_add_to_group.catch', err, targetSid);
+        socket.emit('wizard_group_result', {
+          sessionId: targetSid,
+          ok: false,
+          mode: 'add',
+          groupId,
+          error: 'Koneksi browser WhatsApp terputus sementara. Auto-Heal sedang memulihkan sesi — silakan coba lagi beberapa detik lagi.',
+          results: [],
+        });
+        return;
+      }
       socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'add', groupId, error: `Gagal memproses grup: ${err && err.message ? err.message : err}`, results: [] });
     }
   });
@@ -9362,6 +9536,18 @@ io.on('connection', (socket) => {
         results,
       });
     } catch (err) {
+      if (isTransientPuppeteerError(err) || isWhatsAppInjectionError(err)) {
+        handleTransientPuppeteerCrash('wizard_create_group_bulk.catch', err, targetSid);
+        socket.emit('wizard_group_result', {
+          sessionId: targetSid,
+          ok: false,
+          mode: 'create',
+          groupName: title,
+          error: 'Koneksi browser WhatsApp terputus sementara. Auto-Heal sedang memulihkan sesi — silakan coba lagi beberapa detik lagi.',
+          results,
+        });
+        return;
+      }
       socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'create', groupName: title, error: `Gagal membuat grup: ${err && err.message ? err.message : err}`, results });
     }
   });
@@ -9925,6 +10111,193 @@ io.on('connection', (socket) => {
           }
           if (layerECount > 0) console.log(`[STORIES][${targetSid}] LayerE(live)=${layerECount}`);
         }
+        // Layer F: Buka sementara tab Status di DOM WhatsApp Web untuk memaksa hidrasi & scrape daftar Terbaru + Telah dilihat
+        if (rawGroups.length === 0 && !currentScan.isActive && !currentSend.isActive && client && client.pupPage && !isPupPageDetached(client)) {
+          const hydrated = await withTimeout(
+            client.pupPage.evaluate(async () => {
+              const findNavBtn = (patterns, testIds, iconMatches) => {
+                for (const tid of testIds) {
+                  const el = document.querySelector(`[data-testid="${tid}"]`);
+                  if (el) return el.closest('button, [role="button"]') || el;
+                }
+                const buttons = Array.from(document.querySelectorAll('button, [role="button"], [role="tab"]'));
+                for (const btn of buttons) {
+                  const lbl = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''}`.trim();
+                  if (lbl && patterns.some((re) => re.test(lbl))) return btn;
+                }
+                for (const ic of iconMatches) {
+                  const iconEl = document.querySelector(`[data-icon*="${ic}"]`);
+                  if (iconEl) return iconEl.closest('button, [role="button"], [role="tab"]') || iconEl;
+                }
+                return null;
+              };
+              const statusBtn = findNavBtn(
+                [/\bstatus\b/i, /\bpembaruan\b/i, /\bupdates\b/i],
+                ['status-v3-unread', 'menu-bar-status', 'status'],
+                ['status-v3-unread', 'status-outline', 'status-refreshed', 'status-filled'],
+              );
+              const chatsBtn = findNavBtn(
+                [/\bchats?\b/i, /\bobrolan\b/i],
+                ['menu-bar-chats', 'chats'],
+                ['chat-filled-refreshed', 'chat-outline', 'chat-filled', 'chat'],
+              );
+              const toArr = (col) => {
+                if (!col || typeof col !== 'object') return [];
+                if (Array.isArray(col)) return col;
+                if (typeof col.getModelsArray === 'function') {
+                  try { const r = col.getModelsArray(); return Array.isArray(r) ? r : []; } catch { return []; }
+                }
+                if (Array.isArray(col.models)) return col.models;
+                if (Array.isArray(col._models)) return col._models;
+                return [];
+              };
+              const getIdStr = (val) => {
+                if (!val) return '';
+                if (typeof val === 'string') return val;
+                if (typeof val._serialized === 'string' && val._serialized) return val._serialized;
+                if (typeof val.user === 'string' && typeof val.server === 'string') return `${val.user}@${val.server}`;
+                return '';
+              };
+              const readStoreStatuses = () => {
+                const safeReq = (n) => { try { return typeof window.require === 'function' ? window.require(n) : null; } catch { return null; } };
+                const colls = [
+                  window.Store && window.Store.StatusV3,
+                  window.Store && window.Store.Status,
+                  safeReq('WAWebStatusCollection') && safeReq('WAWebStatusCollection').StatusV3Collection,
+                  safeReq('WAWebStatusCollection') && safeReq('WAWebStatusCollection').StatusCollection,
+                  safeReq('WAWebStatusV3Collection') && safeReq('WAWebStatusV3Collection').StatusV3Collection,
+                  safeReq('WAWebCollections') && safeReq('WAWebCollections').StatusV3,
+                ].filter(Boolean);
+                const found = [];
+                for (const sc of colls) {
+                  for (const entry of toArr(sc)) {
+                    const authorId = getIdStr(entry.id || entry.__x_id || entry.author);
+                    if (!authorId || authorId === 'status@broadcast') continue;
+                    const msgs = toArr(entry.msgs || entry.messages || entry.__x_msgs);
+                    if (!msgs.length) continue;
+                    const contact = entry.contact || entry.senderObj || {};
+                    const phoneDigits = authorId.endsWith('@c.us') ? authorId.split('@')[0].replace(/[^0-9]/g, '') : '';
+                    const name = String(contact.name || contact.shortName || contact.pushname || contact.formattedName || (phoneDigits ? `+${phoneDigits}` : 'Kontak'));
+                    const parentUnread = typeof entry.unreadCount === 'number' ? entry.unreadCount > 0 : Boolean(entry.hasUnread);
+                    const items = msgs.slice(-15).map((m) => {
+                      const t = String(m.type || 'chat');
+                      const rawTs = Number(m.t || m.timestamp || 0);
+                      const ts = rawTs > 1e12 ? Math.floor(rawTs / 1000) : rawTs;
+                      const hasMedia = t === 'image' || t === 'video' || Boolean(m.isMedia);
+                      return {
+                        id: getIdStr(m.id || m.__x_id),
+                        type: t,
+                        body: hasMedia ? '' : (typeof m.body === 'string' ? m.body.slice(0, 600) : ''),
+                        caption: typeof m.caption === 'string' ? m.caption.slice(0, 400) : '',
+                        backgroundColor: '#075e54',
+                        timestamp: ts,
+                        isFromMe: Boolean(m.fromMe),
+                        hasMedia,
+                        viewed: Boolean(m.viewed || m.isViewed || (!parentUnread && !m.fromMe)),
+                        mimetype: typeof m.mimetype === 'string' ? m.mimetype : '',
+                        thumbnail: null,
+                      };
+                    }).filter((it) => Boolean(it.id));
+                    if (items.length) {
+                      found.push({
+                        authorId,
+                        name,
+                        phoneDigits,
+                        hasUnviewed: items.some((it) => !it.viewed && !it.isFromMe) || parentUnread,
+                        latestTimestamp: items[items.length - 1].timestamp || Math.floor(Date.now() / 1000),
+                        items,
+                      });
+                    }
+                  }
+                  if (found.length) break;
+                }
+                return found;
+              };
+              try {
+                if (statusBtn) {
+                  statusBtn.click();
+                  for (let step = 0; step < 8; step += 1) {
+                    await new Promise((r) => setTimeout(r, 300));
+                    const mem = readStoreStatuses();
+                    if (mem.length > 0) return { mode: 'store', groups: mem };
+                  }
+                }
+                const memFinal = readStoreStatuses();
+                if (memFinal.length > 0) return { mode: 'store', groups: memFinal };
+
+                const domGroups = [];
+                const panel = document.querySelector('#pane-side, [data-testid="status-list"], [role="region"], aside') || document.body;
+                const nodes = Array.from(panel.querySelectorAll('div, span, h2, h3, [role="listitem"], [role="button"]'));
+                let currentViewed = false;
+                let sawSection = false;
+                const seenNames = new Set();
+                const nowSec = Math.floor(Date.now() / 1000);
+                for (const el of nodes) {
+                  const txt = (el.innerText || '').replace(/\s+/g, ' ').trim();
+                  if (!txt || txt.length > 140) continue;
+                  if (/^(terbaru|recent|recent updates|pembaruan terbaru)$/i.test(txt)) { currentViewed = false; sawSection = true; continue; }
+                  if (/^(telah dilihat|dilihat|viewed|viewed updates|sudah dilihat)$/i.test(txt)) { currentViewed = true; sawSection = true; continue; }
+                  if (!sawSection) continue;
+                  if (el.getAttribute('role') !== 'listitem' && el.getAttribute('role') !== 'button') continue;
+                  const lines = (el.innerText || '').split('\n').map((l) => l.trim()).filter(Boolean);
+                  if (lines.length < 1) continue;
+                  const candidateName = lines[0];
+                  if (!candidateName || candidateName.length > 60) continue;
+                  if (/^(status saya|my status|klik untuk menambahkan|click to add|bisu|muted|saluran|channels)$/i.test(candidateName)) continue;
+                  if (seenNames.has(`${candidateName}|${currentViewed}`)) continue;
+                  seenNames.add(`${candidateName}|${currentViewed}`);
+                  const timeHint = lines.slice(1).join(' · ').slice(0, 80);
+                  const img = el.querySelector('img');
+                  const src = img && img.src && (img.src.startsWith('https://') || img.src.startsWith('data:image/')) ? img.src : null;
+                  const slug = candidateName.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 32) || `u${domGroups.length}`;
+                  const ts = nowSec - domGroups.length;
+                  domGroups.push({
+                    authorId: `dom-author:${slug}`,
+                    name: candidateName,
+                    phoneDigits: '',
+                    profilePicUrl: src,
+                    hasUnviewed: !currentViewed,
+                    latestTimestamp: ts,
+                    items: [
+                      {
+                        id: `dom-story:${slug}:${currentViewed ? 'viewed' : 'recent'}`,
+                        type: 'chat',
+                        body: timeHint
+                          ? `Status ${candidateName} (${timeHint}) — ${currentViewed ? 'Sudah dilihat' : 'Belum dilihat'}`
+                          : `Status ${candidateName} — ${currentViewed ? 'Sudah dilihat' : 'Belum dilihat'}`,
+                        caption: 'Buka WhatsApp Web/HP untuk melihat media penuh.',
+                        backgroundColor: currentViewed ? '#202c33' : '#005c4b',
+                        timestamp: ts,
+                        isFromMe: false,
+                        hasMedia: false,
+                        viewed: currentViewed,
+                        mimetype: '',
+                        thumbnail: null,
+                      },
+                    ],
+                  });
+                  if (domGroups.length >= 60) break;
+                }
+                return { mode: 'dom', groups: domGroups };
+              } finally {
+                if (chatsBtn) { try { chatsBtn.click(); } catch {} }
+              }
+            }),
+            7000,
+            'hydrateStatusTab',
+          ).catch(() => null);
+          if (hydrated && Array.isArray(hydrated.groups) && hydrated.groups.length > 0) {
+            console.log(`[STORIES][${targetSid}] LayerF(${hydrated.mode})=${hydrated.groups.length}`);
+            for (const g of hydrated.groups) {
+              const picHit = rtSnap && rtSnap.profilePicCache && (rtSnap.profilePicCache.get(g.authorId) || (g.phoneDigits ? rtSnap.profilePicCache.get(`${g.phoneDigits}@c.us`) : null));
+              rawGroups.push({
+                ...g,
+                name: pickBestStoryName(g.authorId, g.phoneDigits, g.name),
+                profilePicUrl: g.profilePicUrl || (picHit && picHit.url) || null,
+              });
+            }
+          }
+        }
         if (rawGroups.length === 0 && client && typeof client.getChatById === 'function') {
           try {
             const statusChat = await withTimeout(client.getChatById('status@broadcast'), 5000, 'statusChat');
@@ -10083,6 +10456,15 @@ io.on('connection', (socket) => {
     const storyId = typeof payload.storyId === 'string' ? payload.storyId : '';
     if (!client || !isClientReady || !storyId) {
       socket.emit('inbox_story_media', { sessionId: targetSid, storyId, error: 'Story belum siap dimuat.' });
+      return;
+    }
+    if (storyId.startsWith('dom-story:')) {
+      socket.emit('inbox_story_media', { sessionId: targetSid, storyId, error: 'Status dibaca dari ringkasan WhatsApp Web. Buka di WhatsApp HP/Web untuk media penuh.' });
+      return;
+    }
+    if (isPupPageDetached(client)) {
+      handleTransientPuppeteerCrash('inbox_get_story_media.precheck', new Error('Attempted to use detached Frame (story media)'), targetSid);
+      socket.emit('inbox_story_media', { sessionId: targetSid, storyId, error: 'Koneksi browser terputus sementara — Auto-Heal sedang memulihkan.' });
       return;
     }
     const cacheKey = `${targetSid}::${storyId}`;
@@ -10941,8 +11323,8 @@ const watchdogInterval = setInterval(() => {
         broadcastSessionsUpdate();
       }
 
-      // Beri kesempatan inisialisasi minimal 5 menit (300 detik) sebelum watchdog menganggap macet
-      const sStuckTimeoutMs = 300000;
+      // Deteksi macet: beri waktu 95 detik untuk sesi tersimpan / terautentikasi, 120 detik untuk QR baru
+      const sStuckTimeoutMs = sRt.hasAuthenticated || hasSavedAuthDir(sid) ? 95000 : 120000;
       if (
         sRt.isInitializing &&
         sRt.initStartedAt > 0 &&
