@@ -117,7 +117,7 @@ Anda tidak perlu mengetik perintah `git pull` secara manual:
 2. Masuk ke tab **`Kode Perbaikan`**.
 3. Klik tombol **`Update Versi`** (1-klik).
    - Server otomatis memeriksa apakah **Git** sudah terpasang. Jika belum ada, script otomatis mengunduh dan memasang Git untuk **Windows**, **Linux**, atau **macOS**.
-   - Server menarik file terbaru dari repository **`https://github.com/donny2806/Whatsapp-tool`**.
+   - Server menarik file terbaru dari repository **`https://github.com/donny2806/WANTAP`**.
 4. Setelah selesai, klik tombol **`Update NPM`** (bila ada pembaruan paket) lalu klik tombol **`npm run build`**.
 5. Muat ulang halaman browser (atau restart server jika menggunakan PM2).
 
@@ -139,10 +139,10 @@ Anda tidak perlu mengetik perintah `git pull` secara manual:
 
 ### Langkah 1 — Unduh / Clone Proyek
 ```bash
-git clone https://github.com/donny2806/Whatsapp-tool.git
-cd Whatsapp-tool
+git clone https://github.com/donny2806/WANTAP.git
+cd WANTAP
 ```
-*(Jika mengunduh sebagai ZIP dari GitHub, ekstrak terlebih dahulu lalu buka folder `Whatsapp-tool`.)*
+*(Jika mengunduh sebagai ZIP dari GitHub, ekstrak terlebih dahulu lalu buka folder `WANTAP`.)*
 
 ---
 
