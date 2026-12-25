@@ -2875,13 +2875,43 @@ export default function App() {
         return;
       }
       setInboxContactsError('');
-      const list = Array.isArray(data?.contacts)
+      const rawList = Array.isArray(data?.contacts)
         ? data.contacts.map((c) => ({
             ...c,
             profilePicUrl: getSafeExternalUrl(c.profilePicUrl),
           }))
         : [];
-      setInboxContacts(list);
+      // Filter duplikat bayangan @lid (mis. nama sama persis: 1 nomor asli <=13 digit & 1 ID LID 14-15 digit)
+      const byDigits = new Map<string, InboxContact>();
+      for (const c of rawList) {
+        const d = String(c.phoneDigits || '').replace(/[^0-9]/g, '');
+        if (!d || d.length < 7 || d.length > 15) continue;
+        const jid = String(c.jid || c.id || '');
+        const jidUser = jid.split('@')[0].replace(/[^0-9]/g, '');
+        if (jid.endsWith('@lid') && d === jidUser) continue;
+        const prev = byDigits.get(d);
+        if (!prev) {
+          byDigits.set(d, { ...c, phoneDigits: d });
+        } else if ((!prev.name || /^[+0-9\s\-()]+$/.test(prev.name)) && c.name) {
+          byDigits.set(d, { ...prev, name: c.name, profilePicUrl: prev.profilePicUrl || c.profilePicUrl });
+        }
+      }
+      const byName = new Map<string, InboxContact[]>();
+      for (const c of byDigits.values()) {
+        const norm = (c.name || '').trim().toLowerCase();
+        if (!norm || /^[+0-9\s\-()]+$/.test(norm)) continue;
+        const arr = byName.get(norm) || [];
+        arr.push(c);
+        byName.set(norm, arr);
+      }
+      for (const group of byName.values()) {
+        if (group.length < 2) continue;
+        if (!group.some((x) => x.phoneDigits.length >= 8 && x.phoneDigits.length <= 13)) continue;
+        for (const x of group) {
+          if (x.phoneDigits.length >= 14) byDigits.delete(x.phoneDigits);
+        }
+      }
+      setInboxContacts(Array.from(byDigits.values()));
     });
 
     socket.on('inbox_contacts_pics', (data: { updates?: Array<{ phoneDigits?: string; profilePicUrl?: string }> }) => {
@@ -2996,13 +3026,22 @@ export default function App() {
           if (u?.authorId) map.set(u.authorId, u);
         }
         if (map.size === 0) return;
+        const isRealTextName = (v?: string) => {
+          const s = (v || '').trim();
+          return Boolean(s && s !== 'Kontak' && !/^[+0-9\s\-()]+$/.test(s));
+        };
         setInboxStories((prev) =>
           prev.map((g) => {
             const u = map.get(g.authorId);
             if (!u) return g;
+            const nextName = isRealTextName(u.name)
+              ? u.name!.trim()
+              : isRealTextName(g.name)
+                ? g.name
+                : u.name || g.name;
             return {
               ...g,
-              name: u.name || g.name,
+              name: nextName,
               phoneDigits: u.phoneDigits || g.phoneDigits,
               profilePicUrl: u.profilePicUrl !== undefined ? getSafeExternalUrl(u.profilePicUrl) : g.profilePicUrl,
             };
@@ -4096,6 +4135,28 @@ export default function App() {
       return nameMatch || digitMatch;
     });
   }, [inboxContacts, groupContactSearch]);
+
+  const getStoryDisplayName = useCallback(
+    (g: InboxStoryGroup): string => {
+      const isReadable = (v?: string | null) => {
+        const s = (v || '').trim();
+        return Boolean(s && s !== 'Kontak' && !/^[+0-9\s\-()]+$/.test(s));
+      };
+      if (isReadable(g.name)) return g.name.trim();
+      const digits = (g.phoneDigits || '').replace(/[^0-9]/g, '');
+      const contactMatch = inboxContacts.find(
+        (c) => (digits && c.phoneDigits === digits) || c.jid === g.authorId || c.id === g.authorId,
+      );
+      if (contactMatch && isReadable(contactMatch.name)) return contactMatch.name.trim();
+      const chatMatch = inboxChats.find(
+        (c) => c.id === g.authorId || (digits && getValidDisplayPhoneDigits(c.id, c.phoneDigits) === digits),
+      );
+      if (chatMatch && isReadable(chatMatch.name)) return chatMatch.name.trim();
+      if (digits) return `+${digits}`;
+      return g.name && g.name !== 'Kontak' ? g.name : 'Kontak';
+    },
+    [inboxContacts, inboxChats],
+  );
 
   const hasUnviewedStories = useMemo(
     () =>
@@ -7468,18 +7529,18 @@ export default function App() {
                                                 {g.profilePicUrl ? (
                                                   <img
                                                     src={g.profilePicUrl}
-                                                    alt={g.name}
+                                                    alt={getStoryDisplayName(g)}
                                                     referrerPolicy="no-referrer"
                                                     className="h-full w-full object-cover"
                                                   />
                                                 ) : (
-                                                  (g.name || '?').slice(0, 2).toUpperCase()
+                                                  (getStoryDisplayName(g) || '?').slice(0, 2).toUpperCase()
                                                 )}
                                               </div>
                                             </div>
                                             <div className="min-w-0 flex-1 border-b border-[#222e35]/70 pb-2">
                                               <div className="flex items-center justify-between gap-2">
-                                                <p className="truncate text-[15px] font-normal text-[#e9edef]">{g.name}</p>
+                                                <p className="truncate text-[15px] font-normal text-[#e9edef]">{getStoryDisplayName(g)}</p>
                                                 <span className="shrink-0 text-[11px] text-[#8696a0] tabular-nums">
                                                   {g.items.length} story
                                                 </span>
@@ -7655,17 +7716,17 @@ export default function App() {
                                           {g.profilePicUrl ? (
                                             <img
                                               src={g.profilePicUrl}
-                                              alt={g.name}
+                                              alt={getStoryDisplayName(g)}
                                               referrerPolicy="no-referrer"
                                               className="h-full w-full object-cover"
                                             />
                                           ) : (
-                                            (g.name || '?').slice(0, 2).toUpperCase()
+                                            (getStoryDisplayName(g) || '?').slice(0, 2).toUpperCase()
                                           )}
                                         </div>
                                       </div>
                                       <span className="w-full truncate text-center text-[10.5px] text-[#d1d7db]">
-                                        {(g.name || '?').split(' ')[0]}
+                                        {(getStoryDisplayName(g) || '?').split(' ')[0]}
                                       </span>
                                     </button>
                                   ))}
@@ -7969,7 +8030,7 @@ export default function App() {
                               ) : (
                                 groupedFabContacts.map((bucket) => (
                                   <div key={`letter-${bucket.letter}`}>
-                                    <div className="sticky top-0 z-10 bg-[#111b21]/95 px-6 py-2 text-[14px] font-medium text-[#00a884] backdrop-blur-sm">
+                                    <div className="sticky top-0 z-10 bg-[#111b21] px-6 py-2 text-[14px] font-medium text-[#00a884]">
                                       {bucket.letter}
                                     </div>
                                     {bucket.items.map((c) => (
@@ -11713,13 +11774,13 @@ export default function App() {
                 <div className="flex min-w-0 items-center gap-2.5">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2a3942] text-xs font-semibold text-white">
                     {group.profilePicUrl ? (
-                      <img src={group.profilePicUrl} alt={group.name} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                      <img src={group.profilePicUrl} alt={getStoryDisplayName(group)} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
                     ) : (
-                      (group.name || '?').slice(0, 2).toUpperCase()
+                      (getStoryDisplayName(group) || '?').slice(0, 2).toUpperCase()
                     )}
                   </div>
                   <div className="min-w-0">
-                    <p className="truncate text-[13.5px] font-semibold text-white">{group.name}</p>
+                    <p className="truncate text-[13.5px] font-semibold text-white">{getStoryDisplayName(group)}</p>
                     <p className="text-[11px] text-white/65 tabular-nums">
                       {item.timestamp
                         ? new Date(item.timestamp * 1000).toLocaleString('id-ID', {

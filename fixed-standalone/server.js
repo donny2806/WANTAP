@@ -629,16 +629,27 @@ async function fetchSavedPhoneContacts(targetSessionId) {
         };
         for (const c of contacts) {
           const jid = String((c && c.id && c.id._serialized) || '');
-          const isLid = jid.endsWith('@lid') || (c && c.id && c.id.server === 'lid');
-          const pnJid = extractStrJid(c && (c.phoneNumber || c.pn));
+          const isLid = jid.endsWith('@lid') || (c && c.id && c.id.server === 'lid') || Boolean(c && c.isLID);
+          const pnJid = extractStrJid(c && (c.phoneNumber || c.pn || c.__x_phoneNumber));
           const pnDigits = pnJid && !pnJid.endsWith('@lid') ? pnJid.split('@')[0].replace(/[^0-9]/g, '') : '';
-          let rawNum = pnDigits;
+          const lidCacheHit = !pnDigits && isLid && jid ? rt.lidPhoneCache.get(jid) : null;
+          const lidDigits = lidCacheHit && lidCacheHit.digits ? lidCacheHit.digits : '';
+          const rawIdUser = String((c && c.id && c.id.user) || jid.split('@')[0] || '').replace(/[^0-9]/g, '');
+          const candidateNum = String((c && c.number) || '').replace(/[^0-9]/g, '');
+          let rawNum = pnDigits || lidDigits;
           if (!rawNum && !isLid) {
-            rawNum = String((c && (c.number || (c.id && c.id.user))) || jid.split('@')[0] || '');
+            rawNum = candidateNum || rawIdUser;
+          } else if (!rawNum && isLid && candidateNum && candidateNum !== rawIdUser) {
+            rawNum = candidateNum;
           }
+          const effectiveJid = pnJid && !pnJid.endsWith('@lid')
+            ? pnJid
+            : rawNum && isLid && rawNum !== rawIdUser
+              ? `${rawNum}@c.us`
+              : jid;
           const name = String((c && (c.name || c.shortName || c.pushname)) || '').trim();
           rawList.push({
-            jid: pnJid && !pnJid.endsWith('@lid') ? pnJid : jid,
+            jid: effectiveJid,
             number: rawNum,
             name,
             isMyContact: Boolean(c && c.isMyContact),
@@ -773,6 +784,21 @@ async function fetchSavedPhoneContacts(targetSessionId) {
       const existingName = seen.get(cleaned);
       if (!existingName || (!existingName && item.name)) {
         seen.set(cleaned, item.name || '');
+      }
+    }
+    const byName = new Map();
+    for (const [number, name] of seen.entries()) {
+      const normName = String(name || '').trim().toLowerCase();
+      if (!normName || /^[+0-9\s\-()]+$/.test(normName)) continue;
+      const arr = byName.get(normName) || [];
+      arr.push(number);
+      byName.set(normName, arr);
+    }
+    for (const nums of byName.values()) {
+      if (nums.length < 2) continue;
+      if (!nums.some((n) => n.length >= 8 && n.length <= 13)) continue;
+      for (const n of nums) {
+        if (n.length >= 14) seen.delete(n);
       }
     }
     return Array.from(seen.entries())
@@ -8862,6 +8888,42 @@ io.on('connection', (socket) => {
       try {
         const rawGroups = [];
         let evaluatedTimedOut = false;
+        const localNameByDigits = new Map();
+        const localNameByJid = new Map();
+        const isReadableName = (v) => {
+          if (typeof v !== 'string') return false;
+          const s = v.trim();
+          return Boolean(s && s !== 'Kontak' && !/^[+0-9\s\-()]+$/.test(s));
+        };
+        const registerLocalName = (jid, digits, nm) => {
+          if (!isReadableName(nm)) return;
+          const clean = nm.trim();
+          if (jid && !localNameByJid.has(jid)) localNameByJid.set(jid, clean);
+          if (digits && digits.length >= 7 && !localNameByDigits.has(digits)) localNameByDigits.set(digits, clean);
+        };
+        try {
+          const cStore = readCustomContactsStore();
+          const customArr = Array.isArray(cStore[targetSid]) ? cStore[targetSid] : [];
+          for (const c of customArr) registerLocalName(String(c.jid || ''), String(c.number || '').replace(/[^0-9]/g, ''), String(c.name || ''));
+        } catch {
+          // ignore
+        }
+        const cachedContacts = sessionContactsCache.get(targetSid);
+        if (cachedContacts && Array.isArray(cachedContacts.list)) {
+          for (const c of cachedContacts.list) registerLocalName(String(c.jid || ''), String(c.phoneDigits || '').replace(/[^0-9]/g, ''), String(c.name || ''));
+        }
+        const pickBestStoryName = (authorId, phoneDigits, candidateName) => {
+          if (isReadableName(candidateName)) return candidateName.trim();
+          const fromJid = localNameByJid.get(authorId);
+          if (isReadableName(fromJid)) return fromJid.trim();
+          if (phoneDigits) {
+            const fromCus = localNameByJid.get(`${phoneDigits}@c.us`);
+            if (isReadableName(fromCus)) return fromCus.trim();
+            const fromDigits = localNameByDigits.get(phoneDigits);
+            if (isReadableName(fromDigits)) return fromDigits.trim();
+          }
+          return phoneDigits ? `+${phoneDigits}` : 'Kontak';
+        };
         if (client && client.pupPage && !isPupPageDetached(client)) {
           const evaluated = await withTimeout(
             client.pupPage.evaluate(async () => {
@@ -8900,20 +8962,88 @@ io.on('connection', (socket) => {
               const waContactMod = safeReq('WAWebContactCollection');
               const waChatMod = safeReq('WAWebChatCollection');
               const waMsgMod = safeReq('WAWebMsgCollection');
+              const waLidUtilsMod = safeReq('WAWebLidUtils');
+              const waApiContactMod = safeReq('WAWebApiContact');
+              const waWidFactoryMod = safeReq('WAWebWidFactory');
               const contactColl =
                 (waContactMod && waContactMod.ContactCollection) ||
                 (waCollections && waCollections.Contact) ||
                 (window.Store && window.Store.Contact) ||
                 null;
-              const resolveName = (authorId, fallbackObj) => {
-                const pick = (c) => (c ? String(c.name || c.shortName || c.pushname || c.formattedName || c.verifiedName || '').trim() : '');
+              const chatCollEarly =
+                (waChatMod && waChatMod.ChatCollection) ||
+                (waCollections && waCollections.Chat) ||
+                (window.Store && window.Store.Chat) ||
+                null;
+              const lidUtils = (window.Store && window.Store.LidUtils) || waLidUtilsMod || null;
+              const apiContact = (window.Store && window.Store.ApiContact) || waApiContactMod || null;
+              const widFactory = (window.Store && window.Store.WidFactory) || waWidFactoryMod || null;
+              const isRealName = (v) => {
+                if (typeof v !== 'string') return '';
+                const s = v.trim();
+                return s && s !== 'Kontak' && !/^[+0-9\s\-()]+$/.test(s) ? s : '';
+              };
+              const lidDigitsMap = new Map();
+              const resolveAuthorPhoneDigits = async (authorId, contactObj) => {
+                if (authorId.endsWith('@c.us') || authorId.endsWith('@s.whatsapp.net')) return authorId.split('@')[0].replace(/[^0-9]/g, '');
+                if (!authorId.endsWith('@lid')) return '';
+                if (lidDigitsMap.has(authorId)) return lidDigitsMap.get(authorId) || '';
+                let digits = '';
+                const checkObj = (c) => {
+                  if (!c || digits) return;
+                  const pnStr = getIdStr(c.phoneNumber || c.__x_phoneNumber || c.pn);
+                  if (pnStr && (pnStr.endsWith('@c.us') || pnStr.endsWith('@s.whatsapp.net'))) digits = pnStr.split('@')[0].replace(/[^0-9]/g, '');
+                };
+                checkObj(contactObj);
+                if (!digits && contactColl && typeof contactColl.get === 'function') {
+                  try { checkObj(contactColl.get(authorId)); } catch {}
+                }
+                if (!digits && (lidUtils || apiContact)) {
+                  let wid = authorId;
+                  if (widFactory && typeof widFactory.createWid === 'function') {
+                    try { wid = widFactory.createWid(authorId); } catch { wid = authorId; }
+                  }
+                  if (!digits && lidUtils && typeof lidUtils.getPhoneNumber === 'function') {
+                    try {
+                      const pnStr = getIdStr(await lidUtils.getPhoneNumber(wid));
+                      if (pnStr && !pnStr.endsWith('@lid')) digits = pnStr.split('@')[0].replace(/[^0-9]/g, '');
+                    } catch {}
+                  }
+                  if (!digits && apiContact && typeof apiContact.getPhoneNumber === 'function') {
+                    try {
+                      const pnStr = getIdStr(await apiContact.getPhoneNumber(wid));
+                      if (pnStr && !pnStr.endsWith('@lid')) digits = pnStr.split('@')[0].replace(/[^0-9]/g, '');
+                    } catch {}
+                  }
+                }
+                lidDigitsMap.set(authorId, digits);
+                return digits;
+              };
+              const resolveName = (authorId, fallbackObj, resolvedDigits) => {
+                const pick = (c) =>
+                  c
+                    ? isRealName(c.name) ||
+                      isRealName(c.shortName) ||
+                      isRealName(c.pushname) ||
+                      isRealName(c.formattedName) ||
+                      isRealName(c.verifiedName) ||
+                      isRealName(c.formattedTitle) ||
+                      ''
+                    : '';
                 const direct = pick(fallbackObj);
                 if (direct) return direct;
-                if (contactColl && typeof contactColl.get === 'function') {
-                  try {
-                    return pick(contactColl.get(authorId));
-                  } catch {
-                    return '';
+                const ids = [authorId];
+                if (resolvedDigits) ids.push(`${resolvedDigits}@c.us`, `${resolvedDigits}@s.whatsapp.net`);
+                for (const id of ids) {
+                  if (contactColl && typeof contactColl.get === 'function') {
+                    try { const r = pick(contactColl.get(id)); if (r) return r; } catch {}
+                  }
+                  if (chatCollEarly && typeof chatCollEarly.get === 'function') {
+                    try {
+                      const ch = chatCollEarly.get(id);
+                      const r = pick(ch) || pick(ch && ch.contact);
+                      if (r) return r;
+                    } catch {}
                   }
                 }
                 return '';
@@ -9055,10 +9185,12 @@ io.on('connection', (socket) => {
               for (const g of grouped.values()) {
                 const items = Array.from(g.itemsMap.values()).sort((a, b) => a.timestamp - b.timestamp).slice(-15);
                 if (!items.length) continue;
+                const resolvedDigits = g.phoneDigits || (await resolveAuthorPhoneDigits(g.authorId));
+                const betterName = isRealName(g.name) || resolveName(g.authorId, null, resolvedDigits);
                 out.push({
                   authorId: g.authorId,
-                  name: g.name,
-                  phoneDigits: g.phoneDigits,
+                  name: betterName || (resolvedDigits ? `+${resolvedDigits}` : 'Kontak'),
+                  phoneDigits: resolvedDigits,
                   hasUnviewed: items.some((it) => !it.viewed && !it.isFromMe) || g.unreadHint,
                   latestTimestamp: items[items.length - 1].timestamp || 0,
                   items,
@@ -9079,7 +9211,7 @@ io.on('connection', (socket) => {
               rawGroups.push({
                 ...g,
                 phoneDigits: resolvedDigits,
-                name: g.name === 'Kontak' && resolvedDigits ? `+${resolvedDigits}` : g.name,
+                name: pickBestStoryName(g.authorId, resolvedDigits, g.name),
                 profilePicUrl: (picHit && picHit.url) || null,
               });
             }
@@ -9100,11 +9232,12 @@ io.on('connection', (socket) => {
                 const phoneDigits = authorId.endsWith('@c.us') ? authorId.split('@')[0].replace(/[^0-9]/g, '') : '';
                 let g = map.get(authorId);
                 if (!g) {
-                  const picHit = rtSnap && rtSnap.profilePicCache && (rtSnap.profilePicCache.get(authorId) || (phoneDigits ? rtSnap.profilePicCache.get(`${phoneDigits}@c.us`) : null));
+                  const resolvedDigits = phoneDigits || (authorId.endsWith('@lid') && lidPhoneCache.get(authorId) ? lidPhoneCache.get(authorId).digits : '');
+                  const picHit = rtSnap && rtSnap.profilePicCache && (rtSnap.profilePicCache.get(authorId) || (resolvedDigits ? rtSnap.profilePicCache.get(`${resolvedDigits}@c.us`) : null));
                   g = {
                     authorId,
-                    name: phoneDigits ? `+${phoneDigits}` : 'Kontak',
-                    phoneDigits,
+                    name: pickBestStoryName(authorId, resolvedDigits, ''),
+                    phoneDigits: resolvedDigits,
                     profilePicUrl: (picHit && picHit.url) || null,
                     hasUnviewed: true,
                     latestTimestamp: 0,
@@ -9135,6 +9268,24 @@ io.on('connection', (socket) => {
             // ignore
           }
         }
+        const mergedByKey = new Map();
+        for (const g of rawGroups) {
+          const mergeKey = g.phoneDigits && g.phoneDigits.length >= 7 ? `pn:${g.phoneDigits}` : `id:${g.authorId}`;
+          const existing = mergedByKey.get(mergeKey);
+          if (!existing) {
+            mergedByKey.set(mergeKey, { ...g, name: pickBestStoryName(g.authorId, g.phoneDigits, g.name) });
+          } else {
+            const seenIds = new Set(existing.items.map((it) => it.id));
+            for (const it of g.items) { if (!seenIds.has(it.id)) existing.items.push(it); }
+            existing.items.sort((a, b) => a.timestamp - b.timestamp);
+            existing.latestTimestamp = Math.max(existing.latestTimestamp, g.latestTimestamp);
+            existing.hasUnviewed = existing.hasUnviewed || g.hasUnviewed;
+            existing.profilePicUrl = existing.profilePicUrl || g.profilePicUrl;
+            existing.name = pickBestStoryName(existing.authorId, existing.phoneDigits || g.phoneDigits, isReadableName(existing.name) ? existing.name : g.name);
+          }
+        }
+        rawGroups.length = 0;
+        rawGroups.push(...mergedByKey.values());
         rawGroups.sort((a, b) => {
           if (a.hasUnviewed !== b.hasUnviewed) return a.hasUnviewed ? -1 : 1;
           return b.latestTimestamp - a.latestTimestamp;
@@ -9156,9 +9307,26 @@ io.on('connection', (socket) => {
                     const cachedLid = lidPhoneCache.get(g.authorId);
                     if (cachedLid && cachedLid.digits) {
                       g.phoneDigits = cachedLid.digits;
-                      if (!g.name || g.name === 'Kontak') g.name = `+${cachedLid.digits}`;
+                      g.name = pickBestStoryName(g.authorId, cachedLid.digits, g.name);
                       updates.push({ authorId: g.authorId, name: g.name, phoneDigits: g.phoneDigits });
                     }
+                  }
+                }
+              }
+              const needNames = rawGroups.filter((g) => !isReadableName(g.name) && (g.phoneDigits || g.authorId)).slice(0, 15);
+              if (needNames.length > 0 && client && typeof client.getContactById === 'function') {
+                for (const g of needNames) {
+                  if (targetSid !== activeSessionId) break;
+                  try {
+                    const lookupId = g.phoneDigits ? `${g.phoneDigits}@c.us` : g.authorId;
+                    const cObj = await withTimeout(client.getContactById(lookupId), 2000, 'storyContactName');
+                    const realName = String((cObj && (cObj.name || cObj.shortName || cObj.pushname)) || '').trim();
+                    if (isReadableName(realName)) {
+                      g.name = realName;
+                      updates.push({ authorId: g.authorId, name: realName, phoneDigits: g.phoneDigits || undefined });
+                    }
+                  } catch {
+                    // ignore
                   }
                 }
               }

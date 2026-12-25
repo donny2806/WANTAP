@@ -5177,7 +5177,7 @@
           const itemBtn = document.createElement('button');
           itemBtn.type = 'button';
           itemBtn.className = 'group flex w-[54px] shrink-0 flex-col items-center gap-1';
-          const safeName = String(g.name || (g.phoneDigits ? `+${g.phoneDigits}` : 'Kontak'));
+          const safeName = getStoryDisplayName(g);
           const count = Array.isArray(g.items) ? g.items.length : 0;
           itemBtn.appendChild(createStoryRingElement(count, isUnseen, safeName, g.profilePicUrl));
           const lbl = document.createElement('span');
@@ -6412,7 +6412,34 @@
     socket.on('inbox_contacts', (data) => {
       inboxLoadingContacts = false;
       if (data && data.error) setFabFeedback('error', data.error);
-      inboxContacts = Array.isArray(data && data.contacts) ? data.contacts : [];
+      const raw = Array.isArray(data && data.contacts) ? data.contacts : [];
+      const byDigits = new Map();
+      raw.forEach((c) => {
+        const d = String((c && c.phoneDigits) || '').replace(/[^0-9]/g, '');
+        if (!d || d.length < 7 || d.length > 15) return;
+        const jid = String((c && (c.jid || c.id)) || '');
+        const jidUser = jid.split('@')[0].replace(/[^0-9]/g, '');
+        if (jid.endsWith('@lid') && d === jidUser) return;
+        const prev = byDigits.get(d);
+        if (!prev) byDigits.set(d, { ...c, phoneDigits: d });
+        else if ((!prev.name || /^[+0-9\s\-()]+$/.test(prev.name)) && c.name) {
+          byDigits.set(d, { ...prev, name: c.name, profilePicUrl: prev.profilePicUrl || c.profilePicUrl });
+        }
+      });
+      const byName = new Map();
+      byDigits.forEach((c) => {
+        const norm = String(c.name || '').trim().toLowerCase();
+        if (!norm || /^[+0-9\s\-()]+$/.test(norm)) return;
+        const arr = byName.get(norm) || [];
+        arr.push(c);
+        byName.set(norm, arr);
+      });
+      byName.forEach((group) => {
+        if (group.length < 2) return;
+        if (!group.some((x) => x.phoneDigits.length >= 8 && x.phoneDigits.length <= 13)) return;
+        group.forEach((x) => { if (x.phoneDigits.length >= 14) byDigits.delete(x.phoneDigits); });
+      });
+      inboxContacts = Array.from(byDigits.values());
       renderFabPanelLists();
       const sVal = (byId('inboxSearchInput') && byId('inboxSearchInput').value.trim()) || '';
       if (sVal && inboxFilter !== 'stories' && inboxFilter !== 'calls') renderInboxChatList();
@@ -6482,6 +6509,20 @@
       }
       toggleInboxFabPanel(false);
     });
+    const isReadableStoryName = (v) => {
+      const s = String(v || '').trim();
+      return Boolean(s && s !== 'Kontak' && !/^[+0-9\s\-()]+$/.test(s));
+    };
+    function getStoryDisplayName(group) {
+      if (!group) return 'Kontak';
+      if (isReadableStoryName(group.name)) return String(group.name).trim();
+      const digits = String(group.phoneDigits || '').replace(/[^0-9]/g, '');
+      const contactMatch = inboxContacts.find((c) => (digits && c.phoneDigits === digits) || c.jid === group.authorId || c.id === group.authorId);
+      if (contactMatch && isReadableStoryName(contactMatch.name)) return String(contactMatch.name).trim();
+      const chatMatch = inboxChats.find((c) => c.id === group.authorId || (digits && getValidDisplayPhoneDigits(c.id, c.phoneDigits) === digits));
+      if (chatMatch && isReadableStoryName(chatMatch.name)) return String(chatMatch.name).trim();
+      return digits ? `+${digits}` : (group.name || 'Kontak');
+    }
     socket.on('inbox_stories', (data) => {
       inboxLoadingStories = false;
       if (data && data.error) {
@@ -6499,7 +6540,7 @@
         const updatedGroup = inboxStories.find((g) => g.authorId === inboxStoryViewerState.group.authorId);
         if (updatedGroup) {
           inboxStoryViewerState.group = updatedGroup;
-          if (byId('inboxStoryAuthorName')) byId('inboxStoryAuthorName').textContent = String(updatedGroup.name || (updatedGroup.phoneDigits ? `+${updatedGroup.phoneDigits}` : 'Kontak'));
+          if (byId('inboxStoryAuthorName')) byId('inboxStoryAuthorName').textContent = getStoryDisplayName(updatedGroup);
         }
       }
     });
@@ -6512,9 +6553,10 @@
       inboxStories = inboxStories.map((g) => {
         const u = map.get(g.authorId);
         if (!u) return g;
+        const nextName = isReadableStoryName(u.name) ? String(u.name).trim() : (isReadableStoryName(g.name) ? g.name : (u.name || g.name));
         return {
           ...g,
-          name: u.name || g.name,
+          name: nextName,
           phoneDigits: u.phoneDigits || g.phoneDigits,
           profilePicUrl: u.profilePicUrl !== undefined ? u.profilePicUrl : g.profilePicUrl,
         };
@@ -6524,7 +6566,7 @@
         const updatedGroup = inboxStories.find((g) => g.authorId === inboxStoryViewerState.group.authorId);
         if (updatedGroup) {
           inboxStoryViewerState.group = updatedGroup;
-          if (byId('inboxStoryAuthorName')) byId('inboxStoryAuthorName').textContent = String(updatedGroup.name || (updatedGroup.phoneDigits ? `+${updatedGroup.phoneDigits}` : 'Kontak'));
+          if (byId('inboxStoryAuthorName')) byId('inboxStoryAuthorName').textContent = getStoryDisplayName(updatedGroup);
         }
       }
     });
@@ -6813,7 +6855,7 @@
           const row = document.createElement('button');
           row.type = 'button';
           row.className = 'w-full flex items-center gap-3 px-3.5 py-2.5 text-left border-b border-[#222d34]/70 hover:bg-[#202c33] transition-colors';
-          const safeName = String(g.name || (g.phoneDigits ? `+${g.phoneDigits}` : 'Kontak'));
+          const safeName = getStoryDisplayName(g);
           const count = Array.isArray(g.items) ? g.items.length : 0;
           row.appendChild(createStoryRingElement(count, isUnseen, safeName, g.profilePicUrl));
           const meta = document.createElement('div');
@@ -6931,7 +6973,7 @@
       }
       const pauseBtn = byId('inboxStoryPauseBtn');
       if (pauseBtn) pauseBtn.textContent = inboxStoryPaused ? '▶' : '❚❚';
-      const safeName = String(group.name || (group.phoneDigits ? `+${group.phoneDigits}` : 'Kontak'));
+      const safeName = getStoryDisplayName(group);
       const av = byId('inboxStoryAuthorAvatar');
       if (av) {
         av.textContent = '';
