@@ -1281,6 +1281,26 @@ export default function App() {
   // Multi-session state (up to 5 WhatsApp sessions)
   const [sessions, setSessions] = useState<SessionSnapshot[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string>('session-1');
+  const activeSessionIdRef = useRef<string>('session-1');
+  useEffect(() => {
+    activeSessionIdRef.current = activeSessionId;
+  }, [activeSessionId]);
+  const [wizardMode, setWizardMode] = useState<'send' | 'add_group' | 'create_group'>('send');
+  const [wizardGroups, setWizardGroups] = useState<Array<{ id: string; name: string; participantCount: number }>>([]);
+  const [wizardGroupsLoading, setWizardGroupsLoading] = useState(false);
+  const [wizardGroupsError, setWizardGroupsError] = useState('');
+  const [wizardGroupSearch, setWizardGroupSearch] = useState('');
+  const [wizardSelectedGroupId, setWizardSelectedGroupId] = useState('');
+  const [wizardNewGroupTitle, setWizardNewGroupTitle] = useState('');
+  const [wizardGroupBusy, setWizardGroupBusy] = useState(false);
+  const [wizardGroupProgress, setWizardGroupProgress] = useState<{ current: number; total: number } | null>(null);
+  const [wizardGroupResult, setWizardGroupResult] = useState<{
+    ok: boolean;
+    mode: 'add' | 'create';
+    groupName?: string;
+    error?: string;
+    results: Array<{ number: string; status: 'success' | 'error'; message: string }>;
+  } | null>(null);
   const [sessionLinkTab, setSessionLinkTab] = useState<Record<string, 'qr' | 'phone'>>({});
   const [sessionPairPhones, setSessionPairPhones] = useState<Record<string, string>>({});
   const [sessionPairLoading, setSessionPairLoading] = useState<Record<string, boolean>>({});
@@ -1430,7 +1450,7 @@ export default function App() {
   const [storyPaused, setStoryPaused] = useState(false);
   const [storyViewedIds, setStoryViewedIds] = useState<Record<string, boolean>>(() => {
     try {
-      const raw = localStorage.getItem('wantap_viewed_story_ids');
+      const raw = localStorage.getItem('wantap_viewed_story_ids_session-1');
       if (!raw) return {};
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return {};
@@ -1443,6 +1463,27 @@ export default function App() {
       return {};
     }
   });
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(`wantap_viewed_story_ids_${activeSessionId}`);
+      if (!raw) {
+        setStoryViewedIds({});
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) {
+        setStoryViewedIds({});
+        return;
+      }
+      const map: Record<string, boolean> = {};
+      for (const id of parsed.slice(-600)) {
+        if (typeof id === 'string' && id) map[id] = true;
+      }
+      setStoryViewedIds(map);
+    } catch {
+      setStoryViewedIds({});
+    }
+  }, [activeSessionId]);
   const [groupContactSearch, setGroupContactSearch] = useState('');
   const [storyMediaCache, setStoryMediaCache] = useState<
     Record<string, { loading: boolean; dataUrl?: string; mimetype?: string; error?: string }>
@@ -1572,11 +1613,11 @@ export default function App() {
       socketRef.current.emit('inbox_get_calls');
       // Preload kontak & story di background agar pencarian nama & story terasa instan
       socketRef.current.emit('inbox_get_contacts');
-      socketRef.current.emit('inbox_get_stories');
+      socketRef.current.emit('inbox_get_stories', { force: true });
     } else if (activePage !== 'inbox') {
       clearInboxAutoRetry();
     }
-  }, [activePage, isSocketConnected, isWhatsAppReady, clearInboxAutoRetry]);
+  }, [activePage, activeSessionId, isSocketConnected, isWhatsAppReady, clearInboxAutoRetry]);
 
   // Close mobile dropdown menu, emoji picker, and modals on outside click or Escape
   useEffect(() => {
@@ -1897,8 +1938,25 @@ export default function App() {
         const nextActiveId =
           typeof data?.activeSessionId === 'string' && data.activeSessionId
             ? data.activeSessionId
-            : activeSessionId;
+            : activeSessionIdRef.current;
         if (typeof data?.activeSessionId === 'string' && data.activeSessionId) {
+          if (data.activeSessionId !== activeSessionIdRef.current) {
+            activeSessionIdRef.current = data.activeSessionId;
+            setInboxChats([]);
+            setInboxMessages([]);
+            setActiveChatId(null);
+            setActiveChatInfo(null);
+            setInboxCalls([]);
+            setInboxStories([]);
+            setInboxStoriesError('');
+            setStoryMediaCache({});
+            setActiveStoryGroupIdx(null);
+            setInboxContacts([]);
+            setInboxMediaMap({});
+            setWizardGroups([]);
+            setWizardSelectedGroupId('');
+            setWizardGroupResult(null);
+          }
           setActiveSessionId(data.activeSessionId);
         }
         if (Array.isArray(data?.sessions)) {
@@ -2680,6 +2738,7 @@ export default function App() {
     socket.on(
       'inbox_media',
       (data: {
+        sessionId?: string;
         chatId?: string;
         messageId?: string;
         mimetype?: string;
@@ -2687,6 +2746,7 @@ export default function App() {
         filename?: string | null;
         error?: string;
       }) => {
+        if (data?.sessionId && data.sessionId !== activeSessionIdRef.current) return;
         const messageId = String(data?.messageId || '');
         if (!messageId) return;
         if (data?.error) {
@@ -2996,7 +3056,8 @@ export default function App() {
       },
     );
 
-    socket.on('inbox_stories', (data: { stories?: InboxStoryGroup[]; error?: string; stale?: boolean; cached?: boolean }) => {
+    socket.on('inbox_stories', (data: { sessionId?: string; stories?: InboxStoryGroup[]; error?: string; stale?: boolean; cached?: boolean }) => {
+      if (data?.sessionId && data.sessionId !== activeSessionIdRef.current) return;
       setInboxLoadingStories(false);
       if (data?.error) {
         setInboxStoriesError(data.error);
@@ -3018,7 +3079,8 @@ export default function App() {
 
     socket.on(
       'inbox_stories_meta',
-      (data: { updates?: Array<{ authorId?: string; name?: string; phoneDigits?: string; profilePicUrl?: string | null }> }) => {
+      (data: { sessionId?: string; updates?: Array<{ authorId?: string; name?: string; phoneDigits?: string; profilePicUrl?: string | null }> }) => {
+        if (data?.sessionId && data.sessionId !== activeSessionIdRef.current) return;
         const updates = Array.isArray(data?.updates) ? data.updates : [];
         if (updates.length === 0) return;
         const map = new Map<string, { name?: string; phoneDigits?: string; profilePicUrl?: string | null }>();
@@ -3050,7 +3112,8 @@ export default function App() {
       },
     );
 
-    socket.on('inbox_story_media', (data: { storyId?: string; dataUrl?: string; mimetype?: string; error?: string }) => {
+    socket.on('inbox_story_media', (data: { sessionId?: string; storyId?: string; dataUrl?: string; mimetype?: string; error?: string }) => {
+      if (data?.sessionId && data.sessionId !== activeSessionIdRef.current) return;
       const sid = String(data?.storyId || '');
       if (!sid) return;
       const safeDataUrl = getSafeMediaDataUrl(data?.dataUrl);
@@ -3067,6 +3130,73 @@ export default function App() {
         [sid]: { loading: false, dataUrl: safeDataUrl, mimetype: data.mimetype },
       }));
     });
+
+    socket.on(
+      'wizard_groups',
+      (data: { sessionId?: string; groups?: Array<{ id: string; name: string; participantCount: number }>; error?: string }) => {
+        if (data?.sessionId && data.sessionId !== activeSessionIdRef.current) return;
+        setWizardGroupsLoading(false);
+        if (data?.error) {
+          setWizardGroupsError(data.error);
+          return;
+        }
+        setWizardGroupsError('');
+        setWizardGroups(Array.isArray(data?.groups) ? data.groups : []);
+      },
+    );
+
+    socket.on(
+      'wizard_group_progress',
+      (data: { sessionId?: string; current?: number; total?: number; entry?: { number: string; status: 'success' | 'error'; message: string } }) => {
+        if (data?.sessionId && data.sessionId !== activeSessionIdRef.current) return;
+        if (typeof data?.current === 'number' && typeof data?.total === 'number') {
+          setWizardGroupProgress({ current: data.current, total: data.total });
+        }
+        if (data?.entry) {
+          setWizardGroupResult((prev) => ({
+            ok: prev?.ok ?? true,
+            mode: prev?.mode ?? 'add',
+            groupName: prev?.groupName,
+            results: [...(prev?.results || []), data.entry!],
+          }));
+        }
+      },
+    );
+
+    socket.on(
+      'wizard_group_result',
+      (data: {
+        sessionId?: string;
+        ok?: boolean;
+        mode?: 'add' | 'create';
+        groupName?: string;
+        error?: string;
+        results?: Array<{ number: string; status: 'success' | 'error'; message: string }>;
+      }) => {
+        if (data?.sessionId && data.sessionId !== activeSessionIdRef.current) return;
+        setWizardGroupBusy(false);
+        setWizardGroupProgress(null);
+        setWizardGroupResult({
+          ok: Boolean(data?.ok),
+          mode: data?.mode === 'create' ? 'create' : 'add',
+          groupName: data?.groupName,
+          error: data?.error,
+          results: Array.isArray(data?.results) ? data.results : [],
+        });
+        if (data?.ok) {
+          pushToast(
+            'success',
+            data.mode === 'create'
+              ? `Grup "${data.groupName || ''}" berhasil dibuat.`
+              : `Berhasil memproses penambahan anggota ke "${data.groupName || 'grup'}".`,
+            'Chat Wizard',
+          );
+          if (data.mode === 'create') socketRef.current?.emit('wizard_get_groups');
+        } else if (data?.error) {
+          pushToast('error', data.error, 'Chat Wizard');
+        }
+      },
+    );
 
     socket.on('inbox_call_log', (data: { call?: InboxCallLogEntry }) => {
       const call = data?.call;
@@ -3498,11 +3628,22 @@ export default function App() {
 
   const handleSwitchSession = (sessionId: string, autoStart = true) => {
     if (!sessionId || !socketRef.current || !isSocketConnected) return;
+    activeSessionIdRef.current = sessionId;
     setActiveSessionId(sessionId);
     setInboxChats([]);
     setInboxMessages([]);
     setActiveChatId(null);
+    setActiveChatInfo(null);
     setInboxCalls([]);
+    setInboxStories([]);
+    setInboxStoriesError('');
+    setStoryMediaCache({});
+    setActiveStoryGroupIdx(null);
+    setInboxContacts([]);
+    setInboxMediaMap({});
+    setWizardGroups([]);
+    setWizardSelectedGroupId('');
+    setWizardGroupResult(null);
     socketRef.current.emit('switch_session', { sessionId, autoStart });
   };
 
@@ -4178,7 +4319,7 @@ export default function App() {
       const next = { ...prev, [item.id]: true };
       try {
         const keys = Object.keys(next).slice(-600);
-        localStorage.setItem('wantap_viewed_story_ids', JSON.stringify(keys));
+        localStorage.setItem(`wantap_viewed_story_ids_${activeSessionIdRef.current}`, JSON.stringify(keys));
       } catch {
         // ignore quota errors
       }
@@ -6752,6 +6893,40 @@ export default function App() {
                   </div>
                 )}
 
+                <div className="flex flex-wrap gap-2 border-b border-[#184a27] pb-3">
+                  {([
+                    { id: 'send', label: lang === 'en' ? 'Send Message' : 'Kirim Pesan', icon: Send },
+                    { id: 'add_group', label: lang === 'en' ? 'Add to Existing Group' : 'Tambah ke Grup', icon: Users },
+                    { id: 'create_group', label: lang === 'en' ? 'Create New Group' : 'Buat Grup Baru', icon: UserPlus },
+                  ] as const).map((tab) => {
+                    const Icon = tab.icon;
+                    const active = wizardMode === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setWizardMode(tab.id);
+                          setWizardGroupResult(null);
+                          if (tab.id === 'add_group' && isSocketConnected && isWhatsAppReady) {
+                            setWizardGroupsLoading(true);
+                            setWizardGroupsError('');
+                            socketRef.current?.emit('wizard_get_groups');
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+                          active
+                            ? 'bg-[#00ff66] text-[#031207]'
+                            : 'border border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -6770,7 +6945,7 @@ export default function App() {
                       id="bulk-send-numbers"
                       rows={10}
                       value={sendNumbersInput}
-                      disabled={isSending}
+                      disabled={isSending || wizardGroupBusy}
                       onChange={(e) => setSendNumbersInput(e.target.value)}
                       placeholder={t.sendNumbersPlaceholder}
                       className={`matrix-input w-full resize-y rounded-lg p-3.5 text-xs leading-relaxed tabular-nums disabled:opacity-60 ${
@@ -6788,205 +6963,405 @@ export default function App() {
                     )}
                   </div>
 
-                  <div className="flex flex-col space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <label htmlFor="bulk-send-message" className="font-semibold text-[#86efac]">
-                        {t.sendMessageLabel}
-                      </label>
-                      <span className="text-[#6ee7a0]/70 tabular-nums">
-                        {t.sendChars(sendMessageText.length)}
-                      </span>
-                    </div>
-                    <textarea
-                      id="bulk-send-message"
-                      rows={10}
-                      value={sendMessageText}
-                      disabled={isSending}
-                      onChange={(e) => setSendMessageText(e.target.value)}
-                      placeholder={t.sendMessagePlaceholder}
-                      className="matrix-input w-full flex-1 resize-y rounded-lg p-3.5 text-xs leading-relaxed disabled:opacity-60"
-                    />
-                    <div className="rounded-lg border border-[#184a27] bg-[#040c06] p-3 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label
-                          htmlFor="bulk-send-delay"
-                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#86efac]"
-                        >
-                          <Clock className="h-3.5 w-3.5 text-[#00ff66]" />
-                          {t.sendDelayLabel}
+                  {wizardMode === 'send' ? (
+                    <div className="flex flex-col space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <label htmlFor="bulk-send-message" className="font-semibold text-[#86efac]">
+                          {t.sendMessageLabel}
                         </label>
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            id="bulk-send-delay"
-                            type="number"
-                            min={0}
-                            max={300}
-                            step={1}
-                            disabled={isSending}
-                            value={sendDelaySeconds}
-                            onChange={(e) => {
-                              const parsed = parseInt(e.target.value, 10);
-                              if (Number.isNaN(parsed)) {
-                                setSendDelaySeconds(0);
-                              } else {
-                                setSendDelaySeconds(Math.max(0, Math.min(300, parsed)));
-                              }
-                            }}
-                            className="matrix-input w-20 rounded-md px-2.5 py-1 text-center text-xs font-bold text-[#00ff66] tabular-nums disabled:opacity-60"
-                          />
-                          <span className="text-[11px] font-medium text-[#6ee7a0]/80">{t.sendDelayUnit}</span>
-                        </div>
+                        <span className="text-[#6ee7a0]/70 tabular-nums">
+                          {t.sendChars(sendMessageText.length)}
+                        </span>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {[0, 3, 5, 10, 30].map((preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            disabled={isSending}
-                            onClick={() => setSendDelaySeconds(preset)}
-                            className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold tabular-nums transition-colors disabled:opacity-50 ${
-                              sendDelaySeconds === preset
-                                ? 'border-[#00ff66] bg-[#00ff66] text-[#031207]'
-                                : 'border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]'
-                            }`}
-                          >
-                            {preset}{lang === 'en' ? 's' : 'd'}
-                          </button>
-                        ))}
-                      </div>
-                      <p className="text-[11px] text-[#6ee7a0]/75">
-                        {t.sendDelayDynamicNote(sendDelaySeconds)}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {sendNotice && (
-                  <div className={`rounded-lg border px-4 py-3 text-xs ${noticeClasses(sendNotice.type)}`}>
-                    {sendNotice.text}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    disabled={
-                      isSending ||
-                      sendCount === 0 ||
-                      isSendCountExceeded ||
-                      !sendMessageText.trim() ||
-                      !isSocketConnected ||
-                      (engineAvailable !== false && !isWhatsAppReady)
-                    }
-                    onClick={handleStartBulkSend}
-                    className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-[#00ff66] px-5 py-2.5 text-xs font-bold text-[#031207] transition-colors hover:bg-[#34ff85] disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                    {sendCount > 0 && !isSendCountExceeded ? t.sendBtnCount(sendCount) : t.sendBtn}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!isSending}
-                    onClick={handleCancelBulkSend}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-500/50 bg-red-950/60 px-4 py-2.5 text-xs font-medium text-red-200 hover:bg-red-900/70 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <Square className="h-3.5 w-3.5" />
-                    {t.stop}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSending}
-                    onClick={() => {
-                      setSendNumbersInput('');
-                      setSendMessageText('');
-                      setSendRows([]);
-                      setSendTotal(0);
-                      setSendDoneCount(0);
-                      setSendNotice(null);
-                    }}
-                    className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-2.5 text-xs font-medium text-[#86efac] hover:border-[#00ff66] disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    {t.clear}
-                  </button>
-                </div>
-
-                {(isSending || sendRows.length > 0) && (
-                  <div className="space-y-3 border-t border-[#184a27] pt-5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-[#86efac]">
-                        {t.sendProgressTitle}
-                      </span>
-                      <span className="text-[#00ff66] font-semibold tabular-nums">
-                        {sendDoneCount} / {sendTotal} ({sendProgressPct}%)
-                      </span>
-                    </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#0d2814]">
-                      <div
-                        className="h-2 bg-[#00ff66] transition-all duration-300"
-                        style={{ width: `${sendProgressPct}%` }}
+                      <textarea
+                        id="bulk-send-message"
+                        rows={10}
+                        value={sendMessageText}
+                        disabled={isSending}
+                        onChange={(e) => setSendMessageText(e.target.value)}
+                        placeholder={t.sendMessagePlaceholder}
+                        className="matrix-input w-full flex-1 resize-y rounded-lg p-3.5 text-xs leading-relaxed disabled:opacity-60"
                       />
+                      <div className="rounded-lg border border-[#184a27] bg-[#040c06] p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label
+                            htmlFor="bulk-send-delay"
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#86efac]"
+                          >
+                            <Clock className="h-3.5 w-3.5 text-[#00ff66]" />
+                            {t.sendDelayLabel}
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              id="bulk-send-delay"
+                              type="number"
+                              min={0}
+                              max={300}
+                              step={1}
+                              disabled={isSending}
+                              value={sendDelaySeconds}
+                              onChange={(e) => {
+                                const parsed = parseInt(e.target.value, 10);
+                                if (Number.isNaN(parsed)) {
+                                  setSendDelaySeconds(0);
+                                } else {
+                                  setSendDelaySeconds(Math.max(0, Math.min(300, parsed)));
+                                }
+                              }}
+                              className="matrix-input w-20 rounded-md px-2.5 py-1 text-center text-xs font-bold text-[#00ff66] tabular-nums disabled:opacity-60"
+                            />
+                            <span className="text-[11px] font-medium text-[#6ee7a0]/80">{t.sendDelayUnit}</span>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {[0, 3, 5, 10, 30].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              disabled={isSending}
+                              onClick={() => setSendDelaySeconds(preset)}
+                              className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold tabular-nums transition-colors disabled:opacity-50 ${
+                                sendDelaySeconds === preset
+                                  ? 'border-[#00ff66] bg-[#00ff66] text-[#031207]'
+                                  : 'border-[#1e5c31] bg-[#081a0c] text-[#86efac] hover:border-[#00ff66]'
+                              }`}
+                            >
+                              {preset}{lang === 'en' ? 's' : 'd'}
+                            </button>
+                          ))}
+                        </div>
+                        <p className="text-[11px] text-[#6ee7a0]/75">
+                          {t.sendDelayDynamicNote(sendDelaySeconds)}
+                        </p>
+                      </div>
                     </div>
-
-                    <div className="max-h-80 overflow-auto rounded-lg border border-[#184a27] bg-[#040c06]">
-                      <table className="w-full text-xs">
-                        <thead className="sticky top-0 border-b border-[#184a27] bg-[#091a0d]">
-                          <tr>
-                            <th className="w-12 px-3 py-2.5 text-left font-semibold text-[#86efac]">{t.colNo}</th>
-                            <th className="px-3 py-2.5 text-left font-semibold text-[#86efac]">{t.colTargetNumber}</th>
-                            <th className="w-32 px-3 py-2.5 text-left font-semibold text-[#86efac]">{t.colStatus}</th>
-                            <th className="px-3 py-2.5 text-left font-semibold text-[#86efac]">{t.colDetail}</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#103019]">
-                          {sendRows.map((row) => (
-                            <tr key={`${row.index}-${row.originalNumber}`} className="hover:bg-[#0b2010]">
-                              <td className="px-3 py-2 text-[#6ee7a0]/70 tabular-nums">{row.index}</td>
-                              <td className="px-3 py-2 tabular-nums">
-                                {row.formattedNumber ? (
-                                  <a
-                                    href={`https://wa.me/${row.formattedNumber}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 text-[#00ff66] hover:underline"
-                                  >
-                                    {row.originalNumber}
-                                    <ExternalLink className="h-3 w-3" />
-                                  </a>
-                                ) : (
-                                  row.originalNumber
-                                )}
-                              </td>
-                              <td
-                                className={`px-3 py-2 font-semibold ${
-                                  row.status === 'sent'
-                                    ? 'text-[#00ff66]'
-                                    : row.status === 'failed'
-                                      ? 'text-red-400'
-                                      : row.status === 'sending'
-                                        ? 'text-amber-300'
-                                        : row.status === 'waiting'
-                                          ? 'text-sky-300'
-                                          : 'text-[#6ee7a0]/70'
+                  ) : wizardMode === 'add_group' ? (
+                    <div className="flex flex-col space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-[#86efac]">
+                          {lang === 'en' ? 'Select Existing Group' : 'Pilih Grup yang Sudah Ada'}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={wizardGroupsLoading || !isSocketConnected || !isWhatsAppReady}
+                          onClick={() => {
+                            setWizardGroupsLoading(true);
+                            setWizardGroupsError('');
+                            socketRef.current?.emit('wizard_get_groups');
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#1e5c31] bg-[#081a0c] px-2.5 py-1 text-[11px] font-semibold text-[#86efac] hover:border-[#00ff66] disabled:opacity-40"
+                        >
+                          <RefreshCw className={`h-3 w-3 ${wizardGroupsLoading ? 'animate-spin' : ''}`} />
+                          <span>{lang === 'en' ? 'Refresh' : 'Muat Ulang'}</span>
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6ee7a0]/60" />
+                        <input
+                          type="text"
+                          value={wizardGroupSearch}
+                          onChange={(e) => setWizardGroupSearch(e.target.value)}
+                          placeholder={lang === 'en' ? 'Search group name...' : 'Cari nama grup...'}
+                          className="matrix-input w-full rounded-lg py-2 pl-9 pr-3 text-xs"
+                        />
+                      </div>
+                      <div className="max-h-64 min-h-[180px] overflow-y-auto rounded-lg border border-[#184a27] bg-[#040c06] p-1.5 space-y-1">
+                        {wizardGroupsLoading ? (
+                          <div className="flex items-center justify-center gap-2 py-12 text-xs text-[#6ee7a0]/80">
+                            <Loader2 className="h-4 w-4 animate-spin text-[#00ff66]" />
+                            <span>{lang === 'en' ? 'Loading groups...' : 'Memuat daftar grup...'}</span>
+                          </div>
+                        ) : wizardGroupsError ? (
+                          <p className="p-4 text-center text-xs text-red-400">{wizardGroupsError}</p>
+                        ) : (() => {
+                          const q = wizardGroupSearch.trim().toLowerCase();
+                          const filtered = wizardGroups.filter((g) => !q || g.name.toLowerCase().includes(q));
+                          if (filtered.length === 0) {
+                            return (
+                              <p className="p-6 text-center text-xs text-[#6ee7a0]/65">
+                                {lang === 'en' ? 'No groups found on this session.' : 'Belum ada grup ditemukan pada sesi ini.'}
+                              </p>
+                            );
+                          }
+                          return filtered.map((g) => {
+                            const selected = wizardSelectedGroupId === g.id;
+                            return (
+                              <button
+                                key={g.id}
+                                type="button"
+                                onClick={() => setWizardSelectedGroupId(g.id)}
+                                className={`flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-xs transition-colors ${
+                                  selected
+                                    ? 'bg-[#00ff66]/15 border border-[#00ff66]/70 text-[#ecfdf5]'
+                                    : 'border border-transparent hover:bg-[#0b2010] text-[#a7f3d0]'
                                 }`}
                               >
-                                {row.status === 'sent'
-                                  ? t.sendSent
-                                  : row.status === 'failed'
-                                    ? t.sendFailed
-                                    : row.status === 'sending'
-                                      ? t.sendSending
-                                      : row.status === 'waiting'
-                                        ? typeof row.delayRemainingSec === 'number'
-                                          ? t.sendWaitingSec(row.delayRemainingSec)
-                                          : t.sendWaiting
-                                        : t.sendPending}
-                              </td>
-                              <td className="px-3 py-2 text-[#a7f3d0]/80">{row.detail}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                                <span className="truncate font-medium">{g.name}</span>
+                                <span className="shrink-0 text-[11px] text-[#6ee7a0]/75 tabular-nums">
+                                  {g.participantCount} {lang === 'en' ? 'members' : 'anggota'}
+                                </span>
+                              </button>
+                            );
+                          });
+                        })()}
+                      </div>
                     </div>
+                  ) : (
+                    <div className="flex flex-col justify-start space-y-3 rounded-lg border border-[#184a27] bg-[#040c06] p-4">
+                      <div className="space-y-1.5">
+                        <label htmlFor="wizard-new-group-title" className="text-xs font-semibold text-[#86efac]">
+                          {lang === 'en' ? 'New Group Name' : 'Nama Grup Baru'}
+                        </label>
+                        <input
+                          id="wizard-new-group-title"
+                          type="text"
+                          maxLength={100}
+                          disabled={wizardGroupBusy}
+                          value={wizardNewGroupTitle}
+                          onChange={(e) => setWizardNewGroupTitle(e.target.value)}
+                          placeholder={lang === 'en' ? 'Example: Customer VIP Batch 1' : 'Contoh: Pelanggan VIP Batch 1'}
+                          className="matrix-input w-full rounded-lg px-3.5 py-2.5 text-xs disabled:opacity-60"
+                        />
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-[#6ee7a0]/75">
+                        {lang === 'en'
+                          ? 'Up to 10 numbers from the list on the left (one per line) will be added automatically when the group is created.'
+                          : 'Maksimal 10 nomor dari daftar di sebelah kiri (satu per baris) akan langsung ditambahkan saat grup baru dibuat.'}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {wizardMode === 'send' ? (
+                  <>
+                    {sendNotice && (
+                      <div className={`rounded-lg border px-4 py-3 text-xs ${noticeClasses(sendNotice.type)}`}>
+                        {sendNotice.text}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={
+                          isSending ||
+                          sendCount === 0 ||
+                          isSendCountExceeded ||
+                          !sendMessageText.trim() ||
+                          !isSocketConnected ||
+                          (engineAvailable !== false && !isWhatsAppReady)
+                        }
+                        onClick={handleStartBulkSend}
+                        className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-[#00ff66] px-5 py-2.5 text-xs font-bold text-[#031207] transition-colors hover:bg-[#34ff85] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        {sendCount > 0 && !isSendCountExceeded ? t.sendBtnCount(sendCount) : t.sendBtn}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!isSending}
+                        onClick={handleCancelBulkSend}
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-500/50 bg-red-950/60 px-4 py-2.5 text-xs font-medium text-red-200 hover:bg-red-900/70 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Square className="h-3.5 w-3.5" />
+                        {t.stop}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSending}
+                        onClick={() => {
+                          setSendNumbersInput('');
+                          setSendMessageText('');
+                          setSendRows([]);
+                          setSendTotal(0);
+                          setSendDoneCount(0);
+                          setSendNotice(null);
+                        }}
+                        className="whitespace-nowrap rounded-lg border border-[#1e5c31] bg-[#081a0c] px-4 py-2.5 text-xs font-medium text-[#86efac] hover:border-[#00ff66] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {t.clear}
+                      </button>
+                    </div>
+
+                    {(isSending || sendRows.length > 0) && (
+                      <div className="space-y-3 border-t border-[#184a27] pt-5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-[#86efac]">
+                            {t.sendProgressTitle}
+                          </span>
+                          <span className="text-[#00ff66] font-semibold tabular-nums">
+                            {sendDoneCount} / {sendTotal} ({sendProgressPct}%)
+                          </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-[#0d2814]">
+                          <div
+                            className="h-2 bg-[#00ff66] transition-all duration-300"
+                            style={{ width: `${sendProgressPct}%` }}
+                          />
+                        </div>
+
+                        <div className="max-h-80 overflow-auto rounded-lg border border-[#184a27] bg-[#040c06]">
+                          <table className="w-full text-xs">
+                            <thead className="sticky top-0 border-b border-[#184a27] bg-[#091a0d]">
+                              <tr>
+                                <th className="w-12 px-3 py-2.5 text-left font-semibold text-[#86efac]">{t.colNo}</th>
+                                <th className="px-3 py-2.5 text-left font-semibold text-[#86efac]">{t.colTargetNumber}</th>
+                                <th className="w-32 px-3 py-2.5 text-left font-semibold text-[#86efac]">{t.colStatus}</th>
+                                <th className="px-3 py-2.5 text-left font-semibold text-[#86efac]">{t.colDetail}</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#103019]">
+                              {sendRows.map((row) => (
+                                <tr key={`${row.index}-${row.originalNumber}`} className="hover:bg-[#0b2010]">
+                                  <td className="px-3 py-2 text-[#6ee7a0]/70 tabular-nums">{row.index}</td>
+                                  <td className="px-3 py-2 tabular-nums">
+                                    {row.formattedNumber ? (
+                                      <a
+                                        href={`https://wa.me/${row.formattedNumber}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 text-[#00ff66] hover:underline"
+                                      >
+                                        {row.originalNumber}
+                                        <ExternalLink className="h-3 w-3" />
+                                      </a>
+                                    ) : (
+                                      row.originalNumber
+                                    )}
+                                  </td>
+                                  <td
+                                    className={`px-3 py-2 font-semibold ${
+                                      row.status === 'sent'
+                                        ? 'text-[#00ff66]'
+                                        : row.status === 'failed'
+                                          ? 'text-red-400'
+                                          : row.status === 'sending'
+                                            ? 'text-amber-300'
+                                            : row.status === 'waiting'
+                                              ? 'text-sky-300'
+                                              : 'text-[#6ee7a0]/70'
+                                    }`}
+                                  >
+                                    {row.status === 'sent'
+                                      ? t.sendSent
+                                      : row.status === 'failed'
+                                        ? t.sendFailed
+                                        : row.status === 'sending'
+                                          ? t.sendSending
+                                          : row.status === 'waiting'
+                                            ? typeof row.delayRemainingSec === 'number'
+                                              ? t.sendWaitingSec(row.delayRemainingSec)
+                                              : t.sendWaiting
+                                            : t.sendPending}
+                                  </td>
+                                  <td className="px-3 py-2 text-[#a7f3d0]/80">{row.detail}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {wizardMode === 'add_group' ? (
+                        <button
+                          type="button"
+                          disabled={
+                            wizardGroupBusy ||
+                            !wizardSelectedGroupId ||
+                            sendCount === 0 ||
+                            isSendCountExceeded ||
+                            !isSocketConnected ||
+                            !isWhatsAppReady
+                          }
+                          onClick={() => {
+                            const selectedGrp = wizardGroups.find((g) => g.id === wizardSelectedGroupId);
+                            setWizardGroupBusy(true);
+                            setWizardGroupProgress({ current: 0, total: sendCount });
+                            setWizardGroupResult({ ok: true, mode: 'add', groupName: selectedGrp?.name, results: [] });
+                            socketRef.current?.emit('wizard_add_to_group', {
+                              groupId: wizardSelectedGroupId,
+                              numbers: parsedSendNumbers,
+                            });
+                          }}
+                          className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-[#00ff66] px-5 py-2.5 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {wizardGroupBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Users className="h-3.5 w-3.5" />}
+                          <span>{lang === 'en' ? 'Add to Group' : 'Tambahkan ke Grup'}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={
+                            wizardGroupBusy ||
+                            !wizardNewGroupTitle.trim() ||
+                            sendCount === 0 ||
+                            isSendCountExceeded ||
+                            !isSocketConnected ||
+                            !isWhatsAppReady
+                          }
+                          onClick={() => {
+                            setWizardGroupBusy(true);
+                            setWizardGroupProgress({ current: 0, total: sendCount });
+                            setWizardGroupResult({ ok: true, mode: 'create', groupName: wizardNewGroupTitle.trim(), results: [] });
+                            socketRef.current?.emit('wizard_create_group_bulk', {
+                              title: wizardNewGroupTitle.trim(),
+                              numbers: parsedSendNumbers,
+                            });
+                          }}
+                          className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-[#00ff66] px-5 py-2.5 text-xs font-bold text-[#031207] hover:bg-[#34ff85] disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {wizardGroupBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />}
+                          <span>{lang === 'en' ? 'Create Group & Add Members' : 'Buat Grup & Tambah Anggota'}</span>
+                        </button>
+                      )}
+                      {wizardGroupProgress && (
+                        <span className="text-xs font-semibold text-[#00ff66] tabular-nums">
+                          {lang === 'en' ? 'Processing' : 'Memproses'} {wizardGroupProgress.current} / {wizardGroupProgress.total}
+                        </span>
+                      )}
+                    </div>
+
+                    {wizardGroupResult?.error && (
+                      <div className="rounded-lg border border-red-500/40 bg-red-950/40 px-4 py-3 text-xs text-red-200">
+                        {wizardGroupResult.error}
+                      </div>
+                    )}
+
+                    {wizardGroupResult && wizardGroupResult.results.length > 0 && (
+                      <div className="space-y-2 border-t border-[#184a27] pt-4">
+                        <div className="text-xs font-semibold text-[#86efac]">
+                          {wizardGroupResult.mode === 'create'
+                            ? `${lang === 'en' ? 'Group Results' : 'Hasil Buat Grup'}: ${wizardGroupResult.groupName || ''}`
+                            : `${lang === 'en' ? 'Add Results' : 'Hasil Tambah ke Grup'}: ${wizardGroupResult.groupName || ''}`}
+                        </div>
+                        <div className="max-h-72 overflow-auto rounded-lg border border-[#184a27] bg-[#040c06]">
+                          <table className="w-full text-xs">
+                            <thead className="sticky top-0 border-b border-[#184a27] bg-[#091a0d]">
+                              <tr>
+                                <th className="px-3 py-2 text-left font-semibold text-[#86efac]">{lang === 'en' ? 'Number' : 'Nomor'}</th>
+                                <th className="w-28 px-3 py-2 text-left font-semibold text-[#86efac]">Status</th>
+                                <th className="px-3 py-2 text-left font-semibold text-[#86efac]">{lang === 'en' ? 'Detail' : 'Keterangan'}</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#103019]">
+                              {wizardGroupResult.results.map((r, rIdx) => (
+                                <tr key={`${r.number}-${rIdx}`}>
+                                  <td className="px-3 py-2 text-[#ecfdf5] tabular-nums">{r.number}</td>
+                                  <td className={`px-3 py-2 font-semibold ${r.status === 'success' ? 'text-[#00ff66]' : 'text-red-400'}`}>
+                                    {r.status === 'success' ? (lang === 'en' ? 'Success' : 'Berhasil') : (lang === 'en' ? 'Failed' : 'Gagal')}
+                                  </td>
+                                  <td className="px-3 py-2 text-[#a7f3d0]/80">{r.message}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </section>

@@ -1244,6 +1244,21 @@ function setStoryMediaCacheEntry(key, dataUrl, mimetype) {
     storyMediaMemoryCache.delete(oldestKey);
   }
 }
+const chatMediaInFlight = new Map();
+const chatMediaMemoryCache = new Map();
+const CHAT_MEDIA_CACHE_MAX = 24;
+const CHAT_MEDIA_CACHE_TTL_MS = 15 * 60 * 1000;
+const CHAT_MEDIA_CACHE_MAX_CHARS = 12000000;
+function setChatMediaCacheEntry(key, dataUrl, mimetype, filename) {
+  if (dataUrl.length > CHAT_MEDIA_CACHE_MAX_CHARS) return;
+  if (chatMediaMemoryCache.has(key)) chatMediaMemoryCache.delete(key);
+  chatMediaMemoryCache.set(key, { dataUrl, mimetype, filename, expiresAt: Date.now() + CHAT_MEDIA_CACHE_TTL_MS });
+  while (chatMediaMemoryCache.size > CHAT_MEDIA_CACHE_MAX) {
+    const oldestKey = chatMediaMemoryCache.keys().next().value;
+    if (!oldestKey) break;
+    chatMediaMemoryCache.delete(oldestKey);
+  }
+}
 
 function clearSessionReconnectTimer(sessionId) {
   const rt = sessionRuntimes.get(sessionId);
@@ -8865,23 +8880,244 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('inbox_get_stories', async (payload = {}) => {
-    if (!client || !isClientReady) {
-      socket.emit('inbox_stories', { stories: [], error: 'Klien WhatsApp belum siap.' });
+  const normalizeWizardDigits = (raw) => {
+    let d = String(raw || '').replace(/[^0-9]/g, '');
+    if (!d) return '';
+    if (d.startsWith('00')) d = d.slice(2);
+    if (d.startsWith('0') && d.length >= 9) d = `62${d.slice(1)}`;
+    return d.length >= 7 && d.length <= 16 ? d : '';
+  };
+
+  socket.on('wizard_get_groups', async () => {
+    const targetSid = activeSessionId;
+    if (!client || !isClientReady || typeof client.getChats !== 'function') {
+      socket.emit('wizard_groups', { sessionId: targetSid, groups: [], error: 'Klien WhatsApp belum siap.' });
       return;
     }
+    try {
+      const chats = await withTimeout(client.getChats(), 20000, 'wizard.getChats');
+      const groups = chats
+        .filter((c) => Boolean(c.isGroup || (c.id && String(c.id._serialized || '').endsWith('@g.us'))))
+        .map((c) => {
+          const pList = (c.groupMetadata && Array.isArray(c.groupMetadata.participants))
+            ? c.groupMetadata.participants
+            : (Array.isArray(c.participants) ? c.participants : []);
+          return {
+            id: String((c.id && c.id._serialized) || ''),
+            name: String(c.name || 'Grup Tanpa Nama').trim() || 'Grup Tanpa Nama',
+            participantCount: pList.length,
+          };
+        })
+        .filter((g) => g.id.endsWith('@g.us'))
+        .sort((a, b) => a.name.localeCompare(b.name, 'id', { sensitivity: 'base' }));
+      socket.emit('wizard_groups', { sessionId: targetSid, groups });
+    } catch (err) {
+      socket.emit('wizard_groups', { sessionId: targetSid, groups: [], error: `Gagal memuat daftar grup: ${err && err.message ? err.message : err}` });
+    }
+  });
+
+  socket.on('wizard_add_to_group', async (payload = {}) => {
     const targetSid = activeSessionId;
+    if (!client || !isClientReady || typeof client.getChatById !== 'function') {
+      socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'add', error: 'Klien WhatsApp belum siap.', results: [] });
+      return;
+    }
+    const groupId = typeof payload.groupId === 'string' ? payload.groupId.trim() : '';
+    if (!groupId.endsWith('@g.us')) {
+      socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'add', error: 'Pilih grup tujuan yang valid.', results: [] });
+      return;
+    }
+    const rawNumbers = Array.isArray(payload.numbers) ? payload.numbers.map((x) => String(x || '').trim()).filter(Boolean) : [];
+    if (rawNumbers.length === 0) {
+      socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'add', error: 'Masukkan minimal 1 nomor.', results: [] });
+      return;
+    }
+    if (rawNumbers.length > 10) {
+      socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'add', error: 'Maksimal 10 nomor per proses.', results: [] });
+      return;
+    }
+    try {
+      const groupChat = await withTimeout(client.getChatById(groupId), 10000, 'wizard.getGroup');
+      if (!groupChat || typeof groupChat.addParticipants !== 'function') {
+        socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'add', groupId, error: 'Grup tidak ditemukan atau fitur tambah anggota tidak didukung.', results: [] });
+        return;
+      }
+      const groupName = String(groupChat.name || groupId);
+      const results = [];
+      for (let i = 0; i < rawNumbers.length; i += 1) {
+        const raw = rawNumbers[i];
+        const digits = normalizeWizardDigits(raw);
+        if (!digits) {
+          const entry = { number: raw, status: 'error', message: 'Format nomor tidak valid.' };
+          results.push(entry);
+          socket.emit('wizard_group_progress', { sessionId: targetSid, mode: 'add', current: i + 1, total: rawNumbers.length, entry });
+          continue;
+        }
+        let jid = `${digits}@c.us`;
+        if (typeof client.getNumberId === 'function') {
+          try {
+            const wid = await withTimeout(client.getNumberId(digits), 4500, 'wizard.getNumberId');
+            if (wid && wid._serialized) {
+              jid = wid._serialized;
+            } else {
+              const entry = { number: `+${digits}`, status: 'error', message: 'Nomor tidak terdaftar di WhatsApp.' };
+              results.push(entry);
+              socket.emit('wizard_group_progress', { sessionId: targetSid, mode: 'add', current: i + 1, total: rawNumbers.length, entry });
+              continue;
+            }
+          } catch {
+            // fallback @c.us
+          }
+        }
+        try {
+          const addRes = await withTimeout(groupChat.addParticipants([jid]), 15000, 'wizard.addParticipant');
+          if (addRes && typeof addRes === 'object' && addRes[jid] && typeof addRes[jid].code === 'number' && addRes[jid].code !== 200) {
+            const code = addRes[jid].code;
+            const reason =
+              code === 403
+                ? 'Privasi nomor menolak undangan grup.'
+                : code === 409
+                  ? 'Nomor sudah ada di dalam grup.'
+                  : addRes[jid].message || `Gagal (kode ${code}).`;
+            const entry = { number: `+${digits}`, status: 'error', message: reason };
+            results.push(entry);
+            socket.emit('wizard_group_progress', { sessionId: targetSid, mode: 'add', current: i + 1, total: rawNumbers.length, entry });
+          } else {
+            const entry = { number: `+${digits}`, status: 'success', message: 'Berhasil ditambahkan ke grup.' };
+            results.push(entry);
+            socket.emit('wizard_group_progress', { sessionId: targetSid, mode: 'add', current: i + 1, total: rawNumbers.length, entry });
+          }
+        } catch (err) {
+          const entry = { number: `+${digits}`, status: 'error', message: `Gagal: ${String(err && err.message ? err.message : err).slice(0, 120)}` };
+          results.push(entry);
+          socket.emit('wizard_group_progress', { sessionId: targetSid, mode: 'add', current: i + 1, total: rawNumbers.length, entry });
+        }
+        if (i < rawNumbers.length - 1) await new Promise((r) => setTimeout(r, 1200));
+      }
+      socket.emit('wizard_group_result', {
+        sessionId: targetSid,
+        ok: results.some((r) => r.status === 'success'),
+        mode: 'add',
+        groupId,
+        groupName,
+        results,
+      });
+    } catch (err) {
+      socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'add', groupId, error: `Gagal memproses grup: ${err && err.message ? err.message : err}`, results: [] });
+    }
+  });
+
+  socket.on('wizard_create_group_bulk', async (payload = {}) => {
+    const targetSid = activeSessionId;
+    if (!client || !isClientReady || typeof client.createGroup !== 'function') {
+      socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'create', error: 'Klien WhatsApp belum siap atau pembuatan grup tidak didukung.', results: [] });
+      return;
+    }
+    const title = typeof payload.title === 'string' ? payload.title.trim().slice(0, 100) : '';
+    if (!title) {
+      socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'create', error: 'Nama grup wajib diisi.', results: [] });
+      return;
+    }
+    const rawNumbers = Array.isArray(payload.numbers) ? payload.numbers.map((x) => String(x || '').trim()).filter(Boolean) : [];
+    if (rawNumbers.length === 0) {
+      socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'create', error: 'Masukkan minimal 1 nomor anggota.', results: [] });
+      return;
+    }
+    if (rawNumbers.length > 10) {
+      socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'create', error: 'Maksimal 10 nomor anggota per grup.', results: [] });
+      return;
+    }
+    const results = [];
+    const jidToLabel = new Map();
+    const validJids = [];
+    for (let i = 0; i < rawNumbers.length; i += 1) {
+      const raw = rawNumbers[i];
+      const digits = normalizeWizardDigits(raw);
+      if (!digits) {
+        results.push({ number: raw, status: 'error', message: 'Format nomor tidak valid.' });
+        continue;
+      }
+      let jid = `${digits}@c.us`;
+      let valid = true;
+      if (typeof client.getNumberId === 'function') {
+        try {
+          const wid = await withTimeout(client.getNumberId(digits), 4500, 'wizard.create.getNumberId');
+          if (wid && wid._serialized) {
+            jid = wid._serialized;
+          } else {
+            valid = false;
+            results.push({ number: `+${digits}`, status: 'error', message: 'Nomor tidak terdaftar di WhatsApp.' });
+          }
+        } catch {
+          // fallback @c.us
+        }
+      }
+      if (valid && !jidToLabel.has(jid)) {
+        jidToLabel.set(jid, `+${digits}`);
+        validJids.push(jid);
+      }
+      socket.emit('wizard_group_progress', { sessionId: targetSid, mode: 'create', current: i + 1, total: rawNumbers.length });
+    }
+    if (validJids.length === 0) {
+      socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'create', groupName: title, error: 'Tidak ada nomor valid untuk membuat grup.', results });
+      return;
+    }
+    try {
+      const created = await withTimeout(client.createGroup(title, validJids), 25000, 'wizard.createGroup');
+      const groupId =
+        typeof created === 'string'
+          ? created
+          : (created && created.gid)
+            ? (typeof created.gid === 'string' ? created.gid : String(created.gid._serialized || ''))
+            : '';
+      const groupName = (created && typeof created === 'object' && created.title) || title;
+      const missing = (created && typeof created === 'object' && created.missingParticipants) ? created.missingParticipants : {};
+      for (const jid of validJids) {
+        const label = jidToLabel.get(jid) || jid;
+        const miss = missing[jid];
+        if (miss !== undefined) {
+          const code = (miss && typeof miss === 'object') ? miss.code : (typeof miss === 'number' ? miss : undefined);
+          const reason =
+            code === 403
+              ? 'Privasi nomor menolak undangan grup.'
+              : code === 404
+                ? 'Nomor tidak ditemukan.'
+                : 'Gagal ditambahkan saat pembuatan grup.';
+          results.push({ number: label, status: 'error', message: reason });
+        } else {
+          results.push({ number: label, status: 'success', message: 'Berhasil masuk ke grup baru.' });
+        }
+      }
+      socket.emit('wizard_group_result', {
+        sessionId: targetSid,
+        ok: Boolean(groupId) || results.some((r) => r.status === 'success'),
+        mode: 'create',
+        groupId,
+        groupName,
+        results,
+      });
+    } catch (err) {
+      socket.emit('wizard_group_result', { sessionId: targetSid, ok: false, mode: 'create', groupName: title, error: `Gagal membuat grup: ${err && err.message ? err.message : err}`, results });
+    }
+  });
+
+  socket.on('inbox_get_stories', async (payload = {}) => {
+    const targetSid = activeSessionId;
+    if (!client || !isClientReady) {
+      socket.emit('inbox_stories', { sessionId: targetSid, stories: [], error: 'Klien WhatsApp belum siap.' });
+      return;
+    }
     const rtSnap = sessionRuntimes.get(targetSid);
     const forceRefresh = Boolean(payload && payload.force);
     const cached = sessionStoriesCache.get(targetSid);
     if (!forceRefresh && cached && cached.expiresAt > Date.now() && cached.list.length > 0) {
-      socket.emit('inbox_stories', { stories: cached.list, cached: true });
+      socket.emit('inbox_stories', { sessionId: targetSid, stories: cached.list, cached: true });
       return;
     }
     const existingJob = storiesFetchInFlight.get(targetSid);
     if (existingJob) {
       const res = await existingJob;
-      socket.emit('inbox_stories', res);
+      socket.emit('inbox_stories', { sessionId: targetSid, ...res });
       return;
     }
     const job = (async () => {
@@ -9071,6 +9307,13 @@ io.on('connection', (socket) => {
                 const viewed = Boolean(m.viewed || m.isViewed || (parentUnread === false && !isFromMe));
                 const ts = Number(m.t || m.timestamp || m.__x_t || 0);
                 const mime = typeof m.mimetype === 'string' ? m.mimetype : '';
+                let inlineThumb = null;
+                if (hasMedia) {
+                  const prevB64 = m.mediaData && m.mediaData.preview && typeof m.mediaData.preview._b64 === 'string' ? m.mediaData.preview._b64 : '';
+                  const bodyB64 = !prevB64 && rawBody.length > 80 && rawBody.length < 48000 && !rawBody.includes(' ') ? rawBody : '';
+                  const chosenB64 = prevB64 && prevB64.length < 48000 ? prevB64 : bodyB64;
+                  if (chosenB64) inlineThumb = `data:image/jpeg;base64,${chosenB64}`;
+                }
 
                 let g = grouped.get(authorRaw);
                 if (!g) {
@@ -9101,7 +9344,7 @@ io.on('connection', (socket) => {
                     hasMedia,
                     viewed,
                     mimetype: mime,
-                    thumbnail: null,
+                    thumbnail: inlineThumb,
                   });
                 }
               };
@@ -9117,6 +9360,35 @@ io.on('connection', (socket) => {
               maybePush(waCollections && waCollections.StatusV3);
               maybePush(waCollections && waCollections.Status);
 
+              if (statusCollections.length === 0) {
+                try {
+                  const wpChunk = window.webpackChunkwhatsapp_web_client;
+                  if (Array.isArray(wpChunk)) {
+                    const scanId = `__wantap_status_scan_${Date.now()}`;
+                    wpChunk.push([
+                      [scanId],
+                      {},
+                      (wpReq) => {
+                        if (!wpReq || !wpReq.c) return;
+                        for (const mod of Object.values(wpReq.c)) {
+                          const exp = mod && mod.exports;
+                          if (!exp || typeof exp !== 'object') continue;
+                          if (exp.StatusV3Collection) maybePush(exp.StatusV3Collection);
+                          if (exp.StatusCollection) maybePush(exp.StatusCollection);
+                          for (const val of Object.values(exp)) {
+                            if (val && typeof val === 'object' && typeof val.getMyStatus === 'function' && typeof val.getModelsArray === 'function') {
+                              maybePush(val);
+                            }
+                          }
+                        }
+                      },
+                    ]);
+                  }
+                } catch {
+                  // ignore
+                }
+              }
+
               for (const sc of statusCollections) {
                 const entries = toArr(sc);
                 if (typeof sc.getMyStatus === 'function') {
@@ -9127,12 +9399,17 @@ io.on('connection', (socket) => {
                     // ignore
                   }
                 }
-                if (entries.length === 0 && typeof sc.sync === 'function') {
-                  try {
-                    await Promise.race([Promise.resolve(sc.sync()), new Promise((r) => setTimeout(r, 1800))]);
-                    entries.push(...toArr(sc));
-                  } catch {
-                    // ignore
+                if (entries.length === 0) {
+                  for (const fnName of ['load', 'fetch', 'sync']) {
+                    if (typeof sc[fnName] === 'function') {
+                      try {
+                        await Promise.race([Promise.resolve(sc[fnName]()), new Promise((r) => setTimeout(r, 1800))]);
+                        entries.push(...toArr(sc));
+                        if (entries.length > 0) break;
+                      } catch {
+                        // ignore
+                      }
+                    }
                   }
                 }
                 for (const entry of entries) {
@@ -9156,7 +9433,15 @@ io.on('connection', (socket) => {
                 try {
                   const statusChat = chatColl.get('status@broadcast');
                   if (statusChat) {
-                    const msgList = toArr(statusChat.msgs || statusChat.messages);
+                    let msgList = toArr(statusChat.msgs || statusChat.messages);
+                    if (msgList.length === 0 && typeof statusChat.loadEarlierMsgs === 'function') {
+                      try {
+                        await Promise.race([Promise.resolve(statusChat.loadEarlierMsgs()), new Promise((r) => setTimeout(r, 1800))]);
+                        msgList = toArr(statusChat.msgs || statusChat.messages);
+                      } catch {
+                        // ignore
+                      }
+                    }
                     for (const m of msgList.slice(-120)) {
                       const authorRaw = getIdStr(m.author || m.__x_author || m.from || (m.senderObj && m.senderObj.id));
                       upsertStoryMsg(authorRaw, m, m.senderObj || null);
@@ -9350,7 +9635,7 @@ io.on('connection', (socket) => {
               }
               if (updates.length > 0 && targetSid === activeSessionId) {
                 sessionStoriesCache.set(targetSid, { list: rawGroups, expiresAt: Date.now() + STORY_LIST_CACHE_TTL_MS });
-                socket.emit('inbox_stories_meta', { updates });
+                socket.emit('inbox_stories_meta', { sessionId: targetSid, updates });
               }
             } catch {
               // ignore
@@ -9366,28 +9651,29 @@ io.on('connection', (socket) => {
     storiesFetchInFlight.set(targetSid, job);
     try {
       const result = await job;
-      socket.emit('inbox_stories', result);
+      socket.emit('inbox_stories', { sessionId: targetSid, ...result });
     } finally {
       if (storiesFetchInFlight.get(targetSid) === job) storiesFetchInFlight.delete(targetSid);
     }
   });
 
   socket.on('inbox_get_story_media', async (payload = {}) => {
+    const targetSid = activeSessionId;
     const storyId = typeof payload.storyId === 'string' ? payload.storyId : '';
     if (!client || !isClientReady || !storyId) {
-      socket.emit('inbox_story_media', { storyId, error: 'Story belum siap dimuat.' });
+      socket.emit('inbox_story_media', { sessionId: targetSid, storyId, error: 'Story belum siap dimuat.' });
       return;
     }
-    const cacheKey = `${activeSessionId}::${storyId}`;
+    const cacheKey = `${targetSid}::${storyId}`;
     const hit = storyMediaMemoryCache.get(cacheKey);
     if (hit && hit.expiresAt > Date.now()) {
-      socket.emit('inbox_story_media', { storyId, mimetype: hit.mimetype, dataUrl: hit.dataUrl, cached: true });
+      socket.emit('inbox_story_media', { sessionId: targetSid, storyId, mimetype: hit.mimetype, dataUrl: hit.dataUrl, cached: true });
       return;
     }
     const existingMediaJob = storyMediaInFlight.get(cacheKey);
     if (existingMediaJob) {
       const res = await existingMediaJob;
-      socket.emit('inbox_story_media', res);
+      socket.emit('inbox_story_media', { sessionId: targetSid, ...res });
       return;
     }
     const mediaJob = (async () => {
@@ -9487,56 +9773,136 @@ io.on('connection', (socket) => {
     storyMediaInFlight.set(cacheKey, mediaJob);
     try {
       const res = await mediaJob;
-      socket.emit('inbox_story_media', res);
+      socket.emit('inbox_story_media', { sessionId: targetSid, ...res });
     } finally {
       if (storyMediaInFlight.get(cacheKey) === mediaJob) storyMediaInFlight.delete(cacheKey);
     }
   });
 
   socket.on('inbox_get_media', async (payload = {}) => {
+    const targetSid = activeSessionId;
     const chatId = typeof payload.chatId === 'string' ? payload.chatId : '';
     const messageId = typeof payload.messageId === 'string' ? payload.messageId : '';
     if (!client || !isClientReady || typeof client.getChatById !== 'function') {
-      socket.emit('inbox_media', { chatId, messageId, error: 'Klien WhatsApp belum siap.' });
+      socket.emit('inbox_media', { sessionId: targetSid, chatId, messageId, error: 'Klien WhatsApp belum siap.' });
       return;
     }
     if (!isValidChatId(chatId) || !messageId) {
-      socket.emit('inbox_media', { chatId, messageId, error: 'Parameter media tidak valid.' });
+      socket.emit('inbox_media', { sessionId: targetSid, chatId, messageId, error: 'Parameter media tidak valid.' });
       return;
     }
-    try {
-      let targetMsg = null;
-      if (typeof client.getMessageById === 'function') {
-        try {
-          targetMsg = (await withTimeout(client.getMessageById(messageId), 8000, 'getMessageById')) || null;
-        } catch {
-          targetMsg = null;
-        }
-      }
-      if (!targetMsg) {
-        const chatObj = await client.getChatById(chatId);
-        if (chatObj && typeof chatObj.fetchMessages === 'function') {
-          const recent = await chatObj.fetchMessages({ limit: 500 });
-          targetMsg = recent.find((m) => m.id && m.id._serialized === messageId) || null;
-        }
-      }
-      if (!targetMsg) {
-        socket.emit('inbox_media', { chatId, messageId, error: 'Media tidak ditemukan di riwayat chat.' });
-        return;
-      }
-
-      let media = null;
-      if (typeof targetMsg.downloadMedia === 'function') {
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-          try {
-            media = await withTimeout(targetMsg.downloadMedia(), 60000, 'downloadMedia');
-            if (media && media.data) break;
-          } catch {
-            media = null;
+    const cacheKey = `${targetSid}::${messageId}`;
+    const memHit = chatMediaMemoryCache.get(cacheKey);
+    if (memHit && memHit.expiresAt > Date.now()) {
+      socket.emit('inbox_media', {
+        sessionId: targetSid,
+        chatId,
+        messageId,
+        mimetype: memHit.mimetype,
+        dataUrl: memHit.dataUrl,
+        filename: memHit.filename,
+        cached: true,
+      });
+      return;
+    }
+    const existingJob = chatMediaInFlight.get(cacheKey);
+    if (existingJob) {
+      socket.emit('inbox_media', await existingJob);
+      return;
+    }
+    const mediaJob = (async () => {
+      try {
+        let media = null;
+        let fallbackFilename = null;
+        if (client && client.pupPage && !isPupPageDetached(client)) {
+          const fastHit = await withTimeout(
+            client.pupPage.evaluate(async (mId) => {
+              const safeReq = (mod) => {
+                try { return typeof window.require === 'function' ? window.require(mod) : null; } catch { return null; }
+              };
+              const blobToBase64 = (blob) =>
+                new Promise((resolve, reject) => {
+                  const reader = new FileReader();
+                  reader.onloadend = () => {
+                    const res = String(reader.result || '');
+                    const idx = res.indexOf('base64,');
+                    resolve(idx >= 0 ? res.slice(idx + 7) : '');
+                  };
+                  reader.onerror = () => reject(new Error('FileReader gagal'));
+                  reader.readAsDataURL(blob);
+                });
+              const msgCollMod = safeReq('WAWebMsgCollection');
+              const msgStore = (window.Store && window.Store.Msg) || (msgCollMod && msgCollMod.MsgCollection) || null;
+              const msgModel = msgStore && typeof msgStore.get === 'function' ? msgStore.get(mId) : null;
+              if (!msgModel) return null;
+              const mime = String(msgModel.mimetype || 'application/octet-stream');
+              const filename = typeof msgModel.filename === 'string' ? msgModel.filename : null;
+              const md = msgModel.mediaData;
+              const blobUrl =
+                (md && typeof md.renderableUrl === 'string' && md.renderableUrl.startsWith('blob:') ? md.renderableUrl : null) ||
+                (typeof msgModel.clientUrl === 'string' && msgModel.clientUrl.startsWith('blob:') ? msgModel.clientUrl : null);
+              if (blobUrl) {
+                try {
+                  const resp = await fetch(blobUrl);
+                  if (resp.ok) {
+                    const b64 = await blobToBase64(await resp.blob());
+                    if (b64) return { mimetype: mime, data: b64, filename };
+                  }
+                } catch {}
+              }
+              const mediaBlob = md && md.mediaBlob;
+              if (mediaBlob instanceof Blob) {
+                const b64 = await blobToBase64(mediaBlob);
+                if (b64) return { mimetype: mime, data: b64, filename };
+              }
+              if (mediaBlob && typeof mediaBlob === 'object' && mediaBlob._blob instanceof Blob) {
+                const b64 = await blobToBase64(mediaBlob._blob);
+                if (b64) return { mimetype: mime, data: b64, filename };
+              }
+              return null;
+            }, messageId),
+            4500,
+            'fastMediaBlob',
+          ).catch(() => null);
+          if (fastHit && fastHit.data) {
+            media = { mimetype: fastHit.mimetype, data: fastHit.data, filename: fastHit.filename || null };
+            fallbackFilename = fastHit.filename || null;
           }
-          if (attempt === 0) await new Promise((r) => setTimeout(r, 600));
         }
-      }
+
+        let targetMsg = null;
+        if (!media || !media.data) {
+          if (typeof client.getMessageById === 'function') {
+            try {
+              targetMsg = (await withTimeout(client.getMessageById(messageId), 6500, 'getMessageById')) || null;
+            } catch {
+              targetMsg = null;
+            }
+          }
+          if (!targetMsg) {
+            const chatObj = await client.getChatById(chatId);
+            if (chatObj && typeof chatObj.fetchMessages === 'function') {
+              const recent = await chatObj.fetchMessages({ limit: 120 });
+              targetMsg = recent.find((m) => m.id && m.id._serialized === messageId) || null;
+            }
+          }
+          if (!targetMsg) {
+            return { sessionId: targetSid, chatId, messageId, error: 'Media tidak ditemukan di riwayat chat.' };
+          }
+          fallbackFilename = (targetMsg._data && targetMsg._data.filename) || null;
+        }
+
+        if (targetMsg && (!media || !media.data) && typeof targetMsg.downloadMedia === 'function') {
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            try {
+              media = await withTimeout(targetMsg.downloadMedia(), 60000, 'downloadMedia');
+              if (media && media.data) break;
+            } catch {
+              media = null;
+            }
+            if (attempt === 0) await new Promise((r) => setTimeout(r, 600));
+          }
+        }
 
       if ((!media || !media.data) && client.pupPage) {
         try {
@@ -9649,7 +10015,7 @@ io.on('connection', (socket) => {
             media = {
               mimetype: recovered.mimetype || 'video/mp4',
               data: recovered.data,
-              filename: recovered.filename || (targetMsg._data && targetMsg._data.filename) || null,
+              filename: recovered.filename || fallbackFilename || null,
             };
           }
         } catch {
@@ -9657,42 +10023,51 @@ io.on('connection', (socket) => {
         }
       }
 
-      if ((!media || !media.data) && (targetMsg.type === 'sticker' || targetMsg.type === 'image')) {
+      if (targetMsg && (!media || !media.data) && (targetMsg.type === 'sticker' || targetMsg.type === 'image')) {
         const thumbBody = targetMsg._data && typeof targetMsg._data.body === 'string' ? targetMsg._data.body.replace(/\s+/g, '') : '';
         if (thumbBody.length > 64 && /^[A-Za-z0-9+/=]+$/.test(thumbBody)) {
           media = {
             mimetype: targetMsg.type === 'sticker' ? 'image/webp' : 'image/jpeg',
             data: thumbBody,
-            filename: (targetMsg._data && targetMsg._data.filename) || (targetMsg.type === 'sticker' ? 'sticker.webp' : 'image.jpg'),
+            filename: fallbackFilename || (targetMsg.type === 'sticker' ? 'sticker.webp' : 'image.jpg'),
           };
         }
       }
       if (!media || !media.data || !media.mimetype) {
-        socket.emit('inbox_media', {
+        return {
+          sessionId: targetSid,
           chatId,
           messageId,
           error: 'Video/media sudah tidak tersedia di server WhatsApp (kedaluwarsa atau belum sinkron di ponsel).',
-        });
-        return;
+        };
       }
       if (!isSafeMediaMime(media.mimetype)) {
-        socket.emit('inbox_media', { chatId, messageId, error: `Tipe media tidak didukung (${media.mimetype}).` });
-        return;
+        return { sessionId: targetSid, chatId, messageId, error: `Tipe media tidak didukung (${media.mimetype}).` };
       }
       const cleanMime = media.mimetype.split(';')[0].trim().toLowerCase();
       if (media.data.length > 40000000) {
-        socket.emit('inbox_media', { chatId, messageId, error: 'Ukuran media terlalu besar (>30 MB) untuk pratinjau langsung.' });
-        return;
+        return { sessionId: targetSid, chatId, messageId, error: 'Ukuran media terlalu besar (>30 MB) untuk pratinjau langsung.' };
       }
-      socket.emit('inbox_media', {
+      const dataUrl = `data:${cleanMime};base64,${media.data}`;
+      const finalFilename = media.filename || fallbackFilename || null;
+      setChatMediaCacheEntry(cacheKey, dataUrl, cleanMime, finalFilename);
+      return {
+        sessionId: targetSid,
         chatId,
         messageId,
         mimetype: cleanMime,
-        dataUrl: `data:${cleanMime};base64,${media.data}`,
-        filename: media.filename || (targetMsg._data && targetMsg._data.filename) || null,
-      });
+        dataUrl,
+        filename: finalFilename,
+      };
     } catch (err) {
-      socket.emit('inbox_media', { chatId, messageId, error: `Gagal mengunduh media: ${err.message}` });
+      return { sessionId: targetSid, chatId, messageId, error: `Gagal mengunduh media: ${err.message}` };
+    }
+    })();
+    chatMediaInFlight.set(cacheKey, mediaJob);
+    try {
+      socket.emit('inbox_media', await mediaJob);
+    } finally {
+      if (chatMediaInFlight.get(cacheKey) === mediaJob) chatMediaInFlight.delete(cacheKey);
     }
   });
 
